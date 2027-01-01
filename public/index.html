@@ -9,7 +9,7 @@
     <title>Top Racing — Horizon Motorsport</title>
     <meta
       name="description"
-      content="Browser 3D motorsport racing across Derwent Highlands, Frozen Horizon, Bayside Coast, and Tokyo Expressway with live 3D garage customization, 4 difficulty levels, GPS minimap, studio audio, and 6-driver Cloudflare multiplayer."
+      content="Browser 3D motorsport racing across Hakone Sakura Pass, Frozen Horizon, Derwent Highlands, Okinawa Bayside, and Tokyo C1 Loop with 3 custom 3D cars, Nitro boost, street traffic, GPS minimap, studio audio, and 6-driver Cloudflare multiplayer."
     />
     <meta name="theme-color" content="#0b0e13" />
     <link rel="stylesheet" href="/style.css" />
@@ -35,7 +35,10 @@
           <path d="M15.6 5.5H21.5L19.7 9.2H13.8L15.6 5.5Z" fill="#f4f1ea" />
         </svg>
         <span class="brand-name">TOP RACING</span>
-        <span id="career-pill" class="career-pill">LVL 1 · 0 XP</span>
+        <span id="career-pill" class="career-pill">
+          <span id="wristband-dot" class="wristband-dot" aria-hidden="true"></span>
+          <span id="career-text">ROOKIE · LVL 1 · 0 XP</span>
+        </span>
       </div>
       <div class="top-actions">
         <button id="music" type="button" class="btn-utility" aria-pressed="true">
@@ -54,7 +57,7 @@
       <div class="pit-header">
         <h1>Top Racing</h1>
         <p class="lead">
-          Four seasonal circuits, live 3D garage builds, four AI difficulty tiers, and 6-driver online rooms.
+          Five seasonal circuits from Hakone to Tokyo C1, three 3D garage cars, street traffic, and 6-driver online rooms.
         </p>
       </div>
 
@@ -73,14 +76,32 @@
         </button>
       </nav>
 
-      <!-- TAB 1: RACE & DIFFICULTY LEVELS -->
+      <!-- TAB 1: RACE, EVENT MODE, TRAFFIC & DIFFICULTY LEVELS -->
       <section id="view-race" class="tab-view" role="tabpanel" aria-labelledby="tab-race">
         <div class="summary-strip">
           <div class="summary-copy">
-            <div id="race-summary-track" class="summary-title">Derwent Highlands</div>
-            <div id="race-summary-sub" class="mono-meta">Daylight · 6.6 km · 765LT Longtail</div>
+            <div id="race-summary-track" class="summary-title">Hakone Sakura Pass</div>
+            <div id="race-summary-sub" class="mono-meta">Japan Spring · 6.5 km · 765LT Longtail</div>
           </div>
           <canvas id="race-mini-map" width="84" height="62" aria-label="Selected circuit map"></canvas>
+        </div>
+
+        <div class="dual-selector-row">
+          <div class="selector-block">
+            <span class="field-label">Event Mode</span>
+            <div class="segmented" id="mode-picker" role="group" aria-label="Choose event mode">
+              <button type="button" data-mode="race" aria-pressed="true">Circuit</button>
+              <button type="button" data-mode="timeattack" aria-pressed="false">Time Trial</button>
+            </div>
+          </div>
+
+          <div class="selector-block">
+            <span class="field-label">Road Traffic</span>
+            <div class="segmented" id="traffic-picker" role="group" aria-label="Toggle street traffic">
+              <button type="button" data-traffic="0" aria-pressed="true">Clear</button>
+              <button type="button" data-traffic="1" aria-pressed="false">Traffic</button>
+            </div>
+          </div>
         </div>
 
         <div class="selector-block">
@@ -100,7 +121,7 @@
         <div class="selector-block">
           <div class="selector-head">
             <span class="field-label">Race Distance</span>
-            <span id="laps-meta" class="mono-meta">6.6 km total</span>
+            <span id="laps-meta" class="mono-meta">6.5 km total</span>
           </div>
           <div class="segmented segmented-3" id="laps-picker" role="group" aria-label="Choose lap count">
             <button type="button" data-laps="2" aria-pressed="false">2 Laps</button>
@@ -117,32 +138,36 @@
         </button>
       </section>
 
-      <!-- TAB 2: MAPS & CIRCUIT PREVIEW -->
+      <!-- TAB 2: 5 MAPS & CIRCUIT PREVIEW -->
       <section id="view-maps" class="tab-view" role="tabpanel" aria-labelledby="tab-maps" hidden>
         <div class="map-preview-box">
-          <canvas id="map-preview" width="384" height="136" aria-label="Circuit layout diagram"></canvas>
+          <canvas id="map-preview" width="384" height="118" aria-label="Circuit layout diagram"></canvas>
           <div class="map-preview-meta">
-            <span id="map-season-label" class="map-badge">Daylight · Autumn Valley</span>
+            <span id="map-season-label" class="map-badge">Japan Spring · Sakura Touge</span>
             <span id="map-best-lap" class="mono-meta">Best: --:--.--</span>
           </div>
         </div>
 
         <div class="map-list" id="track-picker" role="group" aria-label="Choose racing circuit">
-          <button type="button" class="map-btn" data-track="derwent" aria-pressed="true">
-            <span class="map-btn-name">Derwent Highlands</span>
-            <span class="map-btn-sub">Daylight · 2.2 km/lap · High Grip</span>
+          <button type="button" class="map-btn" data-track="hakone" aria-pressed="true">
+            <span class="map-btn-name">Hakone Sakura Pass</span>
+            <span class="map-btn-sub">Japan Spring · 2.15 km/lap · Mt. Fuji &amp; Torii Pass</span>
           </button>
           <button type="button" class="map-btn" data-track="frozen" aria-pressed="false">
             <span class="map-btn-name">Frozen Horizon</span>
-            <span class="map-btn-sub">Winter Snow &amp; Ice · 2.05 km/lap · Slippery Verges</span>
+            <span class="map-btn-sub">Alpine Winter · 2.05 km/lap · Falling Snow &amp; Ice</span>
+          </button>
+          <button type="button" class="map-btn" data-track="derwent" aria-pressed="false">
+            <span class="map-btn-name">Derwent Highlands</span>
+            <span class="map-btn-sub">Britain Autumn · 2.2 km/lap · Highland Valley</span>
           </button>
           <button type="button" class="map-btn" data-track="bayside" aria-pressed="false">
-            <span class="map-btn-name">Bayside Coast</span>
-            <span class="map-btn-sub">Golden Sunset · 2.1 km/lap · Street Hairpins</span>
+            <span class="map-btn-name">Okinawa Bayside</span>
+            <span class="map-btn-sub">Golden Sunset · 2.1 km/lap · Coastal Sweepers</span>
           </button>
           <button type="button" class="map-btn" data-track="tokyo" aria-pressed="false">
-            <span class="map-btn-name">Tokyo Expressway</span>
-            <span class="map-btn-sub">Shuto Night · 1.85 km/lap · Tight Chicanes</span>
+            <span class="map-btn-name">Tokyo C1 Loop</span>
+            <span class="map-btn-sub">Tokyo Night · 1.85 km/lap · Tokyo Tower &amp; Neon</span>
           </button>
         </div>
 
@@ -154,16 +179,17 @@
         </button>
       </section>
 
-      <!-- TAB 3: LIVE 3D VEHICLE CUSTOMIZATION GARAGE -->
+      <!-- TAB 3: LIVE 3D VEHICLE CUSTOMIZATION GARAGE (3 FORGE CARS) -->
       <section id="view-garage" class="tab-view" role="tabpanel" aria-labelledby="tab-garage" hidden>
         <div class="selector-block">
           <div class="selector-head">
             <span class="field-label">Vehicle</span>
-            <span id="garage-vehicle-spec" class="mono-meta">V8 RWD · 315 km/h</span>
+            <span id="garage-vehicle-spec" class="mono-meta">V8 RWD · 347 km/h</span>
           </div>
-          <div class="segmented" id="model-picker" role="group" aria-label="Choose vehicle model">
+          <div class="segmented segmented-3" id="model-picker" role="group" aria-label="Choose vehicle model">
             <button type="button" data-model="0" aria-pressed="true">765LT Longtail</button>
             <button type="button" data-model="1" aria-pressed="false">Horizon GT-R</button>
+            <button type="button" data-model="2" aria-pressed="false">Spirit RX-7</button>
           </div>
         </div>
 
@@ -171,17 +197,17 @@
           <div class="stat-row">
             <span>Speed</span>
             <div class="stat-track"><div id="stat-speed"></div></div>
-            <span id="stat-speed-val" class="mono-meta">88</span>
+            <span id="stat-speed-val" class="mono-meta">81</span>
           </div>
           <div class="stat-row">
             <span>Grip</span>
             <div class="stat-track"><div id="stat-grip"></div></div>
-            <span id="stat-grip-val" class="mono-meta">84</span>
+            <span id="stat-grip-val" class="mono-meta">81</span>
           </div>
           <div class="stat-row">
             <span>Launch</span>
             <div class="stat-track"><div id="stat-accel"></div></div>
-            <span id="stat-accel-val" class="mono-meta">82</span>
+            <span id="stat-accel-val" class="mono-meta">73</span>
           </div>
         </div>
 
@@ -213,7 +239,7 @@
         <div class="selector-block">
           <div class="selector-head">
             <span class="field-label">Aero Wing &amp; Tune</span>
-            <span id="tune-meta" class="mono-meta">GT Wing · Balanced</span>
+            <span id="tune-meta" class="mono-meta">Factory Aero · Balanced</span>
           </div>
           <div class="segmented segmented-3" id="wing-picker" role="group" aria-label="Choose aero wing">
             <button type="button" data-wing="0" aria-pressed="true">Factory</button>
@@ -290,11 +316,12 @@
             <span class="field-label">Room Circuit</span>
             <span id="lobby-track-role" class="mono-meta">Host controls</span>
           </div>
-          <div class="segmented" id="lobby-track-picker" role="group" aria-label="Room circuit">
-            <button type="button" data-lobby-track="derwent" aria-pressed="true">Derwent Highlands</button>
+          <div class="segmented lobby-tracks" id="lobby-track-picker" role="group" aria-label="Room circuit">
+            <button type="button" data-lobby-track="hakone" aria-pressed="true">Hakone Sakura</button>
             <button type="button" data-lobby-track="frozen" aria-pressed="false">Frozen Horizon</button>
-            <button type="button" data-lobby-track="bayside" aria-pressed="false">Bayside Coast</button>
-            <button type="button" data-lobby-track="tokyo" aria-pressed="false">Tokyo Expressway</button>
+            <button type="button" data-lobby-track="derwent" aria-pressed="false">Derwent Highlands</button>
+            <button type="button" data-lobby-track="bayside" aria-pressed="false">Okinawa Bayside</button>
+            <button type="button" data-lobby-track="tokyo" aria-pressed="false">Tokyo C1 Loop</button>
           </div>
         </div>
 
@@ -333,13 +360,13 @@
       </div>
     </section>
 
-    <!-- OPTIONS MODAL (Audio, Radio, Voice, Graphics, Assists & Units) -->
+    <!-- OPTIONS MODAL (Audio, 3 Radio Stations, Voice, Graphics, Assists & Auto-Nitro) -->
     <div id="options-backdrop" class="modal-backdrop" hidden>
       <section id="options-modal" role="dialog" aria-modal="true" aria-labelledby="options-title">
         <div class="panel-top">
           <div>
             <h2 id="options-title">OPTIONS</h2>
-            <p class="panel-sub">Audio mix, Horizon radio, graphics quality, and driving assists</p>
+            <p class="panel-sub">Audio mix, Horizon radio, graphics quality, and driving controls</p>
           </div>
           <button id="close-options" type="button" class="btn-utility">Done</button>
         </div>
@@ -350,28 +377,29 @@
 
             <label class="range-row">
               <span>Master Volume</span>
-              <input id="opt-master" type="range" min="0" max="100" value="85" />
-              <span id="opt-master-val" class="mono-meta">85%</span>
+              <input id="opt-master" type="range" min="0" max="100" value="88" />
+              <span id="opt-master-val" class="mono-meta">88%</span>
             </label>
 
             <label class="range-row">
               <span>Engine &amp; SFX</span>
-              <input id="opt-sfx" type="range" min="0" max="100" value="85" />
-              <span id="opt-sfx-val" class="mono-meta">85%</span>
+              <input id="opt-sfx" type="range" min="0" max="100" value="88" />
+              <span id="opt-sfx-val" class="mono-meta">88%</span>
             </label>
 
             <label class="range-row">
               <span>Music Volume</span>
-              <input id="opt-music" type="range" min="0" max="100" value="42" />
-              <span id="opt-music-val" class="mono-meta">42%</span>
+              <input id="opt-music" type="range" min="0" max="100" value="44" />
+              <span id="opt-music-val" class="mono-meta">44%</span>
             </label>
 
             <div class="selector-block">
               <span class="micro-label">Radio Station</span>
-              <div class="segmented segmented-3" id="opt-station" role="group" aria-label="Radio station">
-                <button type="button" data-station="festival" aria-pressed="true">Bass Arena</button>
-                <button type="button" data-station="pulse" aria-pressed="false">Horizon Pulse</button>
-                <button type="button" data-station="off" aria-pressed="false">Radio Off</button>
+              <div class="segmented segmented-4" id="opt-station" role="group" aria-label="Radio station">
+                <button type="button" data-station="festival" aria-pressed="true">Bass FM</button>
+                <button type="button" data-station="tokyo" aria-pressed="false">Tokyo FM</button>
+                <button type="button" data-station="pulse" aria-pressed="false">Pulse</button>
+                <button type="button" data-station="off" aria-pressed="false">Off</button>
               </div>
             </div>
 
@@ -382,7 +410,7 @@
           </div>
 
           <div class="option-section">
-            <span class="field-label">Graphics &amp; Driving Assists</span>
+            <span class="field-label">Graphics &amp; Driving Controls</span>
 
             <div class="selector-block">
               <span class="micro-label">Graphics Quality</span>
@@ -418,12 +446,17 @@
               <input id="opt-braking-line" type="checkbox" checked />
               <span>Dynamic Asphalt Braking Line</span>
             </label>
+
+            <label class="toggle-row">
+              <input id="opt-auto-nitro" type="checkbox" />
+              <span>Auto-Nitro on Full Throttle (W)</span>
+            </label>
           </div>
         </div>
       </section>
     </div>
 
-    <!-- IN-RACE BROADCAST HUD WITH LIVE GPS MINIMAP -->
+    <!-- IN-RACE BROADCAST HUD WITH LIVE GPS MINIMAP & SKILL CHAIN -->
     <div id="hud" hidden>
       <div class="hud-top-left">
         <div class="hud-pos-row">
@@ -431,7 +464,7 @@
           <span id="grid-total" class="hud-pos-total">/ 6</span>
         </div>
         <div id="lap" class="hud-lap">LAP 1 / 3</div>
-        <div id="hud-track" class="hud-track">Derwent Highlands · PRO</div>
+        <div id="hud-track" class="hud-track">Hakone Sakura Pass · PRO</div>
       </div>
 
       <div class="hud-timing">
@@ -449,6 +482,11 @@
         </div>
       </div>
 
+      <div id="skill-feed" class="hud-skill-feed" hidden>
+        <span id="skill-label" class="skill-label">CLEAN SPEED</span>
+        <span id="skill-score" class="skill-score">+450 ×1</span>
+      </div>
+
       <div class="hud-top-right">
         <button id="cam-btn" type="button" class="btn-utility">Cam: Chase</button>
         <button id="hud-music" type="button" class="btn-utility">Radio</button>
@@ -461,7 +499,7 @@
 
       <div class="hud-minimap-wrap" aria-label="Live circuit radar">
         <canvas id="minimap" width="172" height="172"></canvas>
-        <div id="minimap-label" class="minimap-label">DERWENT</div>
+        <div id="minimap-label" class="minimap-label">HAKONE</div>
       </div>
 
       <div class="hud-telemetry">
@@ -481,7 +519,7 @@
           <span id="surface-tag" class="telemetry-tag warn-tag" hidden>OFF TRACK</span>
         </div>
         <div class="boost-row">
-          <span class="boost-lbl">DRS / BOOST</span>
+          <span id="boost-lbl" class="boost-lbl">[X] NITRO</span>
           <div id="boost" class="telemetry-bar boost-bar"><div></div></div>
         </div>
       </div>
@@ -493,7 +531,7 @@
         </div>
         <div class="touch-group">
           <button type="button" data-k="32" aria-label="Handbrake">Drift</button>
-          <button type="button" data-k="16" aria-label="Boost">Boost</button>
+          <button type="button" data-k="16" aria-label="Nitro boost">Nitro</button>
           <button type="button" data-k="2" aria-label="Brake">Brake</button>
           <button type="button" data-k="1" class="touch-gas" aria-label="Accelerate">Gas</button>
         </div>
@@ -501,11 +539,12 @@
     </div>
 
     <footer id="controls-bar">
-      <span><kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd> / <kbd>Arrows</kbd> or Gamepad Drive</span>
-      <span><kbd>Space</kbd> Handbrake</span>
-      <span><kbd>Shift</kbd> Boost</span>
+      <span><kbd>W</kbd> / <kbd>Up</kbd> Full Speed</span>
+      <span><kbd>X</kbd> / <kbd>Shift</kbd> Nitro Boost</span>
+      <span><kbd>A</kbd><kbd>D</kbd> Steer</span>
+      <span><kbd>Space</kbd> Drift</span>
       <span><kbd>C</kbd> Camera</span>
-      <span><kbd>Q</kbd><kbd>E</kbd> Manual Gear</span>
+      <span><kbd>Q</kbd><kbd>E</kbd> Gear</span>
       <span><kbd>R</kbd> Reset</span>
       <span><kbd>Esc</kbd> Menu</span>
     </footer>

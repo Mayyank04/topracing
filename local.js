@@ -30,7 +30,7 @@ const server = http.createServer(async (req, res) => {
       JSON.stringify({
         ok: true,
         service: "top-racing",
-        tracks: ["derwent", "frozen", "bayside", "tokyo"],
+        tracks: ["hakone", "frozen", "derwent", "bayside", "tokyo"],
         gridSize: 6,
       }),
     );

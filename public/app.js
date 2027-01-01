@@ -2,12 +2,9 @@ import {
   CALIPER_COLORS,
   FINISHES,
   GRID_SIZE,
-  LEVELS,
   LIVERIES,
   RIM_COLORS,
-  STANCES,
   TUNES,
-  VEHICLES,
   WINGS,
   computeCarStats,
   encodeCarConfig,
@@ -15,9 +12,11 @@ import {
   getLivery,
   getTrack,
   getVehicle,
+  getWristband,
   grid,
   normalizeCarConfig,
   order,
+  spawnTrafficCars,
   step,
 } from "./race.js";
 import { createAudioEngine } from "./audio.js";
@@ -41,7 +40,6 @@ try {
 
 const audio = createAudioEngine();
 
-// Persistent Garage, Options & Career storage
 function readJson(key, fallback) {
   try {
     const raw = localStorage.getItem(key);
@@ -57,21 +55,26 @@ function writeJson(key, val) {
   } catch {}
 }
 
-let garageCfg = normalizeCarConfig(readJson("topracing_garage_v1", {
-  model: 0,
-  paint: 0,
-  finish: 0,
-  rim: 0,
-  caliper: 0,
-  wing: 0,
-  tune: 0,
-  stance: 1,
-}));
+let garageCfg = normalizeCarConfig(
+  readJson("topracing_garage_v1", {
+    model: 0,
+    paint: 0,
+    finish: 0,
+    rim: 0,
+    caliper: 0,
+    wing: 0,
+    tune: 0,
+    stance: 1,
+  }),
+);
 
-const gameOpts = readJson("topracing_opts_v1", {
-  track: "derwent",
+const gameOpts = readJson("topracing_opts_v2", {
+  track: "hakone",
   level: 2,
   laps: 3,
+  eventMode: "race",
+  traffic: false,
+  autoNitro: false,
   graphics: "ultra",
   tcs: "on",
   trans: "auto",
@@ -98,9 +101,11 @@ for (let i = 0; i < 16; i++) {
 
 let mode = "menu";
 let activeTab = "race";
-let selectedTrack = gameOpts.track || "derwent";
+let selectedTrack = gameOpts.track || "hakone";
 let selectedLevel = Number(gameOpts.level) || 2;
 let selectedLaps = Number(gameOpts.laps) || 3;
+let eventMode = gameOpts.eventMode === "timeattack" ? "timeattack" : "race";
+let trafficEnabled = !!gameOpts.traffic;
 let roomTrack = selectedTrack;
 let roomLevel = selectedLevel;
 let fillBots = true;
@@ -111,6 +116,8 @@ let me = 0;
 let clock = 0;
 let ws = null;
 let keys = 0;
+let touchBits = 0;
+const heldCodes = new Set();
 let lastPacketAt = 0;
 let roomCode = "";
 let ids = [];
@@ -126,7 +133,17 @@ let pendingShiftDown = false;
 let lastCountdownNum = 4;
 let announcedGo = false;
 let announcedFinalLap = false;
+let announcedOvertake = false;
+let announcedRecord = false;
+let prevPlayerPos = 6;
 let raceAwarded = false;
+
+// Horizon Skill Streak state
+let skillPoints = 0;
+let skillMult = 1;
+let skillLabel = "";
+let skillIdleTimer = 0;
+let sessionSkillXp = 0;
 
 const CLOUDFLARE_WS_ORIGIN = "wss://kumori-racing.kumori-racing.workers.dev";
 
@@ -170,7 +187,6 @@ function drawCircuitCanvas(canvas, trackId, activeCars = [], myId = 0) {
   const toX = (nx) => ox + nx * side;
   const toY = (ny) => oy + ny * side;
 
-  // Outer road border
   ctx.beginPath();
   map.poly.forEach(([nx, ny], i) => {
     if (i === 0) ctx.moveTo(toX(nx), toY(ny));
@@ -182,7 +198,6 @@ function drawCircuitCanvas(canvas, trackId, activeCars = [], myId = 0) {
   ctx.strokeStyle = "#1c2635";
   ctx.stroke();
 
-  // Crisp inner circuit track stroke
   ctx.lineWidth = w > 120 ? 4.5 : 2.8;
   ctx.strokeStyle = activeCars.length ? "#8ca0b8" : "#ff8c1a";
   ctx.stroke();
@@ -200,9 +215,19 @@ function drawCircuitCanvas(canvas, trackId, activeCars = [], myId = 0) {
 
   if (!activeCars.length) return;
 
-  // Draw all 5 AI / rival dots first
+  // Draw street traffic first as subtle silver markers
   for (const c of activeCars) {
-    if (c.id === myId) continue;
+    if (!c.traffic) continue;
+    const p = map.project(c.d, c.x);
+    ctx.beginPath();
+    ctx.arc(toX(p.nx), toY(p.ny), 2.8, 0, Math.PI * 2);
+    ctx.fillStyle = "#94a3b8";
+    ctx.fill();
+  }
+
+  // Draw AI / multiplayer rivals
+  for (const c of activeCars) {
+    if (c.traffic || c.id === myId) continue;
     const p = map.project(c.d, c.x);
     const liv = getLivery(c.cfg?.paint ?? c.livery ?? c.id);
     ctx.beginPath();
@@ -215,7 +240,7 @@ function drawCircuitCanvas(canvas, trackId, activeCars = [], myId = 0) {
   }
 
   // Draw player directional arrow on top
-  const player = activeCars.find((c) => c.id === myId) || activeCars[0];
+  const player = activeCars.find((c) => !c.traffic && c.id === myId) || activeCars[0];
   if (player) {
     const p = map.project(player.d, player.x);
     ctx.save();
@@ -242,7 +267,9 @@ function drawCircuitCanvas(canvas, trackId, activeCars = [], myId = 0) {
 
 function updateCareerPill() {
   const driverLvl = Math.floor(career.xp / 400) + 1;
-  $("career-pill").textContent = `LVL ${driverLvl} · ${career.xp} XP · ${career.wins}W`;
+  const wb = getWristband(career.xp);
+  $("wristband-dot").style.background = wb.hex;
+  $("career-text").textContent = `${wb.name.toUpperCase()} · LVL ${driverLvl} · ${career.xp} XP`;
 }
 
 function renderSwatchButtons(container, items, activeIdx, dotClass, onSelect) {
@@ -270,16 +297,16 @@ function syncAudioUi() {
   $("sound").textContent = sfxText;
   $("hud-sound").textContent = sfxText;
 
-  const radioLabel =
-    !p.musicEnabled || p.musicStation === "off"
-      ? "Radio: Off"
-      : p.musicStation === "festival"
-        ? "Radio: Bass Arena"
-        : "Radio: Pulse";
-  $("music").setAttribute("aria-pressed", String(p.musicEnabled && p.musicStation !== "off"));
-  $("music").textContent = radioLabel;
-  $("hud-music").textContent =
-    !p.musicEnabled || p.musicStation === "off" ? "Radio Off" : "Radio On";
+  const radioMap = {
+    festival: "Radio: Bass Arena",
+    tokyo: "Radio: Tokyo FM",
+    pulse: "Radio: Pulse",
+    off: "Radio: Off",
+  };
+  const activeStation = p.musicEnabled ? p.musicStation : "off";
+  $("music").setAttribute("aria-pressed", String(activeStation !== "off"));
+  $("music").textContent = radioMap[activeStation] || "Radio: Off";
+  $("hud-music").textContent = activeStation === "off" ? "Radio Off" : "Radio On";
 
   $("opt-master").value = String(Math.round(p.masterVol * 100));
   $("opt-master-val").textContent = `${Math.round(p.masterVol * 100)}%`;
@@ -297,6 +324,7 @@ function syncOptionsUi() {
   setGraphicsQuality(gameOpts.graphics);
   setBrakingLineVisible(gameOpts.brakingLine);
   $("opt-braking-line").checked = !!gameOpts.brakingLine;
+  $("opt-auto-nitro").checked = !!gameOpts.autoNitro;
   document.querySelectorAll("[data-gfx]").forEach((btn) => {
     btn.setAttribute("aria-pressed", String(btn.dataset.gfx === gameOpts.graphics));
   });
@@ -323,8 +351,14 @@ function updateMenuSpecs() {
   $("race-summary-track").textContent = track.name;
   $("race-summary-sub").textContent = `${track.seasonLabel.split(" · ")[0]} · ${totalKm} km · ${stats.veh.name}`;
   $("level-xp-meta").textContent = `${lvl.name} · ${lvl.xpMult.toFixed(2)}x XP`;
-  $("level-desc").textContent = lvl.desc;
+  $("level-desc").textContent =
+    eventMode === "timeattack"
+      ? "Solo hotlap run — chase your personal best sector times."
+      : lvl.desc;
   $("laps-meta").textContent = `${totalKm} km total`;
+
+  $("solo").firstElementChild.textContent =
+    eventMode === "timeattack" ? "Start Time Trial" : "Start Race";
 
   $("map-season-label").textContent = track.seasonLabel;
   const savedBest = career.bestLaps[track.id];
@@ -343,6 +377,12 @@ function updateMenuSpecs() {
 
   document.querySelectorAll("[data-track]").forEach((btn) => {
     btn.setAttribute("aria-pressed", String(btn.dataset.track === selectedTrack));
+  });
+  document.querySelectorAll("[data-mode]").forEach((btn) => {
+    btn.setAttribute("aria-pressed", String(btn.dataset.mode === eventMode));
+  });
+  document.querySelectorAll("[data-traffic]").forEach((btn) => {
+    btn.setAttribute("aria-pressed", String((btn.dataset.traffic === "1") === trafficEnabled));
   });
   document.querySelectorAll("[data-level]").forEach((btn) => {
     btn.setAttribute("aria-pressed", String(Number(btn.dataset.level) === selectedLevel));
@@ -407,11 +447,31 @@ document.querySelectorAll("[data-tab]").forEach((btn) => {
   };
 });
 
+document.querySelectorAll("[data-mode]").forEach((btn) => {
+  btn.onclick = () => {
+    eventMode = btn.dataset.mode === "timeattack" ? "timeattack" : "race";
+    gameOpts.eventMode = eventMode;
+    writeJson("topracing_opts_v2", gameOpts);
+    audio.playUiClick();
+    updateMenuSpecs();
+  };
+});
+
+document.querySelectorAll("[data-traffic]").forEach((btn) => {
+  btn.onclick = () => {
+    trafficEnabled = btn.dataset.traffic === "1";
+    gameOpts.traffic = trafficEnabled;
+    writeJson("topracing_opts_v2", gameOpts);
+    audio.playUiClick();
+    updateMenuSpecs();
+  };
+});
+
 document.querySelectorAll("[data-track]").forEach((btn) => {
   btn.onclick = () => {
     selectedTrack = btn.dataset.track;
     gameOpts.track = selectedTrack;
-    writeJson("topracing_opts_v1", gameOpts);
+    writeJson("topracing_opts_v2", gameOpts);
     audio.playUiClick();
     updateMenuSpecs();
   };
@@ -421,7 +481,7 @@ document.querySelectorAll("[data-level]").forEach((btn) => {
   btn.onclick = () => {
     selectedLevel = Number(btn.dataset.level);
     gameOpts.level = selectedLevel;
-    writeJson("topracing_opts_v1", gameOpts);
+    writeJson("topracing_opts_v2", gameOpts);
     audio.playUiClick();
     updateMenuSpecs();
   };
@@ -431,7 +491,7 @@ document.querySelectorAll("[data-laps]").forEach((btn) => {
   btn.onclick = () => {
     selectedLaps = Number(btn.dataset.laps);
     gameOpts.laps = selectedLaps;
-    writeJson("topracing_opts_v1", gameOpts);
+    writeJson("topracing_opts_v2", gameOpts);
     audio.playUiClick();
     updateMenuSpecs();
   };
@@ -440,7 +500,6 @@ document.querySelectorAll("[data-laps]").forEach((btn) => {
 document.querySelectorAll("[data-model]").forEach((btn) => {
   btn.onclick = () => {
     const model = Number(btn.dataset.model);
-    // Keep current paint, or pick signature Ice Blue when first toggling GT-R if untouched
     garageCfg = normalizeCarConfig({ ...garageCfg, model });
     writeJson("topracing_garage_v1", garageCfg);
     audio.playGarageCustomize();
@@ -578,7 +637,7 @@ $("opt-voice").onchange = (e) => {
 document.querySelectorAll("[data-gfx]").forEach((btn) => {
   btn.onclick = () => {
     gameOpts.graphics = btn.dataset.gfx;
-    writeJson("topracing_opts_v1", gameOpts);
+    writeJson("topracing_opts_v2", gameOpts);
     audio.playUiClick();
     syncOptionsUi();
   };
@@ -586,7 +645,7 @@ document.querySelectorAll("[data-gfx]").forEach((btn) => {
 document.querySelectorAll("[data-tcs]").forEach((btn) => {
   btn.onclick = () => {
     gameOpts.tcs = btn.dataset.tcs;
-    writeJson("topracing_opts_v1", gameOpts);
+    writeJson("topracing_opts_v2", gameOpts);
     audio.playUiClick();
     syncOptionsUi();
   };
@@ -594,7 +653,7 @@ document.querySelectorAll("[data-tcs]").forEach((btn) => {
 document.querySelectorAll("[data-trans]").forEach((btn) => {
   btn.onclick = () => {
     gameOpts.trans = btn.dataset.trans;
-    writeJson("topracing_opts_v1", gameOpts);
+    writeJson("topracing_opts_v2", gameOpts);
     audio.playUiClick();
     syncOptionsUi();
   };
@@ -602,14 +661,20 @@ document.querySelectorAll("[data-trans]").forEach((btn) => {
 document.querySelectorAll("[data-units]").forEach((btn) => {
   btn.onclick = () => {
     gameOpts.units = btn.dataset.units;
-    writeJson("topracing_opts_v1", gameOpts);
+    writeJson("topracing_opts_v2", gameOpts);
     audio.playUiClick();
     syncOptionsUi();
   };
 });
 $("opt-braking-line").onchange = (e) => {
   gameOpts.brakingLine = e.target.checked;
-  writeJson("topracing_opts_v1", gameOpts);
+  writeJson("topracing_opts_v2", gameOpts);
+  audio.playUiClick();
+  syncOptionsUi();
+};
+$("opt-auto-nitro").onchange = (e) => {
+  gameOpts.autoNitro = e.target.checked;
+  writeJson("topracing_opts_v2", gameOpts);
   audio.playUiClick();
   syncOptionsUi();
 };
@@ -638,6 +703,8 @@ function goHome(note = "") {
   }
   online = false;
   me = 0;
+  heldCodes.clear();
+  touchBits = 0;
   keys = 0;
   ids = [];
   seatLiveries = {};
@@ -649,19 +716,42 @@ function goHome(note = "") {
   $("status").textContent = note;
 }
 
+function bankSkillChain(playAudio = true) {
+  if (skillPoints >= 100) {
+    sessionSkillXp += Math.round(skillPoints * skillMult * 0.06);
+    if (playAudio) audio.playSkillChime();
+  }
+  skillPoints = 0;
+  skillMult = 1;
+  skillLabel = "";
+  skillIdleTimer = 0;
+  $("skill-feed").hidden = true;
+}
+
 function awardRaceResults(activeTrackId, activeLevel) {
   if (raceAwarded) return "";
   raceAwarded = true;
+  bankSkillChain(false);
+
   const standings = order(cars);
-  const playerCar = cars.find((v) => v.id === me) || cars[0];
+  const playerCar = cars.find((v) => !v.traffic && v.id === me) || standings[0];
   if (!playerCar) return "";
   const pos = standings.indexOf(playerCar) + 1;
   const lvl = getLevel(activeLevel);
-  const baseXp = pos === 1 ? 300 : pos === 2 ? 210 : pos === 3 ? 150 : 90;
-  const earnedXp = Math.round(baseXp * lvl.xpMult);
+  const baseXp =
+    eventMode === "timeattack" && !online
+      ? 180
+      : pos === 1
+        ? 300
+        : pos === 2
+          ? 210
+          : pos === 3
+            ? 150
+            : 90;
+  const earnedXp = Math.round(baseXp * lvl.xpMult) + sessionSkillXp;
   career.xp += earnedXp;
   career.races += 1;
-  if (pos === 1) career.wins += 1;
+  if (pos === 1 && standings.length > 1) career.wins += 1;
   if (playerCar.bestLap > 0) {
     const prev = career.bestLaps[activeTrackId];
     if (!prev || playerCar.bestLap < prev) career.bestLaps[activeTrackId] = playerCar.bestLap;
@@ -672,8 +762,9 @@ function awardRaceResults(activeTrackId, activeLevel) {
   audio.playFinishFanfare(pos === 1);
   if (pos === 1) audio.playVoice("win");
 
-  const driverLvl = Math.floor(career.xp / 400) + 1;
-  return `P${pos} Finish · +${earnedXp} XP (${lvl.name} ${lvl.xpMult.toFixed(2)}x) · Driver LVL ${driverLvl}`;
+  const wb = getWristband(career.xp);
+  const skillNote = sessionSkillXp > 0 ? ` (+${sessionSkillXp} Skill)` : "";
+  return `P${pos} Finish · +${earnedXp} XP${skillNote} · ${wb.name} Wristband`;
 }
 
 function renderPanel(isResults) {
@@ -686,7 +777,7 @@ function renderPanel(isResults) {
 
   $("panel-title").textContent = isResults ? "RACE RESULTS" : roomCode;
   $("panel-sub").textContent = isResults
-    ? `${track.name} · ${lvl.name} · Classification`
+    ? `${track.name} · ${eventMode === "timeattack" && !online ? "Time Trial" : lvl.name} · Classification`
     : `${track.name} · ${ids.length} of ${GRID_SIZE} drivers connected`;
   $("copy").hidden = !online;
   $("copy").textContent = "Copy Invite Link";
@@ -807,9 +898,18 @@ function resetRaceTriggers() {
   lastCountdownNum = 4;
   announcedGo = false;
   announcedFinalLap = false;
+  announcedOvertake = false;
+  announcedRecord = false;
+  prevPlayerPos = 6;
   raceAwarded = false;
   pendingShiftUp = false;
   pendingShiftDown = false;
+  skillPoints = 0;
+  skillMult = 1;
+  skillLabel = "";
+  skillIdleTimer = 0;
+  sessionSkillXp = 0;
+  $("skill-feed").hidden = true;
 }
 
 function startSolo() {
@@ -821,20 +921,28 @@ function startSolo() {
   resetRaceTriggers();
 
   const otherPaints = LIVERIES.map((_, i) => i).filter((i) => i !== garageCfg.paint);
-  cars = Array.from({ length: GRID_SIZE }, (_, id) =>
-    id === 0
-      ? grid(0, false, garageCfg)
-      : grid(id, true, {
-          model: id % 2,
-          paint: otherPaints[(id - 1) % otherPaints.length],
-          finish: id % 3 === 0 ? 1 : 0,
-          rim: id % RIM_COLORS.length,
-          caliper: id % CALIPER_COLORS.length,
-          wing: id % 2,
-          tune: 0,
-          stance: 1,
-        }),
-  );
+  if (eventMode === "timeattack") {
+    cars = [grid(0, false, garageCfg)];
+  } else {
+    cars = Array.from({ length: GRID_SIZE }, (_, id) =>
+      id === 0
+        ? grid(0, false, garageCfg)
+        : grid(id, true, {
+            model: id % 3,
+            paint: otherPaints[(id - 1) % otherPaints.length],
+            finish: id % 3 === 0 ? 1 : 0,
+            rim: id % RIM_COLORS.length,
+            caliper: id % CALIPER_COLORS.length,
+            wing: id % 3,
+            tune: 0,
+            stance: 1,
+          }),
+    );
+  }
+  if (trafficEnabled) {
+    cars.push(...spawnTrafficCars(selectedTrack, 6));
+  }
+
   clock = -3;
   showView("race");
   audio.playVoice("grid");
@@ -886,7 +994,7 @@ function connectRoom(isCreate) {
     ids = data.ids || [];
     seatLiveries = data.seatLiveries || {};
     seatConfigs = data.seatConfigs || {};
-    roomTrack = data.trackId || "derwent";
+    roomTrack = data.trackId || "hakone";
     roomLevel = Number(data.level) || 2;
     fillBots = data.fillBots !== false;
     clock = data.time;
@@ -908,9 +1016,14 @@ function connectRoom(isCreate) {
 }
 
 function cycleCamera() {
-  const orderCams = ["chase", "far", "hood"];
+  const orderCams = ["chase", "far", "hood", "bumper"];
   cameraMode = orderCams[(orderCams.indexOf(cameraMode) + 1) % orderCams.length];
-  const labels = { chase: "Cam: Chase", far: "Cam: Far", hood: "Cam: Hood" };
+  const labels = {
+    chase: "Cam: Chase",
+    far: "Cam: Far",
+    hood: "Cam: Hood",
+    bumper: "Cam: Bumper",
+  };
   $("cam-btn").textContent = labels[cameraMode];
   audio.playUiClick();
 }
@@ -987,7 +1100,7 @@ $("sound").onclick = $("hud-sound").onclick = handleSfxToggle;
 $("music").onclick = $("hud-music").onclick = handleMusicToggle;
 
 // =========================================================================
-// KEYBOARD, TOUCH & GAMEPAD CONTROLS (WITH MANUAL Q/E SHIFTING)
+// KEYBOARD, TOUCH & GAMEPAD CONTROLS (Zero Key-Aliasing + [X] NITRO BOOST)
 // =========================================================================
 
 const keyMap = {
@@ -999,6 +1112,8 @@ const keyMap = {
   KeyA: 4,
   ArrowRight: 8,
   KeyD: 8,
+  KeyX: 16,
+  KeyN: 16,
   ShiftLeft: 16,
   ShiftRight: 16,
   Space: 32,
@@ -1011,10 +1126,15 @@ function sendInput(bits = keys) {
   }
 }
 
-function setKeyBit(bit, down) {
-  const prev = keys;
-  keys = down ? keys | bit : keys & ~bit;
-  if (prev !== keys) sendInput(keys);
+function rebuildKeys() {
+  let next = touchBits;
+  for (const code of heldCodes) {
+    if (keyMap[code]) next |= keyMap[code];
+  }
+  if (next !== keys) {
+    keys = next;
+    sendInput(keys);
+  }
 }
 
 onkeydown = (e) => {
@@ -1043,25 +1163,32 @@ onkeydown = (e) => {
   }
   if (mode === "race" && keyMap[e.code]) {
     e.preventDefault();
-    setKeyBit(keyMap[e.code], true);
+    heldCodes.add(e.code);
+    rebuildKeys();
   }
 };
 
 onkeyup = (e) => {
-  if (keyMap[e.code]) setKeyBit(keyMap[e.code], false);
+  if (heldCodes.delete(e.code)) rebuildKeys();
 };
 
 onblur = () => {
-  keys = 0;
-  sendInput(0);
+  heldCodes.clear();
+  touchBits = 0;
+  rebuildKeys();
 };
 
 document.querySelectorAll("[data-k]").forEach((btn) => {
+  const bit = Number(btn.dataset.k);
   btn.onpointerdown = (e) => {
     btn.setPointerCapture(e.pointerId);
-    setKeyBit(Number(btn.dataset.k), true);
+    touchBits |= bit;
+    rebuildKeys();
   };
-  btn.onlostpointercapture = () => setKeyBit(Number(btn.dataset.k), false);
+  btn.onlostpointercapture = () => {
+    touchBits &= ~bit;
+    rebuildKeys();
+  };
 });
 
 let lastSentPadBits = -1;
@@ -1086,7 +1213,7 @@ function pollControls() {
     if (rt > throttle) throttle = rt;
     if (lt > brake) brake = lt;
     if (Math.abs(axisX) > Math.abs(steer)) steer = axisX;
-    if (pad.buttons[0]?.pressed) boost = true;
+    if (pad.buttons[0]?.pressed || pad.buttons[2]?.pressed) boost = true;
     if (pad.buttons[1]?.pressed) handbrake = true;
     if (pad.buttons[8]?.pressed) reset = true;
     const camPressed = !!pad.buttons[3]?.pressed;
@@ -1120,6 +1247,7 @@ function pollControls() {
 }
 
 let qaAutoDrive = false;
+let qaAutoBoost = false;
 // =========================================================================
 // LOCALHOST-ONLY VISUAL QA STAGING HELPER (never runs on production)
 // =========================================================================
@@ -1128,43 +1256,78 @@ if (location.hostname === "127.0.0.1" || location.hostname === "localhost") {
   const qa = params.get("qa");
   const qaTrack = params.get("track");
   const qaModel = params.get("model");
-  if (qaTrack && ["derwent", "frozen", "bayside", "tokyo"].includes(qaTrack)) {
+  const qaTraffic = params.get("traffic");
+  if (qaTrack && ["hakone", "frozen", "derwent", "bayside", "tokyo"].includes(qaTrack)) {
     selectedTrack = qaTrack;
   }
-  if (qaModel === "0" || qaModel === "1") {
+  if (qaModel === "0" || qaModel === "1" || qaModel === "2") {
+    const m = Number(qaModel);
     garageCfg = normalizeCarConfig({
       ...garageCfg,
-      model: Number(qaModel),
-      paint: qaModel === "1" ? 1 : 0,
-      rim: qaModel === "1" ? 3 : 0,
+      model: m,
+      paint: m === 2 ? 2 : m === 1 ? 1 : 0,
+      rim: m === 2 ? 2 : m === 1 ? 3 : 0,
     });
   }
+  if (qaTraffic === "1") trafficEnabled = true;
   updateMenuSpecs();
 
   if (qa === "maps") setHubTab("maps");
   else if (qa === "garage") setHubTab("garage");
   else if (qa === "multi") setHubTab("multi");
   else if (qa === "options") setOptionsOpen(true);
-  else if (qa === "chase" || qa === "far" || qa === "hood" || qa === "results") {
+  else if (["chase", "far", "hood", "bumper", "nitro", "results"].includes(qa)) {
     startSolo();
     clock = 0;
     qaAutoDrive = qa !== "results";
-    if (qa === "hood" || qa === "far") {
+    qaAutoBoost = qa === "nitro";
+    if (["hood", "far", "bumper"].includes(qa)) {
       cameraMode = qa;
-      $("cam-btn").textContent = qa === "hood" ? "Cam: Hood" : "Cam: Far";
+      const lbls = { far: "Cam: Far", hood: "Cam: Hood", bumper: "Cam: Bumper" };
+      $("cam-btn").textContent = lbls[qa];
     }
-    const steps = qa === "results" ? 60 * 115 : 60 * 9;
+    const steps = qa === "results" ? 60 * 115 : qa === "nitro" ? 60 * 5 : 60 * 7;
+    if (qa === "nitro") {
+      // Position player on a high-speed straightaway cleanly inside Lap 1 so Nitro blasts on-asphalt
+      const track = getTrack(selectedTrack);
+      let bestD = 120;
+      let bestAbs = Infinity;
+      for (let probe = 120; probe < track.length - 620; probe += 15) {
+        const score =
+          Math.abs(track.bend(probe)) +
+          Math.abs(track.bend(probe + 120)) +
+          Math.abs(track.bend(probe + 260)) +
+          Math.abs(track.bend(probe + 380));
+        if (score < bestAbs) {
+          bestAbs = score;
+          bestD = probe;
+        }
+      }
+      for (const c of cars) {
+        c.d += bestD;
+        c.x *= 0.35;
+      }
+    }
     for (let i = 1; i <= steps; i++) {
       clock = i / 60;
       const meCar = cars[0];
       const track = getTrack(selectedTrack);
       const curve = track.bend(meCar.d);
-      const force = curve * (meCar.v / 56) ** 2 * 4.8;
-      const latGain = Math.max(8, Math.min(14.5, meCar.v * 0.85));
-      const steer = Math.max(-1, Math.min(1, (-meCar.x + 1.2) * 0.65 + force / latGain));
+      const force = curve * (meCar.v / 62) ** 2 * 4.7;
+      const latGain = Math.max(9.5, Math.min(16.5, meCar.v * 0.92)) * (track.grip || 1.0);
+      const steer = Math.max(-1, Math.min(1, (-meCar.x + 0.15) * 0.78 + force / latGain));
+      const useNitro = qa === "nitro" && i > steps - 95;
+      const targetCap = useNitro ? 105 : Math.abs(curve) > 1.3 ? 68 : 84;
       step(
         cars,
-        { 0: { throttle: meCar.v < 66 ? 1 : 0, brake: meCar.v > 72 ? 0.45 : 0, steer } },
+        {
+          0: {
+            throttle: meCar.v < targetCap ? 1 : 0,
+            brake: meCar.v > targetCap + 4 ? 0.4 : 0,
+            steer,
+            boost: useNitro,
+          },
+        },
         1 / 60,
         clock,
         selectedTrack,
@@ -1181,8 +1344,54 @@ if (location.hostname === "127.0.0.1" || location.hostname === "localhost") {
 
 let lastPlayerLap = 1;
 
+function updateSkillChain(playerCar, dt) {
+  if (!playerCar || playerCar.time || clock <= 0.5) return;
+  if (playerCar.collided > 0.48) {
+    skillPoints = 0;
+    skillMult = 1;
+    skillLabel = "";
+    skillIdleTimer = 0;
+    $("skill-feed").hidden = true;
+    return;
+  }
+
+  let gain = 0;
+  let nextLabel = "";
+  if (!playerCar.offTrack) {
+    if (playerCar.boost && playerCar.v > 68) {
+      gain = 260 * dt;
+      nextLabel = "NITRO OVERDRIVE";
+    } else if (playerCar.slip > 0.5 && playerCar.v > 24) {
+      gain = 290 * dt;
+      nextLabel = "DRIFT";
+    } else if (playerCar.drafting) {
+      gain = 240 * dt;
+      nextLabel = "SLIPSTREAM";
+    } else if (playerCar.v > 76) {
+      gain = 140 * dt;
+      nextLabel = "CLEAN SPEED";
+    }
+  }
+
+  if (gain > 0) {
+    skillPoints += gain;
+    skillLabel = nextLabel;
+    skillIdleTimer = 0;
+    skillMult = Math.min(5, 1 + Math.floor(skillPoints / 600));
+    $("skill-label").textContent = skillLabel;
+    $("skill-score").textContent = `+${Math.round(skillPoints)} ×${skillMult}`;
+    $("skill-feed").hidden = false;
+  } else if (skillPoints > 0) {
+    skillIdleTimer += dt;
+    if (skillIdleTimer > 2.4) {
+      bankSkillChain(true);
+    }
+  }
+}
+
 function tickFrame(now) {
   let dt = Math.min(0.08, (now - prevFrame) / 1000);
+  const frameDt = dt;
   prevFrame = now;
   const activeTrackId = online ? roomTrack : selectedTrack;
   const activeLevel = online ? roomLevel : selectedLevel;
@@ -1193,11 +1402,13 @@ function tickFrame(now) {
   if (qaAutoDrive && mode === "race" && !online && cars[0]) {
     const c0 = cars[0];
     const curve = track.bend(c0.d);
-    const force = curve * (c0.v / 56) ** 2 * 4.8;
-    const latGain = Math.max(8, Math.min(14.5, c0.v * 0.85));
-    playerCtrl.throttle = c0.v < 66 ? 1 : 0;
-    playerCtrl.brake = c0.v > 72 ? 0.4 : 0;
-    playerCtrl.steer = Math.max(-1, Math.min(1, (-c0.x + 1.0) * 0.65 + force / latGain));
+    const force = curve * (c0.v / 62) ** 2 * 4.7;
+    const latGain = Math.max(9.5, Math.min(16.5, c0.v * 0.92)) * (track.grip || 1.0);
+    const targetCap = qaAutoBoost ? 104 : Math.abs(curve) > 1.35 ? 68 : 84;
+    playerCtrl.throttle = c0.v < targetCap ? 1 : 0;
+    playerCtrl.brake = c0.v > targetCap + 4 ? 0.4 : 0;
+    playerCtrl.steer = Math.max(-1, Math.min(1, (-c0.x + 0.4) * 0.72 + force / latGain));
+    playerCtrl.boost = qaAutoBoost;
   }
 
   if (mode === "race" && !online && !optionsOpen) {
@@ -1211,6 +1422,7 @@ function tickFrame(now) {
           laps: totalLaps,
           tcs: gameOpts.tcs,
           manualGear: gameOpts.trans === "manual",
+          autoNitro: !!gameOpts.autoNitro,
         });
       }
     }
@@ -1225,7 +1437,7 @@ function tickFrame(now) {
     v: 0,
   };
   const playerCar = inRace
-    ? cars.find((v) => v.id === me) || cars[0]
+    ? cars.find((v) => !v.traffic && v.id === me) || cars[0]
     : heroCar;
 
   if (inRace && playerCar) {
@@ -1246,18 +1458,43 @@ function tickFrame(now) {
       lastPlayerLap = playerCar.lap;
       const isFinal = lastPlayerLap === totalLaps;
       audio.playLapSplit(isFinal);
-      if (isFinal && !announcedFinalLap) {
+      const savedBest = career.bestLaps[activeTrackId];
+      if (
+        !announcedRecord &&
+        playerCar.lastLap > 0 &&
+        (!savedBest || playerCar.lastLap < savedBest)
+      ) {
+        announcedRecord = true;
+        audio.playVoice("record");
+      } else if (isFinal && !announcedFinalLap) {
         announcedFinalLap = true;
         audio.playVoice("finallap");
       }
     }
 
     const standings = order(cars);
+    const curPos = Math.max(1, standings.indexOf(playerCar) + 1);
+    if (
+      clock > 4 &&
+      standings.length > 1 &&
+      curPos === 1 &&
+      prevPlayerPos > 1 &&
+      !announcedOvertake
+    ) {
+      announcedOvertake = true;
+      audio.playVoice("overtake");
+    }
+    prevPlayerPos = curPos;
+
+    if (!optionsOpen) updateSkillChain(playerCar, frameDt);
+
     const lvl = getLevel(activeLevel);
-    $("position").textContent = `P${standings.indexOf(playerCar) + 1}`;
-    $("grid-total").textContent = `/ ${cars.length}`;
+    $("position").textContent =
+      eventMode === "timeattack" && !online ? "TT" : `P${curPos}`;
+    $("grid-total").textContent =
+      eventMode === "timeattack" && !online ? "SOLO" : `/ ${standings.length}`;
     $("lap").textContent = `LAP ${Math.min(totalLaps, playerCar.lap || 1)} / ${totalLaps}`;
-    $("hud-track").textContent = `${track.name} · ${lvl.name.toUpperCase()}`;
+    $("hud-track").textContent = `${track.name} · ${eventMode === "timeattack" && !online ? "TIME TRIAL" : lvl.name.toUpperCase()}`;
     $("minimap-label").textContent = track.name.split(" ")[0].toUpperCase();
     $("timer").textContent = fmtTime(playerCar.time || clock);
     $("lap-timer").textContent = fmtTime(
@@ -1275,6 +1512,8 @@ function tickFrame(now) {
     $("gear").textContent =
       playerCar.v < 0.5 && clock <= 0 ? "N" : String(playerCar.gear || 1);
     $("boost").firstElementChild.style.width = `${Math.round(playerCar.fuel)}%`;
+    $("boost").classList.toggle("nitro-on", !!playerCar.boost);
+    $("boost-lbl").classList.toggle("nitro-on", !!playerCar.boost);
 
     $("draft-tag").hidden = !playerCar.drafting;
     $("surface-tag").hidden = !playerCar.offTrack;
@@ -1307,7 +1546,7 @@ function tickFrame(now) {
     drawCircuitCanvas($("minimap"), activeTrackId, cars, me);
   }
 
-  audio.update(playerCar, inRace && clock > 0 && !optionsOpen, cars);
+  audio.update(playerCar, inRace && clock > 0 && !optionsOpen, cars, track.length);
 
   let viewCars = inRace ? cars : [heroCar];
   if (inRace && online) {

@@ -1,20 +1,22 @@
 # Top Racing
 
-Realistic browser-playable 3D motorsport racing built on Three.js PBR rendering, Forge MCP 3D & audio assets, ElevenLabs British Race Director voice callouts, and Cloudflare Durable Objects multiplayer.
+Browser-playable 3D motorsport racing built on Three.js PBR sculpted heightmap landscapes, Forge MCP 3D vehicles & studio audio, ElevenLabs British Race Director callouts, and Cloudflare Durable Objects multiplayer.
 
 - **Live game:** https://topracing.cv
 - **Multiplayer backend:** `wss://kumori-racing.kumori-racing.workers.dev`
 
 ## Highlights
 
-- **4 Seasonal Circuits with Live GPS Minimap:**
-  - **Derwent Highlands** — Bright British daylight autumn valley (6.6 km / 3 laps)
-  - **Frozen Horizon** — Alpine winter snow & ice pass with snow-plowed tarmac and snow spray (6.2 km / 3 laps)
-  - **Bayside Coast** — Golden-hour harbor avenue (6.3 km / 3 laps)
-  - **Tokyo Expressway** — Illuminated Wangan night highway with glowing corner reflectors (5.6 km / 3 laps)
-- **Live 3D Garage Customization:** Switch between the **765LT Longtail** (V8 RWD) and **Horizon GT-R** (V6 AWD), customize 8 paint colors, 4 clearcoat/satin/matte/chrome finishes, 5 wheel rim finishes, 5 brake caliper colors, 3 rear aero packages, 3 performance tunes, and 3 ride-height stances with interactive 360-degree showroom inspection.
-- **4 Progressive Difficulty Levels & Career XP:** `Clubman`, `Pro`, `Expert`, and `Unbeatable` AI tiers with corner-braking lookahead, slipstream drafting, clean overtaking, and stuck recovery.
-- **Studio Audio & Options:** Auto-unlocked RPM-tracked V8/V6 engine audio, DCT upshift crackle, turbo boost whistle, FIA curb rumble, surface-specific gravel/snow audio, 2 selectable radio stations (`Bass Arena` & `Horizon Pulse`), British Race Director voice callouts, plus dedicated volume sliders, Graphics Quality presets, Dynamic Braking Line, Traction Control (`On`/`Sport`/`Sim Off`), and `Auto`/`Manual` 7-speed shifting.
+- **5 Seasonal Circuits on Sculpted 3D Terrain:**
+  - **Hakone Sakura Pass** — Japan Spring touge with Mount Fuji on the horizon, pink cherry blossom trees, drifting petals, vermilion Torii gates, and steel W-beam guardrails (2.15 km/lap)
+  - **Frozen Horizon** — Alpine winter snow & ice pass with falling 3D snow, frosted tarmac, alpine chalets, and snow spray (2.05 km/lap)
+  - **Derwent Highlands** — British highland valley with granite ridges, slate walls, and stone cottages (2.20 km/lap)
+  - **Okinawa Bayside** — Golden-hour tropical coastal bay and harbor sweepers (2.10 km/lap)
+  - **Tokyo C1 Loop** — Illuminated Tokyo night expressway featuring a glowing red-and-white lattice Tokyo Tower, Shibuya neon billboards, highway sign gantries, and wet asphalt reflections (1.85 km/lap)
+- **Single-Key Full Speed + Dedicated `[X]` Nitro Boost:** Holding `W` or `ArrowUp` alone delivers full supercar acceleration (`342–347 km/h`) with smooth progressive steering. Tap or hold `X` (or `Shift` / `N` / Gamepad `A` or `X`) to ignite twin cyan+amber **Nitro Overdrive** flames up to `394 km/h`, or enable **Auto-Nitro on Full Throttle (`W`)** in Options.
+- **3 Playable 3D Garage Cars + Street Traffic:** Customize the **765LT Longtail** (V8 RWD), **Horizon GT-R** (V6 AWD), and **Spirit RX-7** (Twin-Turbo Rotary RWD) across 8 paints, 4 finishes, 5 rims, 5 calipers, 3 aero wings, 3 tunes, and 3 stances, plus toggle live **Street Traffic** cruisers and **Circuit Race / Time Trial** modes.
+- **Horizon Wristband Progression, Skill Chains & 4 Cameras:** Advance from `Rookie` to `Horizon Legend` with live `DRIFT`, `SLIPSTREAM`, `CLEAN SPEED`, and `NITRO OVERDRIVE` chains, and switch across `Chase`, `Far`, `Hood`, and `Bumper` cameras (`C`).
+- **Studio Audio & 3 Radio Stations:** RPM-tracked V8/V6/Rotary engine harmonics, overrun exhaust crackles, carbon brake squeal, Forge Nitro blast, festival grandstand cheering, 3 radio stations (`Bass Arena`, `Tokyo FM`, `Horizon Pulse`), and 5 British Race Director voice callouts.
 
 ## Local Development
 

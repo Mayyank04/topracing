@@ -3,6 +3,7 @@ import {
   LEVELS,
   LIVERIES,
   TRACKS,
+  VEHICLES,
   decodeCarConfig,
   encodeCarConfig,
   grid,
@@ -17,7 +18,7 @@ export class Room {
     this.seatConfigs = {};
     this.inputs = {};
     this.phase = "lobby";
-    this.trackId = "derwent";
+    this.trackId = "hakone";
     this.level = 2;
     this.fillBots = true;
     this.cars = [];
@@ -58,7 +59,7 @@ export class Room {
       (i) => !used.includes(i),
     );
     this.users.set(s, id);
-    const defCfg = normalizeCarConfig({ model: id % 2, paint: id % LIVERIES.length });
+    const defCfg = normalizeCarConfig({ model: id % VEHICLES.length, paint: id % LIVERIES.length });
     this.seatConfigs[id] = defCfg;
     this.seatLiveries[id] = defCfg.paint;
     this.expireLobby();
@@ -177,12 +178,12 @@ export class Room {
                 : slot % LIVERIES.length;
             gridCars.push(
               grid(slot, true, {
-                model: slot % 2,
+                model: slot % VEHICLES.length,
                 paint,
                 finish: slot % 2 === 0 ? 0 : 1,
                 rim: slot % 3,
                 caliper: slot % 4,
-                wing: slot % 2,
+                wing: 0,
                 tune: 0,
                 stance: 1,
               }),
