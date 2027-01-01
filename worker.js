@@ -1,23 +1,71 @@
 import { Room } from "./room.js";
 
+export function isAllowedOrigin(originHeader, workerOrigin) {
+  if (!originHeader) return false;
+  if (originHeader === workerOrigin) return true;
+  let parsed;
+  try {
+    parsed = new URL(originHeader);
+  } catch {
+    return false;
+  }
+  const { protocol, hostname } = parsed;
+  if (
+    protocol === "http:" &&
+    (hostname === "127.0.0.1" || hostname === "localhost")
+  ) {
+    return true;
+  }
+  if (protocol !== "https:") return false;
+  if (hostname === "topracing.cv" || hostname.endsWith(".topracing.cv")) {
+    return true;
+  }
+  if (
+    (hostname === "topracing.vercel.app" ||
+      hostname.startsWith("topracing-") ||
+      hostname === "kumori-racing.vercel.app" ||
+      hostname.startsWith("kumori-racing-")) &&
+    hostname.endsWith(".vercel.app")
+  ) {
+    return true;
+  }
+  return false;
+}
+
 export default {
   async fetch(request, env) {
     const u = new URL(request.url);
+    const origin = request.headers.get("Origin");
+    const allowedOrigin = isAllowedOrigin(origin, u.origin);
 
     if (u.pathname === "/health") {
-      return Response.json({
-        ok: true,
-        service: "kumori-racing",
-        tracks: ["tokyo", "night"],
-        cars: 4,
+      const headers = new Headers({
+        "Content-Type": "application/json; charset=utf-8",
+        Vary: "Origin",
       });
+      if (allowedOrigin && origin) {
+        headers.set("Access-Control-Allow-Origin", origin);
+        headers.set("Access-Control-Allow-Methods", "GET, OPTIONS");
+      }
+      if (request.method === "OPTIONS") {
+        return new Response(null, { status: 204, headers });
+      }
+      return new Response(
+        JSON.stringify({
+          ok: true,
+          service: "kumori-racing",
+          tracks: ["tokyo", "night"],
+          cars: 4,
+        }),
+        { status: 200, headers },
+      );
     }
 
     if (u.pathname.startsWith("/room/")) {
       if (
         !/^\/room\/[A-Z0-9]{5}$/.test(u.pathname) ||
         request.headers.get("Upgrade")?.toLowerCase() !== "websocket" ||
-        request.headers.get("Origin") !== u.origin
+        !allowedOrigin
       ) {
         return new Response("Invalid room request", { status: 400 });
       }
@@ -25,6 +73,7 @@ export default {
         JSON.stringify({
           event: "ws_connect",
           room: u.pathname.slice(6),
+          origin,
           create: u.searchParams.has("create"),
         }),
       );

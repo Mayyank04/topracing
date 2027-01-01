@@ -240,6 +240,22 @@ function startSolo() {
   showView("race");
 }
 
+const CLOUDFLARE_WS_ORIGIN = "wss://kumori-racing.kumori-racing.workers.dev";
+
+function getWsOrigin() {
+  if (
+    (location.hostname === "127.0.0.1" || location.hostname === "localhost") &&
+    location.port === "8787"
+  ) {
+    return `ws://${location.host}`;
+  }
+  if (location.hostname.endsWith(".workers.dev")) {
+    const proto = location.protocol === "https:" ? "wss:" : "ws:";
+    return `${proto}//${location.host}`;
+  }
+  return CLOUDFLARE_WS_ORIGIN;
+}
+
 function connectRoom(isCreate) {
   if (ws) return;
   const entered = $("code").value.trim().toUpperCase();
@@ -260,9 +276,8 @@ function connectRoom(isCreate) {
     ? `Creating room ${roomCode}…`
     : `Connecting to room ${roomCode}…`;
 
-  const proto = location.protocol === "https:" ? "wss://" : "ws://";
   ws = new WebSocket(
-    `${proto}${location.host}/room/${roomCode}${isCreate ? "?create" : ""}`,
+    `${getWsOrigin()}/room/${roomCode}${isCreate ? "?create" : ""}`,
   );
 
   ws.onopen = () => {

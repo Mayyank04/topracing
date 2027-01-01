@@ -9,7 +9,7 @@ import {
   order,
   step,
 } from "./race.js";
-import worker from "./worker.js";
+import worker, { isAllowedOrigin } from "./worker.js";
 
 const mockSocket = () => ({
   readyState: 1,
@@ -128,15 +128,46 @@ test("room supports 1-player AI-filled start, car/track selection, 4-seat cap, h
   }
 });
 
-test("worker handles /health, blocks invalid room requests, and routes valid WS upgrades", async () => {
-  const health = await worker.fetch(new Request("https://topracing.cv/health"), {});
+test("worker handles /health CORS, blocks untrusted origins, and routes Vercel/topracing.cv WS upgrades", async () => {
+  const health = await worker.fetch(
+    new Request("https://kumori-racing.kumori-racing.workers.dev/health", {
+      headers: { Origin: "https://topracing.cv" },
+    }),
+    {},
+  );
   assert.equal(health.status, 200);
+  assert.equal(
+    health.headers.get("Access-Control-Allow-Origin"),
+    "https://topracing.cv",
+  );
   const body = await health.json();
   assert.equal(body.ok, true);
   assert.equal(body.service, "kumori-racing");
 
-  const bad = await worker.fetch(new Request("https://topracing.cv/room/12345"), {});
-  assert.equal(bad.status, 400);
+  const workerOrigin = "https://kumori-racing.kumori-racing.workers.dev";
+  assert.equal(isAllowedOrigin("https://topracing.cv", workerOrigin), true);
+  assert.equal(isAllowedOrigin("https://www.topracing.cv", workerOrigin), true);
+  assert.equal(isAllowedOrigin("https://topracing.vercel.app", workerOrigin), true);
+  assert.equal(
+    isAllowedOrigin("https://topracing-git-main-mayyank04s-projects.vercel.app", workerOrigin),
+    true,
+  );
+  assert.equal(isAllowedOrigin("http://localhost:3000", workerOrigin), true);
+  assert.equal(isAllowedOrigin("https://untrusted.example.com", workerOrigin), false);
+
+  const badNoWs = await worker.fetch(
+    new Request("https://kumori-racing.kumori-racing.workers.dev/room/12345"),
+    {},
+  );
+  assert.equal(badNoWs.status, 400);
+
+  const badOrigin = await worker.fetch(
+    new Request("https://kumori-racing.kumori-racing.workers.dev/room/KMR42?create", {
+      headers: { Upgrade: "websocket", Origin: "https://untrusted.example.com" },
+    }),
+    {},
+  );
+  assert.equal(badOrigin.status, 400);
 
   const env = {
     ROOMS: {
@@ -144,10 +175,16 @@ test("worker handles /health, blocks invalid room requests, and routes valid WS 
       get: (k) => ({ fetch: () => new Response(k, { status: 200 }) }),
     },
   };
-  const req = (q) =>
-    new Request(`https://topracing.cv/room/KMR42${q}`, {
-      headers: { Upgrade: "websocket", Origin: "https://topracing.cv" },
+  const req = (q, origin) =>
+    new Request(`https://kumori-racing.kumori-racing.workers.dev/room/KMR42${q}`, {
+      headers: { Upgrade: "websocket", Origin: origin },
     });
-  assert.equal(await (await worker.fetch(req("?create"), env)).text(), "/room/KMR42");
-  assert.equal(await (await worker.fetch(req(""), env)).text(), "/room/KMR42");
+  assert.equal(
+    await (await worker.fetch(req("?create", "https://topracing.cv"), env)).text(),
+    "/room/KMR42",
+  );
+  assert.equal(
+    await (await worker.fetch(req("", "https://topracing-git-main-mayyank04s-projects.vercel.app"), env)).text(),
+    "/room/KMR42",
+  );
 });
