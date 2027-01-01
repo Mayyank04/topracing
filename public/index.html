@@ -6,16 +6,16 @@
       name="viewport"
       content="width=device-width,initial-scale=1,viewport-fit=cover"
     />
-    <title>Kumori Racing — Bayside Street Circuit</title>
+    <title>Top Racing — Horizon Motorsport</title>
     <meta
       name="description"
-      content="3-lap street circuit motorsport racing against 5 AI rivals or 6-driver Cloudflare multiplayer rooms with realistic weight transfer, clearcoat PBR visuals, and Chase/Hood cameras."
+      content="Browser 3D motorsport racing across Derwent Highlands, Frozen Horizon, Bayside Coast, and Tokyo Expressway with live 3D garage customization, 4 difficulty levels, GPS minimap, studio audio, and 6-driver Cloudflare multiplayer."
     />
     <meta name="theme-color" content="#0b0e13" />
     <link rel="stylesheet" href="/style.css" />
     <link
       rel="icon"
-      href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='6' fill='%230b0e13'/%3E%3Cpath d='M6 23L13 9h5l-4.5 9H26l-2.5 5H6z' fill='%23ff8c1a'/%3E%3C/svg%3E"
+      href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='6' fill='%230b0e13'/%3E%3Cpath d='M5 23L12.5 8h5.5l-4.5 9.5H27L24.5 23H5z' fill='%23ff8c1a'/%3E%3C/svg%3E"
     />
   </head>
   <body>
@@ -25,74 +25,223 @@
       <div class="brand">
         <svg
           class="brand-mark"
-          width="24"
-          height="24"
+          width="26"
+          height="26"
           viewBox="0 0 24 24"
           fill="none"
           aria-hidden="true"
         >
-          <path d="M3 18L9.5 6H14L10.3 13.5H21L18.8 18H3Z" fill="#ff8c1a" />
-          <path d="M15.5 6H21L19.4 9.5H13.9L15.5 6Z" fill="#f4f1ea" />
+          <path d="M2.5 18.5L9.2 5.5H14L10.2 13.4H21.5L19.1 18.5H2.5Z" fill="#ff8c1a" />
+          <path d="M15.6 5.5H21.5L19.7 9.2H13.8L15.6 5.5Z" fill="#f4f1ea" />
         </svg>
-        <span class="brand-name">TOPRACING.CV</span>
+        <span class="brand-name">TOP RACING</span>
+        <span id="career-pill" class="career-pill">LVL 1 · 0 XP</span>
       </div>
       <div class="top-actions">
-        <button id="music" type="button" class="btn-utility" aria-pressed="false">
-          Music Off
+        <button id="music" type="button" class="btn-utility" aria-pressed="true">
+          Radio: Bass Arena
         </button>
-        <button id="sound" type="button" class="btn-utility" aria-pressed="false">
-          Sound Off
+        <button id="sound" type="button" class="btn-utility" aria-pressed="true">
+          Sound On
+        </button>
+        <button id="open-options" type="button" class="btn-utility">
+          Options
         </button>
       </div>
     </header>
 
     <main id="menu">
       <div class="pit-header">
-        <h1>Kumori Racing</h1>
+        <h1>Top Racing</h1>
         <p class="lead">
-          765LT GT-Spec · 3-lap street race against 5 AI opponents or 6-driver online rooms.
+          Four seasonal circuits, live 3D garage builds, four AI difficulty tiers, and 6-driver online rooms.
         </p>
       </div>
 
-      <div class="selector-block">
-        <div class="selector-head">
-          <span class="field-label">Circuit</span>
-          <span id="track-meta" class="mono-meta">6.3 km · 3 Laps</span>
-        </div>
-        <div class="segmented" id="track-picker" role="group" aria-label="Choose circuit">
-          <button type="button" data-track="bayside" aria-pressed="true">
-            Bayside Street
-          </button>
-          <button type="button" data-track="tokyo" aria-pressed="false">
-            Tokyo Expressway
-          </button>
-        </div>
-      </div>
+      <nav class="hub-tabs" role="tablist" aria-label="Top Racing hub sections">
+        <button type="button" role="tab" id="tab-race" data-tab="race" aria-selected="true">
+          Race
+        </button>
+        <button type="button" role="tab" id="tab-maps" data-tab="maps" aria-selected="false">
+          Maps
+        </button>
+        <button type="button" role="tab" id="tab-garage" data-tab="garage" aria-selected="false">
+          Garage
+        </button>
+        <button type="button" role="tab" id="tab-multi" data-tab="multi" aria-selected="false">
+          Multiplayer
+        </button>
+      </nav>
 
-      <div class="selector-block">
-        <div class="selector-head">
-          <span class="field-label">Livery</span>
-          <span id="livery-name" class="mono-meta">Papaya Spark</span>
+      <!-- TAB 1: RACE & DIFFICULTY LEVELS -->
+      <section id="view-race" class="tab-view" role="tabpanel" aria-labelledby="tab-race">
+        <div class="summary-strip">
+          <div class="summary-copy">
+            <div id="race-summary-track" class="summary-title">Derwent Highlands</div>
+            <div id="race-summary-sub" class="mono-meta">Daylight · 6.6 km · 765LT Longtail</div>
+          </div>
+          <canvas id="race-mini-map" width="84" height="62" aria-label="Selected circuit map"></canvas>
         </div>
-        <div class="livery-grid" id="livery-picker" role="group" aria-label="Choose livery"></div>
-        <div class="spec-strip">
-          <span>4.0L Twin-Turbo V8</span>
-          <span>7-Speed DCT</span>
-          <span>310 km/h</span>
-        </div>
-      </div>
 
-      <div class="action-stack">
+        <div class="selector-block">
+          <div class="selector-head">
+            <span class="field-label">Difficulty Level</span>
+            <span id="level-xp-meta" class="mono-meta">Pro · 1.25x XP</span>
+          </div>
+          <div class="segmented segmented-4" id="level-picker" role="group" aria-label="Choose difficulty level">
+            <button type="button" data-level="1" aria-pressed="false">Clubman</button>
+            <button type="button" data-level="2" aria-pressed="true">Pro</button>
+            <button type="button" data-level="3" aria-pressed="false">Expert</button>
+            <button type="button" data-level="4" aria-pressed="false">Unbeatable</button>
+          </div>
+          <p id="level-desc" class="micro-copy">Clean apex lines and disciplined overtaking.</p>
+        </div>
+
+        <div class="selector-block">
+          <div class="selector-head">
+            <span class="field-label">Race Distance</span>
+            <span id="laps-meta" class="mono-meta">6.6 km total</span>
+          </div>
+          <div class="segmented segmented-3" id="laps-picker" role="group" aria-label="Choose lap count">
+            <button type="button" data-laps="2" aria-pressed="false">2 Laps</button>
+            <button type="button" data-laps="3" aria-pressed="true">3 Laps</button>
+            <button type="button" data-laps="5" aria-pressed="false">5 Laps</button>
+          </div>
+        </div>
+
         <button id="solo" type="button" class="btn-primary">
-          <span>Start 3-Lap Race</span>
+          <span>Start Race</span>
           <svg width="16" height="16" viewBox="0 0 16 16" fill="none" aria-hidden="true">
             <path d="M3 8h10M9 4l4 4-4 4" stroke="currentColor" stroke-width="1.75" stroke-linecap="square" />
           </svg>
         </button>
+      </section>
+
+      <!-- TAB 2: MAPS & CIRCUIT PREVIEW -->
+      <section id="view-maps" class="tab-view" role="tabpanel" aria-labelledby="tab-maps" hidden>
+        <div class="map-preview-box">
+          <canvas id="map-preview" width="384" height="136" aria-label="Circuit layout diagram"></canvas>
+          <div class="map-preview-meta">
+            <span id="map-season-label" class="map-badge">Daylight · Autumn Valley</span>
+            <span id="map-best-lap" class="mono-meta">Best: --:--.--</span>
+          </div>
+        </div>
+
+        <div class="map-list" id="track-picker" role="group" aria-label="Choose racing circuit">
+          <button type="button" class="map-btn" data-track="derwent" aria-pressed="true">
+            <span class="map-btn-name">Derwent Highlands</span>
+            <span class="map-btn-sub">Daylight · 2.2 km/lap · High Grip</span>
+          </button>
+          <button type="button" class="map-btn" data-track="frozen" aria-pressed="false">
+            <span class="map-btn-name">Frozen Horizon</span>
+            <span class="map-btn-sub">Winter Snow &amp; Ice · 2.05 km/lap · Slippery Verges</span>
+          </button>
+          <button type="button" class="map-btn" data-track="bayside" aria-pressed="false">
+            <span class="map-btn-name">Bayside Coast</span>
+            <span class="map-btn-sub">Golden Sunset · 2.1 km/lap · Street Hairpins</span>
+          </button>
+          <button type="button" class="map-btn" data-track="tokyo" aria-pressed="false">
+            <span class="map-btn-name">Tokyo Expressway</span>
+            <span class="map-btn-sub">Shuto Night · 1.85 km/lap · Tight Chicanes</span>
+          </button>
+        </div>
+
+        <button id="maps-go-race" type="button" class="btn-primary">
+          <span>Race This Circuit</span>
+          <svg width="16" height="16" viewBox="0 0 16 16" fill="none" aria-hidden="true">
+            <path d="M3 8h10M9 4l4 4-4 4" stroke="currentColor" stroke-width="1.75" stroke-linecap="square" />
+          </svg>
+        </button>
+      </section>
+
+      <!-- TAB 3: LIVE 3D VEHICLE CUSTOMIZATION GARAGE -->
+      <section id="view-garage" class="tab-view" role="tabpanel" aria-labelledby="tab-garage" hidden>
+        <div class="selector-block">
+          <div class="selector-head">
+            <span class="field-label">Vehicle</span>
+            <span id="garage-vehicle-spec" class="mono-meta">V8 RWD · 315 km/h</span>
+          </div>
+          <div class="segmented" id="model-picker" role="group" aria-label="Choose vehicle model">
+            <button type="button" data-model="0" aria-pressed="true">765LT Longtail</button>
+            <button type="button" data-model="1" aria-pressed="false">Horizon GT-R</button>
+          </div>
+        </div>
+
+        <div class="stat-bars" aria-label="Vehicle performance ratings">
+          <div class="stat-row">
+            <span>Speed</span>
+            <div class="stat-track"><div id="stat-speed"></div></div>
+            <span id="stat-speed-val" class="mono-meta">88</span>
+          </div>
+          <div class="stat-row">
+            <span>Grip</span>
+            <div class="stat-track"><div id="stat-grip"></div></div>
+            <span id="stat-grip-val" class="mono-meta">84</span>
+          </div>
+          <div class="stat-row">
+            <span>Launch</span>
+            <div class="stat-track"><div id="stat-accel"></div></div>
+            <span id="stat-accel-val" class="mono-meta">82</span>
+          </div>
+        </div>
+
+        <div class="selector-block">
+          <div class="selector-head">
+            <span class="field-label">Paint &amp; Finish</span>
+            <span id="livery-name" class="mono-meta">Papaya Spark · Metallic</span>
+          </div>
+          <div class="livery-grid" id="livery-picker" role="group" aria-label="Choose paint color"></div>
+          <div class="segmented segmented-4" id="finish-picker" role="group" aria-label="Choose paint finish">
+            <button type="button" data-finish="0" aria-pressed="true">Metallic</button>
+            <button type="button" data-finish="1" aria-pressed="false">Satin</button>
+            <button type="button" data-finish="2" aria-pressed="false">Matte</button>
+            <button type="button" data-finish="3" aria-pressed="false">Chrome</button>
+          </div>
+        </div>
+
+        <div class="dual-swatch-row">
+          <div class="selector-block">
+            <span class="field-label">Rims</span>
+            <div class="mini-swatch-grid" id="rim-picker" role="group" aria-label="Choose rim finish"></div>
+          </div>
+          <div class="selector-block">
+            <span class="field-label">Calipers</span>
+            <div class="mini-swatch-grid" id="caliper-picker" role="group" aria-label="Choose caliper color"></div>
+          </div>
+        </div>
+
+        <div class="selector-block">
+          <div class="selector-head">
+            <span class="field-label">Aero Wing &amp; Tune</span>
+            <span id="tune-meta" class="mono-meta">GT Wing · Balanced</span>
+          </div>
+          <div class="segmented segmented-3" id="wing-picker" role="group" aria-label="Choose aero wing">
+            <button type="button" data-wing="0" aria-pressed="true">Factory</button>
+            <button type="button" data-wing="1" aria-pressed="false">GT Wing</button>
+            <button type="button" data-wing="2" aria-pressed="false">Ducktail</button>
+          </div>
+          <div class="segmented segmented-3" id="tune-picker" role="group" aria-label="Choose performance tune">
+            <button type="button" data-tune="0" aria-pressed="true">Balanced</button>
+            <button type="button" data-tune="1" aria-pressed="false">Track Grip</button>
+            <button type="button" data-tune="2" aria-pressed="false">Top Speed</button>
+          </div>
+          <div class="segmented segmented-3" id="stance-picker" role="group" aria-label="Choose suspension stance">
+            <button type="button" data-stance="0" aria-pressed="false">Track Low</button>
+            <button type="button" data-stance="1" aria-pressed="true">Standard</button>
+            <button type="button" data-stance="2" aria-pressed="false">Rally Lift</button>
+          </div>
+        </div>
+      </section>
+
+      <!-- TAB 4: MULTIPLAYER -->
+      <section id="view-multi" class="tab-view" role="tabpanel" aria-labelledby="tab-multi" hidden>
+        <p class="micro-copy">
+          Race up to 6 drivers online via Cloudflare Durable Objects. Your custom Garage build syncs automatically to the lobby.
+        </p>
 
         <div class="online-controls">
-          <button id="create" type="button" class="btn-secondary">
-            <span>Create Multiplayer Room</span>
+          <button id="create" type="button" class="btn-primary">
+            <span>Create 6-Driver Room</span>
             <svg width="16" height="16" viewBox="0 0 16 16" fill="none" aria-hidden="true">
               <path d="M8 3v10M3 8h10" stroke="currentColor" stroke-width="1.75" stroke-linecap="square" />
             </svg>
@@ -104,7 +253,7 @@
               id="code"
               name="code"
               type="text"
-              placeholder="Room code"
+              placeholder="5-char room code"
               maxlength="5"
               autocomplete="off"
               spellcheck="false"
@@ -116,19 +265,24 @@
             </button>
           </form>
         </div>
-      </div>
+      </section>
 
       <p id="status" class="status-line" role="status" aria-live="polite"></p>
     </main>
 
+    <div id="orbit-hint" class="orbit-hint" aria-hidden="true">Drag 3D view to inspect car</div>
+
+    <!-- MULTIPLAYER LOBBY & RACE RESULTS PANEL -->
     <section id="panel" aria-labelledby="panel-title" hidden>
       <div class="panel-top">
         <div>
-          <h2 id="panel-title">RESULTS</h2>
+          <h2 id="panel-title">RACE RESULTS</h2>
           <p id="panel-sub" class="panel-sub"></p>
         </div>
         <button id="copy" type="button" class="btn-utility">Copy Invite Link</button>
       </div>
+
+      <div id="xp-banner" class="xp-banner" hidden></div>
 
       <div id="lobby-config" class="lobby-config">
         <div class="selector-block">
@@ -137,21 +291,32 @@
             <span id="lobby-track-role" class="mono-meta">Host controls</span>
           </div>
           <div class="segmented" id="lobby-track-picker" role="group" aria-label="Room circuit">
-            <button type="button" data-lobby-track="bayside" aria-pressed="true">
-              Bayside Street
-            </button>
-            <button type="button" data-lobby-track="tokyo" aria-pressed="false">
-              Tokyo Expressway
-            </button>
+            <button type="button" data-lobby-track="derwent" aria-pressed="true">Derwent Highlands</button>
+            <button type="button" data-lobby-track="frozen" aria-pressed="false">Frozen Horizon</button>
+            <button type="button" data-lobby-track="bayside" aria-pressed="false">Bayside Coast</button>
+            <button type="button" data-lobby-track="tokyo" aria-pressed="false">Tokyo Expressway</button>
           </div>
         </div>
 
         <div class="selector-block">
           <div class="selector-head">
-            <span class="field-label">Your Livery</span>
+            <span class="field-label">AI Difficulty</span>
+            <span id="lobby-level-name" class="mono-meta">Pro</span>
+          </div>
+          <div class="segmented segmented-4" id="lobby-level-picker" role="group" aria-label="Room AI difficulty">
+            <button type="button" data-lobby-level="1" aria-pressed="false">Clubman</button>
+            <button type="button" data-lobby-level="2" aria-pressed="true">Pro</button>
+            <button type="button" data-lobby-level="3" aria-pressed="false">Expert</button>
+            <button type="button" data-lobby-level="4" aria-pressed="false">Unbeatable</button>
+          </div>
+        </div>
+
+        <div class="selector-block">
+          <div class="selector-head">
+            <span class="field-label">Your Paint</span>
             <span id="lobby-livery-name" class="mono-meta">Papaya Spark</span>
           </div>
-          <div class="livery-grid" id="lobby-livery-picker" role="group" aria-label="Your lobby livery"></div>
+          <div class="livery-grid" id="lobby-livery-picker" role="group" aria-label="Your lobby paint"></div>
         </div>
 
         <label class="toggle-row" id="bots-row">
@@ -168,6 +333,97 @@
       </div>
     </section>
 
+    <!-- OPTIONS MODAL (Audio, Radio, Voice, Graphics, Assists & Units) -->
+    <div id="options-backdrop" class="modal-backdrop" hidden>
+      <section id="options-modal" role="dialog" aria-modal="true" aria-labelledby="options-title">
+        <div class="panel-top">
+          <div>
+            <h2 id="options-title">OPTIONS</h2>
+            <p class="panel-sub">Audio mix, Horizon radio, graphics quality, and driving assists</p>
+          </div>
+          <button id="close-options" type="button" class="btn-utility">Done</button>
+        </div>
+
+        <div class="options-grid">
+          <div class="option-section">
+            <span class="field-label">Audio &amp; Radio</span>
+
+            <label class="range-row">
+              <span>Master Volume</span>
+              <input id="opt-master" type="range" min="0" max="100" value="85" />
+              <span id="opt-master-val" class="mono-meta">85%</span>
+            </label>
+
+            <label class="range-row">
+              <span>Engine &amp; SFX</span>
+              <input id="opt-sfx" type="range" min="0" max="100" value="85" />
+              <span id="opt-sfx-val" class="mono-meta">85%</span>
+            </label>
+
+            <label class="range-row">
+              <span>Music Volume</span>
+              <input id="opt-music" type="range" min="0" max="100" value="42" />
+              <span id="opt-music-val" class="mono-meta">42%</span>
+            </label>
+
+            <div class="selector-block">
+              <span class="micro-label">Radio Station</span>
+              <div class="segmented segmented-3" id="opt-station" role="group" aria-label="Radio station">
+                <button type="button" data-station="festival" aria-pressed="true">Bass Arena</button>
+                <button type="button" data-station="pulse" aria-pressed="false">Horizon Pulse</button>
+                <button type="button" data-station="off" aria-pressed="false">Radio Off</button>
+              </div>
+            </div>
+
+            <label class="toggle-row">
+              <input id="opt-voice" type="checkbox" checked />
+              <span>Race Director British Voice Callouts</span>
+            </label>
+          </div>
+
+          <div class="option-section">
+            <span class="field-label">Graphics &amp; Driving Assists</span>
+
+            <div class="selector-block">
+              <span class="micro-label">Graphics Quality</span>
+              <div class="segmented segmented-3" id="opt-graphics" role="group" aria-label="Graphics quality">
+                <button type="button" data-gfx="ultra" aria-pressed="true">Ultra HDR</button>
+                <button type="button" data-gfx="high" aria-pressed="false">High</button>
+                <button type="button" data-gfx="performance" aria-pressed="false">60 FPS</button>
+              </div>
+            </div>
+
+            <div class="selector-block">
+              <span class="micro-label">Traction Control (Hardness)</span>
+              <div class="segmented segmented-3" id="opt-tcs" role="group" aria-label="Traction control">
+                <button type="button" data-tcs="on" aria-pressed="true">TCS On</button>
+                <button type="button" data-tcs="sport" aria-pressed="false">Sport</button>
+                <button type="button" data-tcs="off" aria-pressed="false">Sim Off</button>
+              </div>
+            </div>
+
+            <div class="selector-block">
+              <span class="micro-label">Transmission &amp; Units</span>
+              <div class="segmented" id="opt-trans" role="group" aria-label="Transmission mode">
+                <button type="button" data-trans="auto" aria-pressed="true">Auto 7-DCT</button>
+                <button type="button" data-trans="manual" aria-pressed="false">Manual (Q / E)</button>
+              </div>
+              <div class="segmented" id="opt-units" role="group" aria-label="Speed units">
+                <button type="button" data-units="kmh" aria-pressed="true">KM/H</button>
+                <button type="button" data-units="mph" aria-pressed="false">MPH</button>
+              </div>
+            </div>
+
+            <label class="toggle-row">
+              <input id="opt-braking-line" type="checkbox" checked />
+              <span>Dynamic Asphalt Braking Line</span>
+            </label>
+          </div>
+        </div>
+      </section>
+    </div>
+
+    <!-- IN-RACE BROADCAST HUD WITH LIVE GPS MINIMAP -->
     <div id="hud" hidden>
       <div class="hud-top-left">
         <div class="hud-pos-row">
@@ -175,7 +431,7 @@
           <span id="grid-total" class="hud-pos-total">/ 6</span>
         </div>
         <div id="lap" class="hud-lap">LAP 1 / 3</div>
-        <div id="hud-track" class="hud-track">Bayside Street Circuit</div>
+        <div id="hud-track" class="hud-track">Derwent Highlands · PRO</div>
       </div>
 
       <div class="hud-timing">
@@ -195,11 +451,18 @@
 
       <div class="hud-top-right">
         <button id="cam-btn" type="button" class="btn-utility">Cam: Chase</button>
-        <button id="hud-sound" type="button" class="btn-utility">Sound Off</button>
+        <button id="hud-music" type="button" class="btn-utility">Radio</button>
+        <button id="hud-sound" type="button" class="btn-utility">Sound On</button>
+        <button id="hud-options" type="button" class="btn-utility">Options</button>
         <button id="quit" type="button" class="btn-utility">Exit</button>
       </div>
 
       <div id="count" class="hud-banner" aria-live="assertive"></div>
+
+      <div class="hud-minimap-wrap" aria-label="Live circuit radar">
+        <canvas id="minimap" width="172" height="172"></canvas>
+        <div id="minimap-label" class="minimap-label">DERWENT</div>
+      </div>
 
       <div class="hud-telemetry">
         <div id="rpm-leds" class="rpm-leds" aria-hidden="true"></div>
@@ -210,8 +473,12 @@
           </div>
           <div class="speed-wrap">
             <div id="speed" class="hud-speed">0</div>
-            <span class="speed-unit">KM/H</span>
+            <span id="speed-unit" class="speed-unit">KM/H</span>
           </div>
+        </div>
+        <div class="telemetry-tags">
+          <span id="draft-tag" class="telemetry-tag" hidden>SLIPSTREAM</span>
+          <span id="surface-tag" class="telemetry-tag warn-tag" hidden>OFF TRACK</span>
         </div>
         <div class="boost-row">
           <span class="boost-lbl">DRS / BOOST</span>
@@ -237,7 +504,8 @@
       <span><kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd> / <kbd>Arrows</kbd> or Gamepad Drive</span>
       <span><kbd>Space</kbd> Handbrake</span>
       <span><kbd>Shift</kbd> Boost</span>
-      <span><kbd>C</kbd> Chase / Hood Cam</span>
+      <span><kbd>C</kbd> Camera</span>
+      <span><kbd>Q</kbd><kbd>E</kbd> Manual Gear</span>
       <span><kbd>R</kbd> Reset</span>
       <span><kbd>Esc</kbd> Menu</span>
     </footer>

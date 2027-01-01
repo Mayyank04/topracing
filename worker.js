@@ -53,8 +53,8 @@ export default {
       return new Response(
         JSON.stringify({
           ok: true,
-          service: "kumori-racing",
-          tracks: ["bayside", "tokyo"],
+          service: "top-racing",
+          tracks: ["derwent", "frozen", "bayside", "tokyo"],
           gridSize: 6,
         }),
         { status: 200, headers },

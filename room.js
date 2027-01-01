@@ -1,12 +1,24 @@
-import { GRID_SIZE, LIVERIES, TRACKS, grid, step } from "./race.js";
+import {
+  GRID_SIZE,
+  LEVELS,
+  LIVERIES,
+  TRACKS,
+  decodeCarConfig,
+  encodeCarConfig,
+  grid,
+  normalizeCarConfig,
+  step,
+} from "./race.js";
 
 export class Room {
   constructor() {
     this.users = new Map();
     this.seatLiveries = {};
+    this.seatConfigs = {};
     this.inputs = {};
     this.phase = "lobby";
-    this.trackId = "bayside";
+    this.trackId = "derwent";
+    this.level = 2;
     this.fillBots = true;
     this.cars = [];
     this.time = 0;
@@ -27,7 +39,9 @@ export class Room {
       phase: this.phase,
       ids: [...this.users.values()],
       seatLiveries: this.seatLiveries,
+      seatConfigs: this.seatConfigs,
       trackId: this.trackId,
+      level: this.level,
       fillBots: this.fillBots,
       cars: this.cars,
       time: this.time,
@@ -44,7 +58,9 @@ export class Room {
       (i) => !used.includes(i),
     );
     this.users.set(s, id);
-    this.seatLiveries[id] = id % LIVERIES.length;
+    const defCfg = normalizeCarConfig({ model: id % 2, paint: id % LIVERIES.length });
+    this.seatConfigs[id] = defCfg;
+    this.seatLiveries[id] = defCfg.paint;
     this.expireLobby();
     s.send(JSON.stringify({ id }));
     this.state();
@@ -66,6 +82,7 @@ export class Room {
     if (id === undefined) return;
     this.users.delete(s);
     delete this.seatLiveries[id];
+    delete this.seatConfigs[id];
     delete this.inputs[id];
     this.cars = this.cars.filter((c) => c.id !== id);
     if (!this.users.size) {
@@ -85,13 +102,24 @@ export class Room {
   }
 
   receive(s, msg) {
-    if (!this.users.has(s) || typeof msg !== "string" || msg.length > 32) return;
+    if (!this.users.has(s) || typeof msg !== "string" || msg.length > 48) return;
     const seatId = this.users.get(s);
     const isHost = s === this.users.keys().next().value;
+
+    if (msg.startsWith("cfg:") && this.phase !== "race") {
+      const cfg = decodeCarConfig(msg.slice(4));
+      this.seatConfigs[seatId] = cfg;
+      this.seatLiveries[seatId] = cfg.paint;
+      this.state();
+      return;
+    }
 
     if ((msg.startsWith("livery:") || msg.startsWith("car:")) && this.phase !== "race") {
       const idx = Number(msg.slice(msg.indexOf(":") + 1));
       if (Number.isInteger(idx) && idx >= 0 && idx < LIVERIES.length) {
+        const prev = this.seatConfigs[seatId] || normalizeCarConfig(seatId);
+        const next = normalizeCarConfig({ ...prev, paint: idx });
+        this.seatConfigs[seatId] = next;
         this.seatLiveries[seatId] = idx;
         this.state();
       }
@@ -102,6 +130,15 @@ export class Room {
       const nextTrack = msg.slice(6);
       if (TRACKS[nextTrack]) {
         this.trackId = nextTrack;
+        this.state();
+      }
+      return;
+    }
+
+    if (msg.startsWith("level:") && isHost && this.phase !== "race") {
+      const lvl = Number(msg.slice(6));
+      if (Number.isInteger(lvl) && lvl >= 1 && lvl <= LEVELS.length) {
+        this.level = lvl;
         this.state();
       }
       return;
@@ -121,24 +158,35 @@ export class Room {
       (this.fillBots || this.users.size >= 2)
     ) {
       const humanIds = [...this.users.values()];
-      const takenLiveries = new Set(
-        humanIds.map((id) => this.seatLiveries[id] ?? id % LIVERIES.length),
+      const takenPaints = new Set(
+        humanIds.map((id) => (this.seatConfigs[id]?.paint ?? this.seatLiveries[id] ?? id) % LIVERIES.length),
       );
       const gridCars = humanIds.map((id) =>
-        grid(id, false, this.seatLiveries[id] ?? id % LIVERIES.length),
+        grid(id, false, this.seatConfigs[id] || normalizeCarConfig(this.seatLiveries[id] ?? id)),
       );
       if (this.fillBots) {
-        const freeLiveries = LIVERIES.map((_, i) => i).filter(
-          (i) => !takenLiveries.has(i),
+        const freePaints = LIVERIES.map((_, i) => i).filter(
+          (i) => !takenPaints.has(i),
         );
         let freeCursor = 0;
         for (let slot = 0; slot < GRID_SIZE; slot++) {
           if (!humanIds.includes(slot)) {
-            const liv =
-              freeCursor < freeLiveries.length
-                ? freeLiveries[freeCursor++]
+            const paint =
+              freeCursor < freePaints.length
+                ? freePaints[freeCursor++]
                 : slot % LIVERIES.length;
-            gridCars.push(grid(slot, true, liv));
+            gridCars.push(
+              grid(slot, true, {
+                model: slot % 2,
+                paint,
+                finish: slot % 2 === 0 ? 0 : 1,
+                rim: slot % 3,
+                caliper: slot % 4,
+                wing: slot % 2,
+                tune: 0,
+                stance: 1,
+              }),
+            );
           }
         }
       }
@@ -156,7 +204,7 @@ export class Room {
     }
 
     if (/^\d{1,3}$/.test(msg)) {
-      this.inputs[seatId] = Number(msg) & 127;
+      this.inputs[seatId] = Number(msg) & 511;
     }
   }
 
@@ -176,13 +224,17 @@ export class Room {
       this.time += dt;
       delta -= dt;
       if (this.time > 0) {
-        step(this.cars, this.inputs, dt, this.time, this.trackId);
+        step(this.cars, this.inputs, dt, this.time, this.trackId, {
+          level: this.level,
+        });
       }
     }
     const humans = this.cars.filter((c) => !c.bot);
-    if (!humans.length || humans.every((c) => c.time) || this.time > 240) {
+    if (!humans.length || humans.every((c) => c.time) || this.time > 260) {
       this.stop();
     }
     this.state();
   }
 }
+
+export { encodeCarConfig };

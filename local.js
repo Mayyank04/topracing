@@ -29,8 +29,8 @@ const server = http.createServer(async (req, res) => {
     res.end(
       JSON.stringify({
         ok: true,
-        service: "kumori-racing",
-        tracks: ["bayside", "tokyo"],
+        service: "top-racing",
+        tracks: ["derwent", "frozen", "bayside", "tokyo"],
         gridSize: 6,
       }),
     );
@@ -71,5 +71,5 @@ new WebSocketServer({ server, maxPayload: 160 }).on("connection", (s, req) => {
 });
 
 server.listen(port, "127.0.0.1", () => {
-  console.log(`Kumori Racing local server running at http://127.0.0.1:${port}`);
+  console.log(`Top Racing local server running at http://127.0.0.1:${port}`);
 });

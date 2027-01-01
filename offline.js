@@ -19,9 +19,8 @@ for (const fontName of [
     `data:font/woff2;base64,${bytes.toString("base64")}`,
   );
 }
-css += "\n.online-controls{display:none!important}\n";
+css += "\n#tab-multi,.online-controls{display:none!important}\n";
 
-// Remap relative module paths to bare importmap specifiers for file:// execution
 const remap = (src, pairs) =>
   pairs.reduce((acc, [a, b]) => acc.replaceAll(a, b), src);
 
@@ -33,8 +32,8 @@ const threeMod = remap(readText("public/vendor/three.module.js"), [
 
 const jsm = (rel, extra = []) =>
   remap(readText(`public/vendor/${rel}`), [
-    ["'../three.module.js'", "'kumori-three'"],
-    ['"../three.module.js"', '"kumori-three"'],
+    ["'../three.module.js'", "'topracing-three'"],
+    ['"../three.module.js"', '"topracing-three"'],
     ...extra,
   ]);
 
@@ -44,64 +43,64 @@ const outShader = jsm("shaders/OutputShader.js");
 const bufUtils = jsm("utils/BufferGeometryUtils.js");
 const skelUtils = jsm("utils/SkeletonUtils.js");
 const passMod = jsm("postprocessing/Pass.js");
-const maskPass = jsm("postprocessing/MaskPass.js", [["'./Pass.js'", "'kumori-pass'"]]);
-const shaderPass = jsm("postprocessing/ShaderPass.js", [["'./Pass.js'", "'kumori-pass'"]]);
-const renderPass = jsm("postprocessing/RenderPass.js", [["'./Pass.js'", "'kumori-pass'"]]);
+const maskPass = jsm("postprocessing/MaskPass.js", [["'./Pass.js'", "'topracing-pass'"]]);
+const shaderPass = jsm("postprocessing/ShaderPass.js", [["'./Pass.js'", "'topracing-pass'"]]);
+const renderPass = jsm("postprocessing/RenderPass.js", [["'./Pass.js'", "'topracing-pass'"]]);
 const outputPass = jsm("postprocessing/OutputPass.js", [
-  ["'./Pass.js'", "'kumori-pass'"],
-  ["'../shaders/OutputShader.js'", "'kumori-out-shader'"],
+  ["'./Pass.js'", "'topracing-pass'"],
+  ["'../shaders/OutputShader.js'", "'topracing-out-shader'"],
 ]);
 const bloomPass = jsm("postprocessing/UnrealBloomPass.js", [
-  ["'./Pass.js'", "'kumori-pass'"],
-  ["'../shaders/LuminosityHighPassShader.js'", "'kumori-lum-shader'"],
+  ["'./Pass.js'", "'topracing-pass'"],
+  ["'../shaders/LuminosityHighPassShader.js'", "'topracing-lum-shader'"],
 ]);
 const composerMod = jsm("postprocessing/EffectComposer.js", [
-  ["'../shaders/CopyShader.js'", "'kumori-copy-shader'"],
-  ["'./ShaderPass.js'", "'kumori-shader-pass'"],
-  ["'./MaskPass.js'", "'kumori-mask-pass'"],
+  ["'../shaders/CopyShader.js'", "'topracing-copy-shader'"],
+  ["'./ShaderPass.js'", "'topracing-shader-pass'"],
+  ["'./MaskPass.js'", "'topracing-mask-pass'"],
 ]);
 const gltfMod = jsm("loaders/GLTFLoader.js", [
-  ["'../utils/BufferGeometryUtils.js'", "'kumori-buf-utils'"],
-  ["'../utils/SkeletonUtils.js'", "'kumori-skel-utils'"],
+  ["'../utils/BufferGeometryUtils.js'", "'topracing-buf-utils'"],
+  ["'../utils/SkeletonUtils.js'", "'topracing-skel-utils'"],
 ]);
 
 const raceJs = readText("public/race.js");
 const audioJs = readText("public/audio.js");
 const worldJs = remap(readText("public/world.js"), [
-  ['"./vendor/three.module.js"', '"kumori-three"'],
-  ['"./vendor/loaders/GLTFLoader.js"', '"kumori-gltf"'],
-  ['"./vendor/postprocessing/EffectComposer.js"', '"kumori-composer"'],
-  ['"./vendor/postprocessing/RenderPass.js"', '"kumori-render-pass"'],
-  ['"./vendor/postprocessing/UnrealBloomPass.js"', '"kumori-bloom-pass"'],
-  ['"./vendor/postprocessing/OutputPass.js"', '"kumori-output-pass"'],
-  ['"./race.js"', '"kumori-race"'],
+  ['"./vendor/three.module.js"', '"topracing-three"'],
+  ['"./vendor/loaders/GLTFLoader.js"', '"topracing-gltf"'],
+  ['"./vendor/postprocessing/EffectComposer.js"', '"topracing-composer"'],
+  ['"./vendor/postprocessing/RenderPass.js"', '"topracing-render-pass"'],
+  ['"./vendor/postprocessing/UnrealBloomPass.js"', '"topracing-bloom-pass"'],
+  ['"./vendor/postprocessing/OutputPass.js"', '"topracing-output-pass"'],
+  ['"./race.js"', '"topracing-race"'],
 ]);
 const appJs = remap(readText("public/app.js"), [
-  ['"./race.js"', '"kumori-race"'],
-  ['"./audio.js"', '"kumori-audio"'],
-  ['"./world.js"', '"kumori-world"'],
+  ['"./race.js"', '"topracing-race"'],
+  ['"./audio.js"', '"topracing-audio"'],
+  ['"./world.js"', '"topracing-world"'],
 ]);
 
 const importMap = JSON.stringify({
   imports: {
     "three-core": toDataUrl("text/javascript", threeCore),
-    "kumori-three": toDataUrl("text/javascript", threeMod),
-    "kumori-copy-shader": toDataUrl("text/javascript", copyShader),
-    "kumori-lum-shader": toDataUrl("text/javascript", lumShader),
-    "kumori-out-shader": toDataUrl("text/javascript", outShader),
-    "kumori-buf-utils": toDataUrl("text/javascript", bufUtils),
-    "kumori-skel-utils": toDataUrl("text/javascript", skelUtils),
-    "kumori-pass": toDataUrl("text/javascript", passMod),
-    "kumori-mask-pass": toDataUrl("text/javascript", maskPass),
-    "kumori-shader-pass": toDataUrl("text/javascript", shaderPass),
-    "kumori-render-pass": toDataUrl("text/javascript", renderPass),
-    "kumori-output-pass": toDataUrl("text/javascript", outputPass),
-    "kumori-bloom-pass": toDataUrl("text/javascript", bloomPass),
-    "kumori-composer": toDataUrl("text/javascript", composerMod),
-    "kumori-gltf": toDataUrl("text/javascript", gltfMod),
-    "kumori-race": toDataUrl("text/javascript", raceJs),
-    "kumori-audio": toDataUrl("text/javascript", audioJs),
-    "kumori-world": toDataUrl("text/javascript", worldJs),
+    "topracing-three": toDataUrl("text/javascript", threeMod),
+    "topracing-copy-shader": toDataUrl("text/javascript", copyShader),
+    "topracing-lum-shader": toDataUrl("text/javascript", lumShader),
+    "topracing-out-shader": toDataUrl("text/javascript", outShader),
+    "topracing-buf-utils": toDataUrl("text/javascript", bufUtils),
+    "topracing-skel-utils": toDataUrl("text/javascript", skelUtils),
+    "topracing-pass": toDataUrl("text/javascript", passMod),
+    "topracing-mask-pass": toDataUrl("text/javascript", maskPass),
+    "topracing-shader-pass": toDataUrl("text/javascript", shaderPass),
+    "topracing-render-pass": toDataUrl("text/javascript", renderPass),
+    "topracing-output-pass": toDataUrl("text/javascript", outputPass),
+    "topracing-bloom-pass": toDataUrl("text/javascript", bloomPass),
+    "topracing-composer": toDataUrl("text/javascript", composerMod),
+    "topracing-gltf": toDataUrl("text/javascript", gltfMod),
+    "topracing-race": toDataUrl("text/javascript", raceJs),
+    "topracing-audio": toDataUrl("text/javascript", audioJs),
+    "topracing-world": toDataUrl("text/javascript", worldJs),
   },
 });
 
@@ -117,5 +116,7 @@ const html = readText("public/index.html")
       `<script type="importmap">${importMap}</script>\n    <script type="module">${appJs.replace(/<\/script/gi, "<\\/script")}</script>`,
   );
 
-writeFileSync("Kumori-Racing.html", `${html}\n<!--\n${license}\n-->\n`);
-console.log("Built standalone offline bundle: Kumori-Racing.html");
+const bundle = `${html}\n<!--\n${license}\n-->\n`;
+writeFileSync("Top-Racing.html", bundle);
+writeFileSync("Kumori-Racing.html", bundle);
+console.log("Built standalone offline bundles: Top-Racing.html & Kumori-Racing.html");

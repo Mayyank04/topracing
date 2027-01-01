@@ -1,40 +1,28 @@
-# Kumori Racing (`topracing.cv`)
+# Top Racing
 
-Browser-playable 3D street-circuit racing game featuring a 2022 McLaren 765LT-class supercar across 6 metallic clear-coat liveries, a 3-lap Grand Prix race against 5 AI opponents, real-time 6-car Cloudflare multiplayer rooms, Chase and Hood cameras, keyboard and Gamepad controls, and Forge-generated 3D assets and audio.
+Realistic browser-playable 3D motorsport racing built on Three.js PBR rendering, Forge MCP 3D & audio assets, ElevenLabs British Race Director voice callouts, and Cloudflare Durable Objects multiplayer.
 
-- **Frontend Hosting:** Deploy this repository on **Vercel** (`topracing.cv`). `vercel.json` runs `npm run build` and serves `public/` automatically.
-- **Multiplayer Backend:** Cloudflare Workers + SQLite Durable Objects (`wss://kumori-racing.kumori-racing.workers.dev`) accepting rooms directly from `https://topracing.cv`, `https://www.topracing.cv`, and `https://topracing*.vercel.app`.
+- **Live game:** https://topracing.cv
+- **Multiplayer backend:** `wss://kumori-racing.kumori-racing.workers.dev`
 
-## Play on Mac
+## Highlights
 
-**Local server with full Forge 3D GLB models, Forge SFX/Music, and multiplayer:** double-click [Play.command](./Play.command) or run:
+- **4 Seasonal Circuits with Live GPS Minimap:**
+  - **Derwent Highlands** — Bright British daylight autumn valley (6.6 km / 3 laps)
+  - **Frozen Horizon** — Alpine winter snow & ice pass with snow-plowed tarmac and snow spray (6.2 km / 3 laps)
+  - **Bayside Coast** — Golden-hour harbor avenue (6.3 km / 3 laps)
+  - **Tokyo Expressway** — Illuminated Wangan night highway with glowing corner reflectors (5.6 km / 3 laps)
+- **Live 3D Garage Customization:** Switch between the **765LT Longtail** (V8 RWD) and **Horizon GT-R** (V6 AWD), customize 8 paint colors, 4 clearcoat/satin/matte/chrome finishes, 5 wheel rim finishes, 5 brake caliper colors, 3 rear aero packages, 3 performance tunes, and 3 ride-height stances with interactive 360-degree showroom inspection.
+- **4 Progressive Difficulty Levels & Career XP:** `Clubman`, `Pro`, `Expert`, and `Unbeatable` AI tiers with corner-braking lookahead, slipstream drafting, clean overtaking, and stuck recovery.
+- **Studio Audio & Options:** Auto-unlocked RPM-tracked V8/V6 engine audio, DCT upshift crackle, turbo boost whistle, FIA curb rumble, surface-specific gravel/snow audio, 2 selectable radio stations (`Bass Arena` & `Horizon Pulse`), British Race Director voice callouts, plus dedicated volume sliders, Graphics Quality presets, Dynamic Braking Line, Traction Control (`On`/`Sport`/`Sim Off`), and `Auto`/`Manual` 7-speed shifting.
+
+## Local Development
 
 ```bash
 npm install
+npm run build
+npm test
 npm start
 ```
 
-Open `http://127.0.0.1:8787` in Chrome, Safari, or Edge.
-
-**Instant offline solo file:** open [Kumori-Racing.html](./Kumori-Racing.html) directly in a browser (uses the bundled sculpted fallback body and WebAudio synthesis without a server).
-
-## Controls (Keyboard & Gamepad)
-
-- `W` / `A` / `S` / `D` or Arrow keys (or Gamepad `RT` / `LT` + Left Stick): accelerate, brake, steer
-- `Space` (or Gamepad `B`): handbrake / drift slip
-- `Shift` (or Gamepad `A`): DRS / boost
-- `C` (or Gamepad `Y`): switch between **Chase** and **Hood** cameras
-- `R` (or Gamepad `Back`/`Select`): recover car to track centerline
-- `Esc`: return to main menu
-
-## Visuals, Physics & Audio
-
-- **Circuits:** **Bayside Street Circuit** (6.3 km, 3 laps, golden-hour waterfront avenue with weathered damp-sheen PBR asphalt, 3D FIA curbs, corner `150/100/50m` brake boards, catch fencing, layered trees, city buildings, and Forge trackside safety trucks) and **Tokyo Expressway** (5.4 km, 3 laps, night viaduct).
-- **Vehicle Dynamics:** Real weight transfer (braking nose dive, throttle squat, cornering body roll), friction-circle grip loss, off-track gravel drag & grip drop, 7-speed dual-clutch shifting, persistent rubber skid marks, tyre smoke & dust particles, and 5 AI opponents that brake for corners, overtake cleanly, and auto-recover if stuck.
-- **Audio:** RPM-tracked twin-turbo V8 engine loop, slip-driven tyre squeal, speed-scaled wind rush, collision impacts, and toggleable racing soundtrack generated via Forge MCP.
-
-## Development
-
-- `npm test`: runs deterministic physics, weight-transfer, 5-AI race completion, 6-car room sync, and cross-origin Worker tests.
-- `npm run build`: vendors Three.js, `GLTFLoader`, `EffectComposer` / `UnrealBloomPass`, and `race.js` into `public/`.
-- `npm run offline`: regenerates standalone `Kumori-Racing.html`.
+Open `http://127.0.0.1:8787`, or double-click `Play.command` on macOS. Run `npm run offline` to regenerate the standalone offline HTML bundle (`Top-Racing.html`).
