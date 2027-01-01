@@ -1,0 +1,16 @@
+{
+  "name": "kumori-racing",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "build": "node build.js",
+    "offline": "node offline.js",
+    "start": "node local.js",
+    "test": "node --test test.js",
+    "deploy": "npm run build && npx wrangler@4 deploy"
+  },
+  "dependencies": {
+    "three": "0.187.0",
+    "ws": "8.23.4"
+  }
+}

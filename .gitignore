@@ -1,0 +1,8 @@
+node_modules/
+public/vendor/
+public/race.js
+.wrangler/
+.dev.vars
+.DS_Store
+.taste-skill/
+shots/
