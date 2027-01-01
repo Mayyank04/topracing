@@ -1,67 +1,49 @@
-# Kumori Racing — Design System ("Shuto Night Telemetry")
+# Kumori Racing — Design System ("Bayside Motorsport Broadcast & Shuto Night")
 
-## 1. Product & Domain Identity
+## 1. Product & Visual Direction
 
-Kumori Racing is a browser-playable 3D arcade street racing game built around nocturnal Tokyo metropolitan expressways and technical night mountain circuits. Players race solo against AI rivals or host 4-driver real-time multiplayer rooms over Cloudflare Durable Objects.
+Kumori Racing is a realistic browser-playable 3D street-circuit racing game centered on a 6-car (Player + 5 AI opponents, or up to 6-driver Cloudflare multiplayer) 3-lap Grand Prix format featuring a 2022 McLaren 765LT-class supercar across 6 metallic liveries.
 
-- **Visual Direction:** Shuto Night Telemetry. Dark wet asphalt grounds, sodium-vapor highway amber, brake crimson, and instrument-cluster typography inspired by late-night Wangan pit telemetry.
-- **Surface Mode:** Experience + Operate. The full-bleed 3D WebGL track and hero car carry the viewport while an asymmetric left pit-wall control rail keeps race setup, car specs, and room controls scannable and direct.
+- **Visual Direction:** Real-footage broadcast motorsport telemetry layered cleanly over a PBR 3D golden-hour harbor street circuit (`Bayside Street Circuit`) and night expressway (`Tokyo Expressway`). No cartoon neon blobs, zero purple/violet hues, zero eyebrow kickers, zero debug overlays.
+- **Lighting & Materials:** Filmic ACES color grading (`ACESFilmicToneMapping`), custom `PMREMGenerator` HDR sky reflections, metallic clear-coat `MeshPhysicalMaterial` car paint, real directional sun shadows (`PCFSoftShadowMap`), weathered damp-sheen PBR asphalt, and restrained `UnrealBloomPass` strictly on HDR headlights, brake strips, and sun glints.
 
 ## 2. Color Tokens
 
-Zero violet, purple, or lavender anywhere in CSS or 3D scene shaders.
-
 | Token | Value | Role |
 |---|---|---|
-| `--bg-asphalt` | `#0b0e13` | Canvas backdrop, wet night ground |
-| `--surface-pit` | `#121720eb` | Pit-wall control rail & lobby overlay |
-| `--surface-raised` | `#1a212d` | Interactive buttons, inputs, car spec tiles |
-| `--surface-active` | `#232d3d` | Selected circuit/car and hover elevation |
-| `--border-line` | `#2a3444` | Single 1px hairline separation (never paired with soft shadows) |
-| `--border-strong` | `#44536b` | Focused/hovered non-primary controls |
-| `--ink-primary` | `#f3f1ec` | Headlight warm white (contrast >= 14:1 on `#0b0e13`) |
-| `--ink-muted` | `#a5b0c0` | Tinted cool-slate secondary copy (contrast >= 6.5:1) |
-| `--accent-amber` | `#ff9e2c` | Sodium-vapor primary CTA, focus ring, selected highlights |
-| `--accent-amber-ink` | `#0b0e13` | Ink on amber CTA (>= 9.5:1 contrast) |
-| `--accent-crimson` | `#ff3b30` | Warnings, brake lamps, off-track alerts, Driver 1 livery |
-| `--accent-teal` | `#2ce6c8` | Boost / ERS gauge, EV indicator, Driver 3 livery |
-| `--accent-lime` | `#c8f53b` | GO start light & fastest split |
-
-### Driver Livery Palette
-1. Driver 1: `#ff3b30` (Crimson)
-2. Driver 2: `#ff9e2c` (Sodium Amber)
-3. Driver 3: `#2ce6c8` (Signal Teal)
-4. Driver 4: `#f3f1ec` (Championship Ivory)
+| `--bg-asphalt` | `#0b0e13` | Canvas ground, dark broadcast backdrop |
+| `--surface-pit` | `#10151de6` | Pit-wall menu rail & classification table |
+| `--surface-raised` | `#18202c` | Buttons, inputs, livery swatches |
+| `--surface-active` | `#232e3f` | Hover elevation |
+| `--border-line` | `#2b3647` | Single 1px hairline separation |
+| `--border-strong` | `#4d5e78` | Focused/hovered controls |
+| `--ink-primary` | `#f4f1ea` | Warm white telemetry text (contrast >= 14:1) |
+| `--ink-muted` | `#a9b4c4` | Tinted cool-slate secondary labels (contrast >= 6.8:1) |
+| `--accent-amber` | `#ff8c1a` | Papaya/sodium primary CTA, active focus ring |
+| `--accent-amber-ink` | `#0b0e13` | Dark ink on amber primary CTA |
+| `--accent-crimson` | `#e63329` | Redline RPM flash, off-track warning, brake indicator |
+| `--accent-teal` | `#14d8b4` | Best lap delta, DRS/boost charge |
+| `--accent-lime` | `#b8f230` | Start light GO & green RPM band |
 
 ## 3. Typography
 
-Self-hosted WOFF2 typefaces in `public/fonts/` with zero external runtime dependency:
+Self-hosted Latin WOFF2 files in `public/fonts/`:
+- **`Chakra Petch` (600, 700):** Broadcast headings, circuit titles, buttons, speed & gear numbers (`tracking >= -0.025em`).
+- **`JetBrains Mono` (500, 700):** Lap times, best lap, gap deltas, room codes, RPM readouts, keyboard hints (`font-variant-numeric: tabular-nums`).
+- Minimum UI text size: `12px` everywhere.
 
-- **Display & UI Sans (`Chakra Petch`, weights 600, 700):** Geometric motorsport silhouette for main title, section headings, controls, and HUD speedometer.
-  - Display tracking floor: `-0.025em` (never tighter than `-0.04em`).
-  - Minimum readable UI font size: `12px` (never `< 12px`).
-- **Telemetry Monospace (`JetBrains Mono`, weights 500, 700):** Exclusively for numeric measurements, speeds, lap timers, gear indicators, room codes, and keyboard legends.
-  - Always uses `font-variant-numeric: tabular-nums`.
+## 4. HUD & Layout Discipline
 
-## 4. Layout & Responsive Grid
+- **Main Menu:** Left-anchored pit-wall rail over full-bleed 3D starting grid showing the rigged hero supercar. Includes Circuit selector, 6-Livery metallic paint picker, `Start 3-Lap Race`, `Create Multiplayer Room`, and `Room Code + Join`.
+- **In-Race Broadcast HUD:**
+  - Top-left: Position (`P1 / 6`), Lap (`LAP 1 / 3`), Circuit name.
+  - Top-center: Current Lap, Best Lap, and Total Race Time (`tabular-nums`).
+  - Top-right: `Cam: Chase` / `Hood` toggle (`C`), Sound toggle, Music toggle, `Exit`.
+  - Bottom-right: Speed (`KM/H`), large Gear badge (`1`–`7`), 16-LED RPM rev-strip, Boost bar.
+- **Results Screen:** Full 6-driver race classification with Finish Time / Gap, Best Lap, **`Restart Race`**, and **`Main Menu`**.
 
-- **Desktop (`1440×900`, `1280×800`):** Full-viewport 3D WebGL scene with left-anchored pit-wall rail (`width: min(396px, 90vw)`), balanced vertical spacing, top bar with crisp geometric SVG mark + Sound toggle, and bottom telemetry control legend.
-- **Tablet (`768×1024`):** Left-anchored rail with generous viewport breathing room for the 3D hero car on the right/center.
-- **Mobile (`390×844`, `360×800`):** Bottom-anchored scrollable pit-wall dock over the upper 3D preview viewport; compact single-column actions with full-width tap targets (`>= 44px`).
-- **In-Race HUD:** Clear corner anchors — Position & Lap top-left, tabular race clock top-center, Exit top-right, countdown/status center, Speed/Gear/RPM/Boost bottom-right, and touch controls on coarse pointers.
+## 5. Forbidden Anti-Patterns
 
-## 5. Component & Interaction Rules
-
-- **Interactive States:** Every button, selector, checkbox toggle, and input defines explicit `:hover`, `:active`, `:focus-visible` (`outline: 2px solid var(--accent-amber); outline-offset: 2px`), and `:disabled` states.
-- **Browser Surfaces:** Custom `::selection` (amber highlight, dark ink), `caret-color: var(--accent-amber)`, and dark asphalt custom scrollbars.
-- **Elevation:** Single declaration (`1px solid var(--border-line)`), never combining thin borders with wide blur shadows.
-- **Accessibility:** Semantic landmarks (`<header>`, `<main>`, `<section>`, `<footer>`), explicit labels for inputs, `aria-pressed` on selectors/toggles, `role="status"` + `aria-live="polite"` for connection and room errors.
-
-## 6. Anti-Patterns (Strictly Forbidden)
-
-- No purple, violet, or lavender hues anywhere.
-- No eyebrow/kicker tags above headings and no decorative `01 / 02` numbering.
-- No gradient text, floating glow orbs, or decorative glassmorphism blur halos.
-- No emoji or Unicode icons substituting for drawn geometric SVG icons.
-- No text smaller than `12px` for meaningful labels or footer hints.
-- No fabricated metrics, testimonials, or ungrounded claims.
+- Zero purple, violet, or lavender hues.
+- Zero eyebrow kickers above headings or arbitrary `01 / 02` numbering.
+- Zero placeholder art, zero debug text, zero broken buttons, zero `< 12px` labels.

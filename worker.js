@@ -54,8 +54,8 @@ export default {
         JSON.stringify({
           ok: true,
           service: "kumori-racing",
-          tracks: ["tokyo", "night"],
-          cars: 4,
+          tracks: ["bayside", "tokyo"],
+          gridSize: 6,
         }),
         { status: 200, headers },
       );

@@ -1,12 +1,12 @@
-import { CARS, TRACKS, grid, step } from "./race.js";
+import { GRID_SIZE, LIVERIES, TRACKS, grid, step } from "./race.js";
 
 export class Room {
   constructor() {
     this.users = new Map();
-    this.seatCars = {};
+    this.seatLiveries = {};
     this.inputs = {};
     this.phase = "lobby";
-    this.trackId = "tokyo";
+    this.trackId = "bayside";
     this.fillBots = true;
     this.cars = [];
     this.time = 0;
@@ -26,7 +26,7 @@ export class Room {
     this.send({
       phase: this.phase,
       ids: [...this.users.values()],
-      seatCars: this.seatCars,
+      seatLiveries: this.seatLiveries,
       trackId: this.trackId,
       fillBots: this.fillBots,
       cars: this.cars,
@@ -38,11 +38,13 @@ export class Room {
     if (create && this.users.size) return "Room code already in use";
     if (!create && !this.users.size) return "Room not found";
     if (this.phase === "race") return "Race already in progress";
-    if (this.users.size >= 4) return "Room is full";
+    if (this.users.size >= GRID_SIZE) return "Room is full";
     const used = [...this.users.values()];
-    const id = [0, 1, 2, 3].find((i) => !used.includes(i));
+    const id = Array.from({ length: GRID_SIZE }, (_, i) => i).find(
+      (i) => !used.includes(i),
+    );
     this.users.set(s, id);
-    this.seatCars[id] = id % CARS.length;
+    this.seatLiveries[id] = id % LIVERIES.length;
     this.expireLobby();
     s.send(JSON.stringify({ id }));
     this.state();
@@ -52,7 +54,9 @@ export class Room {
     clearTimeout(this.expiry);
     if (this.phase === "race" || !this.users.size) return;
     this.expiry = setTimeout(() => {
-      for (const s of this.users.keys()) s.close(1000, "Room expired after inactivity");
+      for (const s of this.users.keys()) {
+        s.close(1000, "Room expired after inactivity");
+      }
     }, 300000);
     this.expiry?.unref?.();
   }
@@ -61,7 +65,7 @@ export class Room {
     const id = this.users.get(s);
     if (id === undefined) return;
     this.users.delete(s);
-    delete this.seatCars[id];
+    delete this.seatLiveries[id];
     delete this.inputs[id];
     this.cars = this.cars.filter((c) => c.id !== id);
     if (!this.users.size) {
@@ -81,14 +85,14 @@ export class Room {
   }
 
   receive(s, msg) {
-    if (!this.users.has(s) || typeof msg !== "string" || msg.length > 24) return;
+    if (!this.users.has(s) || typeof msg !== "string" || msg.length > 32) return;
     const seatId = this.users.get(s);
     const isHost = s === this.users.keys().next().value;
 
-    if (msg.startsWith("car:") && this.phase !== "race") {
-      const idx = Number(msg.slice(4));
-      if (Number.isInteger(idx) && idx >= 0 && idx < CARS.length) {
-        this.seatCars[seatId] = idx;
+    if ((msg.startsWith("livery:") || msg.startsWith("car:")) && this.phase !== "race") {
+      const idx = Number(msg.slice(msg.indexOf(":") + 1));
+      if (Number.isInteger(idx) && idx >= 0 && idx < LIVERIES.length) {
+        this.seatLiveries[seatId] = idx;
         this.state();
       }
       return;
@@ -117,13 +121,24 @@ export class Room {
       (this.fillBots || this.users.size >= 2)
     ) {
       const humanIds = [...this.users.values()];
+      const takenLiveries = new Set(
+        humanIds.map((id) => this.seatLiveries[id] ?? id % LIVERIES.length),
+      );
       const gridCars = humanIds.map((id) =>
-        grid(id, false, this.seatCars[id] ?? id % CARS.length),
+        grid(id, false, this.seatLiveries[id] ?? id % LIVERIES.length),
       );
       if (this.fillBots) {
-        for (const slot of [0, 1, 2, 3]) {
+        const freeLiveries = LIVERIES.map((_, i) => i).filter(
+          (i) => !takenLiveries.has(i),
+        );
+        let freeCursor = 0;
+        for (let slot = 0; slot < GRID_SIZE; slot++) {
           if (!humanIds.includes(slot)) {
-            gridCars.push(grid(slot, true, slot % CARS.length));
+            const liv =
+              freeCursor < freeLiveries.length
+                ? freeLiveries[freeCursor++]
+                : slot % LIVERIES.length;
+            gridCars.push(grid(slot, true, liv));
           }
         }
       }
@@ -140,8 +155,8 @@ export class Room {
       return;
     }
 
-    if (/^\d{1,2}$/.test(msg)) {
-      this.inputs[seatId] = Number(msg) & 31;
+    if (/^\d{1,3}$/.test(msg)) {
+      this.inputs[seatId] = Number(msg) & 127;
     }
   }
 
@@ -165,11 +180,7 @@ export class Room {
       }
     }
     const humans = this.cars.filter((c) => !c.bot);
-    if (
-      !humans.length ||
-      humans.every((c) => c.time) ||
-      this.time > 180
-    ) {
+    if (!humans.length || humans.every((c) => c.time) || this.time > 240) {
       this.stop();
     }
     this.state();

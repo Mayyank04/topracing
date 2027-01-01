@@ -1,30 +1,42 @@
 import {
-  CARS,
-  COLORS,
-  TRACKS,
-  getCar,
+  GRID_SIZE,
+  LIVERIES,
+  getLivery,
   getTrack,
   grid,
   order,
   step,
 } from "./race.js";
+import { createAudioEngine } from "./audio.js";
 
 const $ = (id) => document.getElementById(id);
 
-let draw;
+let draw, clearSkidMarks;
 try {
-  ({ draw } = await import("./world.js"));
+  ({ draw, clearSkidMarks } = await import("./world.js"));
 } catch (err) {
   $("status").textContent = "Could not start 3D graphics. Enable WebGL 2 and reload.";
   throw err;
 }
 
+const audio = createAudioEngine();
+
+// Build 16-LED RPM rev strip
+const rpmLedEls = [];
+const rpmWrap = $("rpm-leds");
+for (let i = 0; i < 16; i++) {
+  const el = document.createElement("div");
+  el.className = "rpm-led";
+  rpmWrap.append(el);
+  rpmLedEls.push(el);
+}
+
 let mode = "menu";
-let selectedTrack = "tokyo";
-let selectedCar = 0;
-let roomTrack = "tokyo";
+let selectedTrack = "bayside";
+let selectedLivery = 0;
+let roomTrack = "bayside";
 let fillBots = true;
-let seatCars = {};
+let seatLiveries = {};
 let cars = [];
 let me = 0;
 let clock = 0;
@@ -35,14 +47,24 @@ let roomCode = "";
 let ids = [];
 let prevFrame = 0;
 let online = false;
+let cameraMode = "chase";
+let prevGamepadCamBtn = false;
 
-// WebAudio synth nodes
-let audioCtx = null;
-let oscA = null;
-let oscB = null;
-let filterNode = null;
-let gainNode = null;
-let activeAudioProfile = "";
+const CLOUDFLARE_WS_ORIGIN = "wss://kumori-racing.kumori-racing.workers.dev";
+
+function getWsOrigin() {
+  if (
+    (location.hostname === "127.0.0.1" || location.hostname === "localhost") &&
+    location.port === "8787"
+  ) {
+    return `ws://${location.host}`;
+  }
+  if (location.hostname.endsWith(".workers.dev")) {
+    const proto = location.protocol === "https:" ? "wss:" : "ws:";
+    return `${proto}//${location.host}`;
+  }
+  return CLOUDFLARE_WS_ORIGIN;
+}
 
 const fmtTime = (t) => {
   const s = Math.max(0, t);
@@ -51,18 +73,19 @@ const fmtTime = (t) => {
   return `${String(mins).padStart(2, "0")}:${secs}`;
 };
 
-function renderCarButtons(container, activeIdx, onSelect) {
+function renderLiveryButtons(container, activeIdx, onSelect) {
   container.replaceChildren();
-  CARS.forEach((car, index) => {
+  LIVERIES.forEach((liv, index) => {
     const btn = document.createElement("button");
     btn.type = "button";
-    btn.className = "car-choice";
+    btn.className = "livery-btn";
+    btn.setAttribute("aria-label", liv.name);
     btn.setAttribute("aria-pressed", String(index === activeIdx));
-    btn.textContent = car.name;
-    const tag = document.createElement("span");
-    tag.className = "car-tag";
-    tag.textContent = `${Math.round(car.topSpeed * 3.6)} km/h · ${car.gears === 1 ? "EV" : `${car.gears}MT`}`;
-    btn.append(tag);
+    btn.title = liv.name;
+    const dot = document.createElement("span");
+    dot.className = "livery-dot";
+    dot.style.background = liv.hex;
+    btn.append(dot);
     btn.onclick = () => onSelect(index);
     container.append(btn);
   });
@@ -70,22 +93,15 @@ function renderCarButtons(container, activeIdx, onSelect) {
 
 function updateMenuSpecs() {
   const track = getTrack(selectedTrack);
-  const car = getCar(selectedCar);
+  const liv = getLivery(selectedLivery);
   $("track-meta").textContent = `${((track.length * track.laps) / 1000).toFixed(1)} km · ${track.laps} Laps`;
-  $("car-class").textContent = car.classLabel;
-  $("stat-speed").style.width = `${car.stats.speed}%`;
-  $("stat-speed-val").textContent = `${Math.round(car.topSpeed * 3.6)} km/h`;
-  $("stat-accel").style.width = `${car.stats.accel}%`;
-  $("stat-accel-val").textContent = String(car.stats.accel);
-  $("stat-grip").style.width = `${car.stats.grip}%`;
-  $("stat-grip-val").textContent = String(car.stats.grip);
-  $("car-summary").textContent = car.summary;
+  $("livery-name").textContent = liv.name;
 
   document.querySelectorAll("[data-track]").forEach((btn) => {
     btn.setAttribute("aria-pressed", String(btn.dataset.track === selectedTrack));
   });
-  renderCarButtons($("car-picker"), selectedCar, (idx) => {
-    selectedCar = idx;
+  renderLiveryButtons($("livery-picker"), selectedLivery, (idx) => {
+    selectedLivery = idx;
     updateMenuSpecs();
   });
 }
@@ -96,7 +112,6 @@ document.querySelectorAll("[data-track]").forEach((btn) => {
     updateMenuSpecs();
   };
 });
-
 updateMenuSpecs();
 
 const inviteCode = new URLSearchParams(location.search).get("room");
@@ -128,7 +143,7 @@ function goHome(note = "") {
   me = 0;
   keys = 0;
   ids = [];
-  seatCars = {};
+  seatLiveries = {};
   showView("menu");
   $("status").textContent = note;
 }
@@ -139,10 +154,10 @@ function renderPanel(isResults) {
   const track = getTrack(activeTrackId);
   const isHost = !online || ids[0] === me;
 
-  $("panel-title").textContent = isResults ? "FINISH" : roomCode;
+  $("panel-title").textContent = isResults ? "RACE RESULTS" : roomCode;
   $("panel-sub").textContent = isResults
-    ? `${track.name} · Race Classification`
-    : `${track.name} · ${ids.length} of 4 drivers connected`;
+    ? `${track.name} · 3-Lap Classification`
+    : `${track.name} · ${ids.length} of ${GRID_SIZE} drivers connected`;
   $("copy").hidden = !online;
   $("copy").textContent = "Copy Invite Link";
 
@@ -153,11 +168,11 @@ function renderPanel(isResults) {
       btn.setAttribute("aria-pressed", String(btn.dataset.lobbyTrack === roomTrack));
       btn.disabled = !isHost;
     });
-    const myCarIndex = seatCars[me] ?? selectedCar;
-    $("lobby-car-name").textContent = getCar(myCarIndex).name;
-    renderCarButtons($("lobby-car-picker"), myCarIndex, (idx) => {
-      selectedCar = idx;
-      if (ws?.readyState === 1) ws.send(`car:${idx}`);
+    const myLiv = seatLiveries[me] ?? selectedLivery;
+    $("lobby-livery-name").textContent = getLivery(myLiv).name;
+    renderLiveryButtons($("lobby-livery-picker"), myLiv, (idx) => {
+      selectedLivery = idx;
+      if (ws?.readyState === 1) ws.send(`livery:${idx}`);
     });
     $("bots-toggle").checked = fillBots;
     $("bots-toggle").disabled = !isHost;
@@ -166,14 +181,14 @@ function renderPanel(isResults) {
   const canStart = !online || (isHost && (fillBots || ids.length >= 2));
   $("start").disabled = !canStart;
   $("start").textContent = !online
-    ? "Race Again"
+    ? "Restart Race"
     : !isHost
       ? "Waiting for Host"
       : !canStart
         ? "Waiting for Second Driver"
         : isResults
           ? "Rematch"
-          : "Start Race";
+          : "Start 3-Lap Race";
 
   $("list").replaceChildren();
   const rows = isResults
@@ -181,48 +196,56 @@ function renderPanel(isResults) {
     : ids.map((id, idx) => ({
         id,
         bot: false,
-        car: seatCars[id] ?? id % CARS.length,
+        livery: seatLiveries[id] ?? id % LIVERIES.length,
         isHost: idx === 0,
       }));
+  const winnerTime = isResults && rows[0]?.time ? rows[0].time : 0;
 
   rows.forEach((entry, idx) => {
     const row = document.createElement("div");
     row.className = "driver-row";
     row.setAttribute("role", "listitem");
 
+    const liv = getLivery(entry.livery);
     const swatch = document.createElement("span");
     swatch.className = "swatch";
-    swatch.style.background = COLORS[entry.id % COLORS.length];
+    swatch.style.background = liv.hex;
 
     const main = document.createElement("div");
     main.className = "driver-main";
 
     const name = document.createElement("span");
     name.className = "driver-name";
-    const driverLabel =
+    const label =
       entry.id === me
         ? "You"
         : entry.bot
-          ? `AI Rival ${entry.id + 1}`
+          ? `AI Opponent ${entry.id}`
           : `Driver ${entry.id + 1}`;
-    name.textContent = isResults ? `${idx + 1}. ${driverLabel}` : driverLabel;
+    name.textContent = isResults ? `P${idx + 1}  ${label}` : label;
 
-    const carText = document.createElement("span");
-    carText.className = "driver-car";
-    carText.textContent = getCar(entry.car).name;
-    main.append(name, carText);
+    const sub = document.createElement("span");
+    sub.className = "driver-sub";
+    sub.textContent =
+      isResults && entry.bestLap
+        ? `${liv.name} · Best ${fmtTime(entry.bestLap)}`
+        : liv.name;
+    main.append(name, sub);
 
     const badge = document.createElement("span");
     badge.className = "driver-badge";
-    badge.textContent = isResults
-      ? entry.time
-        ? fmtTime(entry.time)
-        : online || clock >= 180
-          ? "DNF"
-          : "RACING"
-      : entry.isHost
-        ? "HOST"
-        : "READY";
+    if (isResults) {
+      if (entry.time) {
+        badge.textContent =
+          idx === 0 || !winnerTime
+            ? fmtTime(entry.time)
+            : `+${(entry.time - winnerTime).toFixed(2)}s`;
+      } else {
+        badge.textContent = online || clock >= 240 ? "DNF" : `LAP ${entry.lap}/3`;
+      }
+    } else {
+      badge.textContent = entry.isHost ? "HOST" : "READY";
+    }
 
     row.append(swatch, main, badge);
     $("list").append(row);
@@ -233,27 +256,16 @@ function startSolo() {
   me = 0;
   online = false;
   roomTrack = selectedTrack;
-  cars = [0, 1, 2, 3].map((id) =>
-    grid(id, id !== 0, id === 0 ? selectedCar : (selectedCar + id) % CARS.length),
+  clearSkidMarks();
+  // 6-car grid: Player + 5 AI opponents in distinct liveries
+  const otherLiveries = LIVERIES.map((_, i) => i).filter(
+    (i) => i !== selectedLivery,
+  );
+  cars = Array.from({ length: GRID_SIZE }, (_, id) =>
+    grid(id, id !== 0, id === 0 ? selectedLivery : otherLiveries[id - 1]),
   );
   clock = -3;
   showView("race");
-}
-
-const CLOUDFLARE_WS_ORIGIN = "wss://kumori-racing.kumori-racing.workers.dev";
-
-function getWsOrigin() {
-  if (
-    (location.hostname === "127.0.0.1" || location.hostname === "localhost") &&
-    location.port === "8787"
-  ) {
-    return `ws://${location.host}`;
-  }
-  if (location.hostname.endsWith(".workers.dev")) {
-    const proto = location.protocol === "https:" ? "wss:" : "ws:";
-    return `${proto}//${location.host}`;
-  }
-  return CLOUDFLARE_WS_ORIGIN;
 }
 
 function connectRoom(isCreate) {
@@ -281,7 +293,7 @@ function connectRoom(isCreate) {
   );
 
   ws.onopen = () => {
-    ws.send(`car:${selectedCar}`);
+    ws.send(`livery:${selectedLivery}`);
     if (isCreate) ws.send(`track:${selectedTrack}`);
   };
 
@@ -297,8 +309,8 @@ function connectRoom(isCreate) {
       return;
     }
     ids = data.ids || [];
-    seatCars = data.seatCars || {};
-    roomTrack = data.trackId || "tokyo";
+    seatLiveries = data.seatLiveries || {};
+    roomTrack = data.trackId || "bayside";
     fillBots = data.fillBots !== false;
     clock = data.time;
     cars = data.cars || [];
@@ -306,6 +318,7 @@ function connectRoom(isCreate) {
 
     if (data.phase === "race") {
       if (mode !== "race") {
+        clearSkidMarks();
         showView("race");
         sendInput();
       }
@@ -313,6 +326,25 @@ function connectRoom(isCreate) {
       renderPanel(data.phase === "results");
     }
   };
+}
+
+function toggleCamera() {
+  cameraMode = cameraMode === "chase" ? "hood" : "chase";
+  $("cam-btn").textContent = cameraMode === "chase" ? "Cam: Chase" : "Cam: Hood";
+}
+
+function handleSfxToggle() {
+  const on = audio.toggleSfx();
+  const text = on ? "Sound On" : "Sound Off";
+  $("sound").setAttribute("aria-pressed", String(on));
+  $("sound").textContent = text;
+  $("hud-sound").textContent = text;
+}
+
+function handleMusicToggle() {
+  const on = audio.toggleMusic();
+  $("music").setAttribute("aria-pressed", String(on));
+  $("music").textContent = on ? "Music On" : "Music Off";
 }
 
 document.querySelectorAll("[data-lobby-track]").forEach((btn) => {
@@ -356,50 +388,9 @@ $("start").onclick = () => {
 };
 
 $("back").onclick = $("quit").onclick = () => goHome();
-
-function configureAudioProfile(profile) {
-  if (!audioCtx || activeAudioProfile === profile) return;
-  activeAudioProfile = profile;
-  if (profile === "ev") {
-    oscA.type = "sine";
-    oscB.type = "triangle";
-    filterNode.frequency.setValueAtTime(1900, audioCtx.currentTime);
-  } else if (profile === "v10") {
-    oscA.type = "sawtooth";
-    oscB.type = "sawtooth";
-    filterNode.frequency.setValueAtTime(1250, audioCtx.currentTime);
-  } else if (profile === "rally") {
-    oscA.type = "square";
-    oscB.type = "triangle";
-    filterNode.frequency.setValueAtTime(780, audioCtx.currentTime);
-  } else {
-    oscA.type = "sawtooth";
-    oscB.type = "triangle";
-    filterNode.frequency.setValueAtTime(920, audioCtx.currentTime);
-  }
-}
-
-$("sound").onclick = () => {
-  if (!audioCtx) {
-    audioCtx = new AudioContext();
-    oscA = audioCtx.createOscillator();
-    oscB = audioCtx.createOscillator();
-    filterNode = audioCtx.createBiquadFilter();
-    filterNode.type = "lowpass";
-    gainNode = audioCtx.createGain();
-    gainNode.gain.value = 0;
-    oscA.connect(filterNode);
-    oscB.connect(filterNode);
-    filterNode.connect(gainNode).connect(audioCtx.destination);
-    oscA.start();
-    oscB.start();
-  }
-  const turningOn = $("sound").getAttribute("aria-pressed") !== "true";
-  if (turningOn) audioCtx.resume();
-  else audioCtx.suspend();
-  $("sound").setAttribute("aria-pressed", String(turningOn));
-  $("sound").textContent = turningOn ? "Sound On" : "Sound Off";
-};
+$("cam-btn").onclick = toggleCamera;
+$("sound").onclick = $("hud-sound").onclick = handleSfxToggle;
+$("music").onclick = handleMusicToggle;
 
 const keyMap = {
   ArrowUp: 1,
@@ -412,24 +403,29 @@ const keyMap = {
   KeyD: 8,
   ShiftLeft: 16,
   ShiftRight: 16,
-  Space: 16,
+  Space: 32,
+  KeyR: 64,
 };
 
-function sendInput() {
+function sendInput(bits = keys) {
   if (online && ws?.readyState === 1 && mode === "race") {
-    ws.send(String(keys));
+    ws.send(String(bits));
   }
 }
 
 function setKeyBit(bit, down) {
   const prev = keys;
   keys = down ? keys | bit : keys & ~bit;
-  if (prev !== keys) sendInput();
+  if (prev !== keys) sendInput(keys);
 }
 
 onkeydown = (e) => {
   if (e.code === "Escape" && mode !== "menu") {
     goHome();
+    return;
+  }
+  if (e.code === "KeyC" && mode === "race" && !e.repeat) {
+    toggleCamera();
     return;
   }
   if (mode === "race" && keyMap[e.code]) {
@@ -444,7 +440,7 @@ onkeyup = (e) => {
 
 onblur = () => {
   keys = 0;
-  sendInput();
+  sendInput(0);
 };
 
 document.querySelectorAll("[data-k]").forEach((btn) => {
@@ -455,26 +451,133 @@ document.querySelectorAll("[data-k]").forEach((btn) => {
   btn.onlostpointercapture = () => setKeyBit(Number(btn.dataset.k), false);
 });
 
+// Full HTML5 Gamepad API support (Xbox / PlayStation / Standard controllers)
+let lastSentPadBits = -1;
+function pollControls() {
+  const kThrottle = keys & 1 ? 1 : 0;
+  const kBrake = keys & 2 ? 1 : 0;
+  const kSteer = Number(!!(keys & 8)) - Number(!!(keys & 4));
+  const kBoost = !!(keys & 16);
+  const kHandbrake = !!(keys & 32);
+  const kReset = !!(keys & 64);
+
+  let throttle = kThrottle;
+  let brake = kBrake;
+  let steer = kSteer;
+  let boost = kBoost;
+  let handbrake = kHandbrake;
+  let reset = kReset;
+
+  const pads = navigator.getGamepads ? navigator.getGamepads() : [];
+  const pad = pads && Array.from(pads).find((p) => p && p.connected);
+  if (pad) {
+    const axisX = Math.abs(pad.axes[0] || 0) > 0.08 ? pad.axes[0] : 0;
+    const rt = pad.buttons[7]?.value || 0;
+    const lt = pad.buttons[6]?.value || 0;
+    if (rt > throttle) throttle = rt;
+    if (lt > brake) brake = lt;
+    if (Math.abs(axisX) > Math.abs(steer)) steer = axisX;
+    if (pad.buttons[0]?.pressed) boost = true;
+    if (pad.buttons[1]?.pressed) handbrake = true;
+    if (pad.buttons[8]?.pressed) reset = true;
+    const camPressed = !!pad.buttons[3]?.pressed;
+    if (camPressed && !prevGamepadCamBtn && mode === "race") toggleCamera();
+    prevGamepadCamBtn = camPressed;
+
+    if (online && mode === "race") {
+      const padBits =
+        (throttle > 0.25 ? 1 : 0) |
+        (brake > 0.25 ? 2 : 0) |
+        (steer < -0.25 ? 4 : 0) |
+        (steer > 0.25 ? 8 : 0) |
+        (boost ? 16 : 0) |
+        (handbrake ? 32 : 0) |
+        (reset ? 64 : 0);
+      if (padBits !== lastSentPadBits) {
+        lastSentPadBits = padBits;
+        sendInput(padBits);
+      }
+    }
+  }
+
+  return { throttle, brake, steer, boost, handbrake, reset };
+}
+
+// Localhost-only visual QA staging helper (never active on production domains)
+if (location.hostname === "127.0.0.1" || location.hostname === "localhost") {
+  const qa = new URLSearchParams(location.search).get("qa");
+  const qaTrack = new URLSearchParams(location.search).get("track");
+  if (qaTrack === "tokyo" || qaTrack === "bayside") {
+    selectedTrack = qaTrack;
+    updateMenuSpecs();
+  }
+  if (qa === "chase" || qa === "hood" || qa === "braking" || qa === "results") {
+    startSolo();
+    clock = 0;
+    if (qa === "hood") {
+      cameraMode = "hood";
+      $("cam-btn").textContent = "Cam: Hood";
+    }
+    const steps = qa === "results" ? 60 * 112 : qa === "braking" ? 60 * 9 : 60 * 7;
+    for (let i = 1; i <= steps; i++) {
+      clock = i / 60;
+      // Drive player cleanly near the AI pack for authentic mid-race visual QA
+      const meCar = cars[0];
+      const track = getTrack(selectedTrack);
+      const curve = track.bend(meCar.d);
+      const isBrakeShot = qa === "braking" && i > steps - 45;
+      const steer = Math.max(
+        -1,
+        Math.min(1, (-meCar.x * 0.45) + curve * 0.52 + (isBrakeShot ? 0.85 : 0)),
+      );
+      step(
+        cars,
+        {
+          0: {
+            throttle: isBrakeShot ? 0 : 1,
+            brake: isBrakeShot ? 0.95 : 0,
+            steer,
+            handbrake: isBrakeShot,
+            boost: !isBrakeShot && i > 180 && i < 240,
+          },
+        },
+        1 / 60,
+        clock,
+        selectedTrack,
+      );
+    }
+    if (qa === "braking") {
+      // Keep live braking + corner drift active briefly during screenshot settle so skid marks & smoke appear live
+      keys = 2 | 8 | 32;
+    }
+    if (qa === "results") {
+      renderPanel(true);
+    }
+  }
+}
+
 function tickFrame(now) {
-  let dt = Math.min(0.1, (now - prevFrame) / 1000);
+  let dt = Math.min(0.08, (now - prevFrame) / 1000);
   prevFrame = now;
   const activeTrackId = online ? roomTrack : selectedTrack;
   const track = getTrack(activeTrackId);
+
+  const playerCtrl = pollControls();
 
   if (mode === "race" && !online) {
     while (dt > 0) {
       const h = Math.min(1 / 90, dt);
       dt -= h;
       clock += h;
-      if (clock > 0) step(cars, { 0: keys }, h, clock, activeTrackId);
+      if (clock > 0) step(cars, { 0: playerCtrl }, h, clock, activeTrackId);
     }
-    if (cars[0].time || clock >= 180) renderPanel(true);
+    if (cars[0]?.time || clock >= 240) renderPanel(true);
   }
 
   const inRace = mode === "race";
   const heroCar = {
-    ...grid(0, false, selectedCar),
-    d: 4,
+    ...grid(0, false, selectedLivery),
+    d: 3,
     x: 0.4,
     v: 0,
   };
@@ -484,18 +587,30 @@ function tickFrame(now) {
 
   if (inRace && playerCar) {
     const standings = order(cars);
-    $("position").textContent = `${standings.indexOf(playerCar) + 1} / ${cars.length}`;
-    const currentLap = Math.min(
-      track.laps,
-      Math.floor(Math.max(0, playerCar.d) / track.length) + 1,
-    );
-    $("lap").textContent = `LAP ${currentLap} / ${track.laps}`;
+    $("position").textContent = `P${standings.indexOf(playerCar) + 1}`;
+    $("grid-total").textContent = `/ ${cars.length}`;
+    $("lap").textContent = `LAP ${Math.min(track.laps, playerCar.lap || 1)} / ${track.laps}`;
     $("hud-track").textContent = track.name;
     $("timer").textContent = fmtTime(playerCar.time || clock);
-    $("speed").innerHTML = `${Math.round(playerCar.v * 3.6)} <span>km/h</span>`;
-    $("gear").textContent = playerCar.gear === 0 ? "EV" : `G${playerCar.gear}`;
-    $("rpm").firstElementChild.style.width = `${Math.round((playerCar.rpm || 0.2) * 100)}%`;
+    $("lap-timer").textContent = fmtTime(
+      Math.max(0, (playerCar.time || clock) - (playerCar.lapStart || 0)),
+    );
+    $("best-lap").textContent = playerCar.bestLap
+      ? fmtTime(playerCar.bestLap)
+      : "--:--.--";
+    $("speed").textContent = String(Math.round(playerCar.v * 3.6));
+    $("gear").textContent = playerCar.v < 0.5 && clock <= 0 ? "N" : String(playerCar.gear || 1);
     $("boost").firstElementChild.style.width = `${Math.round(playerCar.fuel)}%`;
+
+    const litCount = Math.round((playerCar.rpm || 0.16) * 16);
+    for (let i = 0; i < 16; i++) {
+      if (i < litCount) {
+        rpmLedEls[i].className =
+          i >= 13 ? "rpm-led on-red" : i >= 9 ? "rpm-led on-amber" : "rpm-led on-green";
+      } else {
+        rpmLedEls[i].className = "rpm-led";
+      }
+    }
 
     const banner = $("count");
     let text = "";
@@ -503,7 +618,7 @@ function tickFrame(now) {
     if (clock < 0) text = String(Math.ceil(-clock));
     else if (clock < 0.85) text = "GO";
     else if (playerCar.time) text = "FINISH";
-    else if (Math.abs(playerCar.x) > track.roadHalf) {
+    else if (playerCar.offTrack) {
       text = "OFF TRACK";
       isWarn = true;
     }
@@ -511,25 +626,7 @@ function tickFrame(now) {
     banner.className = isWarn ? "hud-banner warn" : "hud-banner";
   }
 
-  if (audioCtx && playerCar) {
-    const spec = getCar(playerCar.car);
-    configureAudioProfile(spec.audio);
-    gainNode.gain.setTargetAtTime(inRace ? 0.055 : 0, audioCtx.currentTime, 0.05);
-    const rpm = playerCar.rpm || 0.2;
-    if (spec.audio === "ev") {
-      const f = 140 + playerCar.v * 6.8 + (playerCar.boost ? 90 : 0);
-      oscA.frequency.setTargetAtTime(f, audioCtx.currentTime, 0.04);
-      oscB.frequency.setTargetAtTime(f * 1.5, audioCtx.currentTime, 0.04);
-    } else if (spec.audio === "v10") {
-      const f = 70 + rpm * 210 + (playerCar.boost ? 40 : 0);
-      oscA.frequency.setTargetAtTime(f, audioCtx.currentTime, 0.035);
-      oscB.frequency.setTargetAtTime(f * 1.25, audioCtx.currentTime, 0.035);
-    } else {
-      const f = 52 + rpm * 155 + (playerCar.boost ? 34 : 0);
-      oscA.frequency.setTargetAtTime(f, audioCtx.currentTime, 0.04);
-      oscB.frequency.setTargetAtTime(f * 0.5, audioCtx.currentTime, 0.04);
-    }
-  }
+  audio.update(playerCar, inRace && clock > 0);
 
   let viewCars = inRace ? cars : [heroCar];
   if (inRace && online) {
@@ -539,7 +636,7 @@ function tickFrame(now) {
     );
   }
 
-  draw(viewCars, inRace ? me : 0, !inRace, now / 1000, activeTrackId);
+  draw(viewCars, inRace ? me : 0, !inRace, now / 1000, activeTrackId, cameraMode);
   requestAnimationFrame(tickFrame);
 }
 

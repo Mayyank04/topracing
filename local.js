@@ -11,6 +11,13 @@ const MIME = {
   ".woff2": "font/woff2",
   ".svg": "image/svg+xml",
   ".txt": "text/plain; charset=utf-8",
+  ".glb": "model/gltf-binary",
+  ".gltf": "model/gltf+json",
+  ".mp3": "audio/mpeg",
+  ".wav": "audio/wav",
+  ".png": "image/png",
+  ".jpg": "image/jpeg",
+  ".webp": "image/webp",
 };
 
 const port = Number(process.env.PORT || 8787);
@@ -23,8 +30,8 @@ const server = http.createServer(async (req, res) => {
       JSON.stringify({
         ok: true,
         service: "kumori-racing",
-        tracks: ["tokyo", "night"],
-        cars: 4,
+        tracks: ["bayside", "tokyo"],
+        gridSize: 6,
       }),
     );
     return;
@@ -35,7 +42,7 @@ const server = http.createServer(async (req, res) => {
     }
     const target = path === "/" ? "/index.html" : path;
     const file = await readFile("public" + target);
-    const ext = target.slice(target.lastIndexOf("."));
+    const ext = target.slice(target.lastIndexOf(".")).toLowerCase();
     res.setHeader("Content-Type", MIME[ext] || "application/octet-stream");
     res.end(file);
   } catch {
@@ -45,10 +52,12 @@ const server = http.createServer(async (req, res) => {
 });
 
 const rooms = new Map();
-new WebSocketServer({ server, maxPayload: 128 }).on("connection", (s, req) => {
+new WebSocketServer({ server, maxPayload: 160 }).on("connection", (s, req) => {
   const u = new URL(req.url, "http://127.0.0.1");
   const code = u.pathname.slice(6);
-  if (!/^\/room\/[A-Z0-9]{5}$/.test(u.pathname)) return s.close(1008, "Invalid room");
+  if (!/^\/room\/[A-Z0-9]{5}$/.test(u.pathname)) {
+    return s.close(1008, "Invalid room");
+  }
   const room = rooms.get(code) || new Room();
   const error = room.join(s, u.searchParams.has("create"));
   if (error) return s.close(1008, error);
