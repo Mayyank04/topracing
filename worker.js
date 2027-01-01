@@ -54,7 +54,7 @@ export default {
         JSON.stringify({
           ok: true,
           service: "top-racing",
-          tracks: ["hakone", "frozen", "derwent", "bayside", "tokyo"],
+          tracks: ["nurburgring", "hakone", "tokyo", "frozen", "derwent", "bayside"],
           gridSize: 6,
         }),
         { status: 200, headers },

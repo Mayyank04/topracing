@@ -1,4 +1,5 @@
-// Top Racing — Full Studio Audio Engine (Forge Samples + ElevenLabs British Race Engineer + jsfxr Procedural SFX)
+// Top Racing — FMOD-Style RTPC Parameter-Driven Multi-Layer Audio Engine
+// Crossfades Forge Studio Engine/SFX/Music Samples + ElevenLabs British Race Engineer + WebAudio DSP
 
 const STORAGE_KEY = "topracing_audio_v2";
 
@@ -39,6 +40,17 @@ export function createAudioEngine() {
     } catch {}
   }
 
+  // FMOD-style Real-Time Parameter Control (RTPC) bus
+  const rtpc = {
+    rpm: 0.16,
+    load: 0,
+    speed: 0,
+    slip: 0,
+    wetness: 0,
+    booster: 0,
+    model: 0,
+  };
+
   let ctx = null;
   let masterBus = null;
   let sfxBus = null;
@@ -49,7 +61,9 @@ export function createAudioEngine() {
 
   const buffers = {
     engine: null,
+    engineGt3: null,
     tyre: null,
+    wetSpray: null,
     crash: null,
     boost: null,
     nitroBlast: null,
@@ -67,9 +81,13 @@ export function createAudioEngine() {
 
   let engineSampleSrc = null;
   let engineSampleGain = null;
+  let engineGt3Src = null;
+  let engineGt3Gain = null;
   let engineFilter = null;
   let tyreSampleSrc = null;
   let tyreSampleGain = null;
+  let wetSpraySrc = null;
+  let wetSprayGain = null;
   let boostSampleSrc = null;
   let boostSampleGain = null;
   let crowdSampleSrc = null;
@@ -79,7 +97,7 @@ export function createAudioEngine() {
   let musicFestivalGain = null;
   let musicTokyoGain = null;
 
-  // Procedural WebAudio driving layers
+  // Procedural multi-oscillator harmonic synthesis (5 distinct car engine profiles!)
   let synthOsc1 = null;
   let synthOsc2 = null;
   let synthSub = null;
@@ -123,142 +141,147 @@ export function createAudioEngine() {
   }
 
   function applyBusVolumes() {
-    if (!ctx || !masterBus) return;
+    if (!ctx) return;
     const now = ctx.currentTime;
-    const duck = performance.now() < voiceDuckUntil ? 0.38 : 1.0;
+    const ducking = performance.now() < voiceDuckUntil ? 0.34 : 1.0;
     masterBus.gain.setTargetAtTime(prefs.masterVol, now, 0.04);
-    sfxBus.gain.setTargetAtTime(prefs.sfxEnabled ? prefs.sfxVol : 0, now, 0.04);
-    musicBus.gain.setTargetAtTime(
-      prefs.musicEnabled && prefs.musicStation !== "off" ? prefs.musicVol * duck : 0,
-      now,
-      0.14,
-    );
-    voiceBus.gain.setTargetAtTime(prefs.voiceEnabled ? 0.94 : 0, now, 0.04);
-
+    sfxBus.gain.setTargetAtTime(prefs.sfxEnabled ? prefs.sfxVol * ducking : 0, now, 0.05);
+    voiceBus.gain.setTargetAtTime(prefs.voiceEnabled ? 1.0 : 0, now, 0.04);
+    const musicOn = prefs.musicEnabled && prefs.musicStation !== "off";
+    musicBus.gain.setTargetAtTime(musicOn ? prefs.musicVol * ducking : 0, now, 0.08);
     if (musicFestivalGain) {
-      musicFestivalGain.gain.setTargetAtTime(prefs.musicStation === "festival" ? 0.62 : 0, now, 0.25);
+      musicFestivalGain.gain.setTargetAtTime(prefs.musicStation === "festival" ? 0.42 : 0, now, 0.14);
     }
     if (musicTokyoGain) {
-      musicTokyoGain.gain.setTargetAtTime(prefs.musicStation === "tokyo" ? 0.62 : 0, now, 0.25);
+      musicTokyoGain.gain.setTargetAtTime(prefs.musicStation === "tokyo" ? 0.42 : 0, now, 0.14);
     }
     if (musicPulseGain) {
-      musicPulseGain.gain.setTargetAtTime(prefs.musicStation === "pulse" ? 0.62 : 0, now, 0.25);
+      musicPulseGain.gain.setTargetAtTime(prefs.musicStation === "pulse" ? 0.4 : 0, now, 0.14);
     }
   }
 
-  function startLoopNode(buf, dest) {
-    if (!buf) return null;
-    const src = ctx.createBufferSource();
-    src.buffer = buf;
-    src.loop = true;
-    const g = ctx.createGain();
-    g.gain.value = 0;
-    src.connect(g).connect(dest);
-    src.start();
-    return { src, gain: g };
-  }
-
-  async function loadSamples() {
-    if (loaded || !ctx || location.protocol === "file:") return;
-    loaded = true;
-    const [
-      eng,
-      tyre,
-      crash,
-      boost,
-      nitroBlast,
-      shift,
-      crowd,
-      mPulse,
-      mFest,
-      mTokyo,
-      vGrid,
-      vFinal,
-      vWin,
-      vOvertake,
-      vRecord,
-    ] = await Promise.all([
-      tryLoadBuffer("/assets/audio/engine.mp3"),
-      tryLoadBuffer("/assets/audio/tyre.mp3"),
-      tryLoadBuffer("/assets/audio/crash.mp3"),
-      tryLoadBuffer("/assets/audio/boost.mp3"),
-      tryLoadBuffer("/assets/audio/nitro-blast.mp3"),
-      tryLoadBuffer("/assets/audio/shift.mp3"),
-      tryLoadBuffer("/assets/audio/festival-crowd.mp3"),
-      tryLoadBuffer("/assets/audio/music.mp3"),
-      tryLoadBuffer("/assets/audio/music-festival.mp3"),
-      tryLoadBuffer("/assets/audio/music-tokyo.mp3"),
-      tryLoadBuffer("/assets/audio/voice-grid.mp3"),
-      tryLoadBuffer("/assets/audio/voice-finallap.mp3"),
-      tryLoadBuffer("/assets/audio/voice-win.mp3"),
-      tryLoadBuffer("/assets/audio/voice-overtake.mp3"),
-      tryLoadBuffer("/assets/audio/voice-record.mp3"),
-    ]);
-
-    Object.assign(buffers, {
-      engine: eng,
-      tyre,
-      crash,
-      boost,
-      nitroBlast,
-      shift,
-      crowd,
-      musicPulse: mPulse,
-      musicFestival: mFest,
-      musicTokyo: mTokyo,
-      voiceGrid: vGrid,
-      voiceFinalLap: vFinal,
-      voiceWin: vWin,
-      voiceOvertake: vOvertake,
-      voiceRecord: vRecord,
-    });
-
-    if (eng && !engineSampleSrc) {
+  function startSampleLoops() {
+    if (buffers.engine && !engineSampleSrc) {
       engineSampleSrc = ctx.createBufferSource();
-      engineSampleSrc.buffer = eng;
+      engineSampleSrc.buffer = buffers.engine;
       engineSampleSrc.loop = true;
-      engineFilter = ctx.createBiquadFilter();
-      engineFilter.type = "lowpass";
-      engineFilter.frequency.value = 1500;
       engineSampleGain = ctx.createGain();
       engineSampleGain.gain.value = 0;
-      engineSampleSrc.connect(engineFilter).connect(engineSampleGain).connect(sfxBus);
+      engineSampleSrc.connect(engineFilter);
+      engineFilter.connect(engineSampleGain).connect(sfxBus);
       engineSampleSrc.start();
     }
-
-    const tNode = startLoopNode(tyre, sfxBus);
-    if (tNode) {
-      tyreSampleSrc = tNode.src;
-      tyreSampleGain = tNode.gain;
+    if (buffers.engineGt3 && !engineGt3Src) {
+      engineGt3Src = ctx.createBufferSource();
+      engineGt3Src.buffer = buffers.engineGt3;
+      engineGt3Src.loop = true;
+      engineGt3Gain = ctx.createGain();
+      engineGt3Gain.gain.value = 0;
+      engineGt3Src.connect(engineFilter);
+      engineFilter.connect(engineGt3Gain).connect(sfxBus);
+      engineGt3Src.start();
     }
-
-    const bNode = startLoopNode(boost, sfxBus);
-    if (bNode) {
-      boostSampleSrc = bNode.src;
-      boostSampleGain = bNode.gain;
+    if (buffers.tyre && !tyreSampleSrc) {
+      tyreSampleSrc = ctx.createBufferSource();
+      tyreSampleSrc.buffer = buffers.tyre;
+      tyreSampleSrc.loop = true;
+      tyreSampleGain = ctx.createGain();
+      tyreSampleGain.gain.value = 0;
+      tyreSampleSrc.connect(tyreSampleGain).connect(sfxBus);
+      tyreSampleSrc.start();
     }
-
-    const cNode = startLoopNode(crowd, sfxBus);
-    if (cNode) {
-      crowdSampleSrc = cNode.src;
-      crowdSampleGain = cNode.gain;
+    if (buffers.wetSpray && !wetSpraySrc) {
+      wetSpraySrc = ctx.createBufferSource();
+      wetSpraySrc.buffer = buffers.wetSpray;
+      wetSpraySrc.loop = true;
+      wetSprayGain = ctx.createGain();
+      wetSprayGain.gain.value = 0;
+      wetSpraySrc.connect(wetSprayGain).connect(sfxBus);
+      wetSpraySrc.start();
     }
-
-    const mp = startLoopNode(mPulse, musicBus);
-    if (mp) musicPulseGain = mp.gain;
-    const mf = startLoopNode(mFest, musicBus);
-    if (mf) musicFestivalGain = mf.gain;
-    const mt = startLoopNode(mTokyo, musicBus);
-    if (mt) musicTokyoGain = mt.gain;
-
+    if (buffers.boost && !boostSampleSrc) {
+      boostSampleSrc = ctx.createBufferSource();
+      boostSampleSrc.buffer = buffers.boost;
+      boostSampleSrc.loop = true;
+      boostSampleGain = ctx.createGain();
+      boostSampleGain.gain.value = 0;
+      boostSampleSrc.connect(boostSampleGain).connect(sfxBus);
+      boostSampleSrc.start();
+    }
+    if (buffers.crowd && !crowdSampleSrc) {
+      crowdSampleSrc = ctx.createBufferSource();
+      crowdSampleSrc.buffer = buffers.crowd;
+      crowdSampleSrc.loop = true;
+      crowdSampleGain = ctx.createGain();
+      crowdSampleGain.gain.value = 0;
+      crowdSampleSrc.connect(crowdSampleGain).connect(sfxBus);
+      crowdSampleSrc.start();
+    }
+    if (buffers.musicFestival && !musicFestivalGain) {
+      const src = ctx.createBufferSource();
+      src.buffer = buffers.musicFestival;
+      src.loop = true;
+      musicFestivalGain = ctx.createGain();
+      musicFestivalGain.gain.value = 0;
+      src.connect(musicFestivalGain).connect(musicBus);
+      src.start();
+    }
+    if (buffers.musicTokyo && !musicTokyoGain) {
+      const src = ctx.createBufferSource();
+      src.buffer = buffers.musicTokyo;
+      src.loop = true;
+      musicTokyoGain = ctx.createGain();
+      musicTokyoGain.gain.value = 0;
+      src.connect(musicTokyoGain).connect(musicBus);
+      src.start();
+    }
+    if (buffers.musicPulse && !musicPulseGain) {
+      const src = ctx.createBufferSource();
+      src.buffer = buffers.musicPulse;
+      src.loop = true;
+      musicPulseGain = ctx.createGain();
+      musicPulseGain.gain.value = 0;
+      src.connect(musicPulseGain).connect(musicBus);
+      src.start();
+    }
     applyBusVolumes();
+  }
+
+  async function loadAllAssets() {
+    if (loaded) return;
+    loaded = true;
+    const entries = [
+      ["engine", "/assets/audio/engine.mp3"],
+      ["engineGt3", "/assets/audio/engine-gt3.mp3"],
+      ["tyre", "/assets/audio/tyre.mp3"],
+      ["wetSpray", "/assets/audio/wet-spray.mp3"],
+      ["crash", "/assets/audio/crash.mp3"],
+      ["boost", "/assets/audio/boost.mp3"],
+      ["nitroBlast", "/assets/audio/nitro-blast.mp3"],
+      ["shift", "/assets/audio/shift.mp3"],
+      ["crowd", "/assets/audio/festival-crowd.mp3"],
+      ["musicFestival", "/assets/audio/music-festival.mp3"],
+      ["musicTokyo", "/assets/audio/music-tokyo.mp3"],
+      ["musicPulse", "/assets/audio/music.mp3"],
+      ["voiceGrid", "/assets/audio/voice-grid.mp3"],
+      ["voiceFinalLap", "/assets/audio/voice-finallap.mp3"],
+      ["voiceWin", "/assets/audio/voice-win.mp3"],
+      ["voiceOvertake", "/assets/audio/voice-overtake.mp3"],
+      ["voiceRecord", "/assets/audio/voice-record.mp3"],
+    ];
+    await Promise.all(
+      entries.map(async ([k, url]) => {
+        buffers[k] = await tryLoadBuffer(url);
+      }),
+    );
+    startSampleLoops();
   }
 
   function ensureContext() {
     if (!ctx) {
-      const AC = window.AudioContext || window.webkitAudioContext;
-      if (!AC) return false;
-      ctx = new AC();
+      const AudioCtx = window.AudioContext || window.webkitAudioContext;
+      if (!AudioCtx) return false;
+      ctx = new AudioCtx();
 
       masterBus = ctx.createGain();
       sfxBus = ctx.createGain();
@@ -269,22 +292,22 @@ export function createAudioEngine() {
       voiceBus.connect(masterBus);
       masterBus.connect(ctx.destination);
 
-      // Multi-harmonic V8 / V6 / Rotary synth core
+      engineFilter = ctx.createBiquadFilter();
+      engineFilter.type = "lowpass";
+      engineFilter.frequency.value = 1800;
+
+      synthFilter = ctx.createBiquadFilter();
+      synthFilter.type = "lowpass";
+      synthFilter.frequency.value = 900;
+      synthGain = ctx.createGain();
+      synthGain.gain.value = 0;
+
       synthOsc1 = ctx.createOscillator();
       synthOsc2 = ctx.createOscillator();
       synthSub = ctx.createOscillator();
       synthOsc1.type = "sawtooth";
-      synthOsc2.type = "sawtooth";
-      synthSub.type = "triangle";
-
-      synthFilter = ctx.createBiquadFilter();
-      synthFilter.type = "lowpass";
-      synthFilter.Q.value = 2.4;
-      synthFilter.frequency.value = 650;
-
-      synthGain = ctx.createGain();
-      synthGain.gain.value = 0;
-
+      synthOsc2.type = "triangle";
+      synthSub.type = "sine";
       synthOsc1.connect(synthFilter);
       synthOsc2.connect(synthFilter);
       synthSub.connect(synthFilter);
@@ -293,44 +316,13 @@ export function createAudioEngine() {
       synthOsc2.start();
       synthSub.start();
 
-      // FIA Curb rumble oscillator
-      curbOsc = ctx.createOscillator();
-      curbOsc.type = "sawtooth";
-      curbOsc.frequency.value = 62;
-      const curbFilter = ctx.createBiquadFilter();
-      curbFilter.type = "lowpass";
-      curbFilter.frequency.value = 180;
-      curbGain = ctx.createGain();
-      curbGain.gain.value = 0;
-      curbOsc.connect(curbFilter).connect(curbGain).connect(sfxBus);
-      curbOsc.start();
-
-      // Turbo spool whistle
-      turboOsc = ctx.createOscillator();
-      turboOsc.type = "sine";
-      turboOsc.frequency.value = 1400;
-      turboGain = ctx.createGain();
-      turboGain.gain.value = 0;
-      turboOsc.connect(turboGain).connect(sfxBus);
-      turboOsc.start();
-
-      // Carbon-ceramic high-speed brake rotor squeal
-      brakeSquealOsc = ctx.createOscillator();
-      brakeSquealOsc.type = "sine";
-      brakeSquealOsc.frequency.value = 2850;
-      brakeSquealGain = ctx.createGain();
-      brakeSquealGain.gain.value = 0;
-      brakeSquealOsc.connect(brakeSquealGain).connect(sfxBus);
-      brakeSquealOsc.start();
-
       const noiseBuf = makeNoiseBuffer(ctx);
-
       const windSrc = ctx.createBufferSource();
       windSrc.buffer = noiseBuf;
       windSrc.loop = true;
       windFilter = ctx.createBiquadFilter();
       windFilter.type = "bandpass";
-      windFilter.frequency.value = 420;
+      windFilter.frequency.value = 440;
       windFilter.Q.value = 0.7;
       windGain = ctx.createGain();
       windGain.gain.value = 0;
@@ -343,110 +335,148 @@ export function createAudioEngine() {
       tyreNoiseFilter = ctx.createBiquadFilter();
       tyreNoiseFilter.type = "bandpass";
       tyreNoiseFilter.frequency.value = 1480;
-      tyreNoiseFilter.Q.value = 4.0;
+      tyreNoiseFilter.Q.value = 2.6;
       tyreNoiseGain = ctx.createGain();
       tyreNoiseGain.gain.value = 0;
       tyreSrc.connect(tyreNoiseFilter).connect(tyreNoiseGain).connect(sfxBus);
       tyreSrc.start();
 
+      curbOsc = ctx.createOscillator();
+      curbOsc.type = "square";
+      curbOsc.frequency.value = 58;
+      const curbFilter = ctx.createBiquadFilter();
+      curbFilter.type = "lowpass";
+      curbFilter.frequency.value = 190;
+      curbGain = ctx.createGain();
+      curbGain.gain.value = 0;
+      curbOsc.connect(curbFilter).connect(curbGain).connect(sfxBus);
+      curbOsc.start();
+
+      turboOsc = ctx.createOscillator();
+      turboOsc.type = "sine";
+      turboOsc.frequency.value = 1600;
+      turboGain = ctx.createGain();
+      turboGain.gain.value = 0;
+      turboOsc.connect(turboGain).connect(sfxBus);
+      turboOsc.start();
+
+      brakeSquealOsc = ctx.createOscillator();
+      brakeSquealOsc.type = "sine";
+      brakeSquealOsc.frequency.value = 2800;
+      brakeSquealGain = ctx.createGain();
+      brakeSquealGain.gain.value = 0;
+      brakeSquealOsc.connect(brakeSquealGain).connect(sfxBus);
+      brakeSquealOsc.start();
+
       applyBusVolumes();
-      loadSamples();
+      loadAllAssets();
     }
-    if (ctx.state === "suspended" && (prefs.sfxEnabled || prefs.musicEnabled || prefs.voiceEnabled)) {
+    if (ctx.state === "suspended") {
       ctx.resume().catch(() => {});
     }
     return true;
   }
 
-  if (typeof window !== "undefined") {
-    const unlock = () => ensureContext();
-    window.addEventListener("pointerdown", unlock, { once: true, passive: true });
-    window.addEventListener("keydown", unlock, { once: true, passive: true });
-    window.addEventListener("touchstart", unlock, { once: true, passive: true });
-  }
+  const unlockOnce = () => {
+    ensureContext();
+    applyBusVolumes();
+  };
+  window.addEventListener("pointerdown", unlockOnce, { passive: true });
+  window.addEventListener("keydown", unlockOnce, { passive: true });
 
-  function synthTone(type, freqStart, freqEnd, dur, vol = 0.12) {
+  function synthTone(type, fStart, fEnd, dur, gainVal) {
     if (!prefs.sfxEnabled || !ensureContext()) return;
-    const t = ctx.currentTime;
+    const now = ctx.currentTime;
     const osc = ctx.createOscillator();
     const g = ctx.createGain();
     osc.type = type;
-    osc.frequency.setValueAtTime(freqStart, t);
-    if (freqEnd !== freqStart) {
-      osc.frequency.exponentialRampToValueAtTime(Math.max(20, freqEnd), t + dur);
+    osc.frequency.setValueAtTime(fStart, now);
+    if (fEnd !== fStart) {
+      osc.frequency.exponentialRampToValueAtTime(Math.max(20, fEnd), now + dur);
     }
-    g.gain.setValueAtTime(vol, t);
-    g.gain.exponentialRampToValueAtTime(0.0008, t + dur);
+    g.gain.setValueAtTime(gainVal, now);
+    g.gain.exponentialRampToValueAtTime(0.001, now + dur);
     osc.connect(g).connect(sfxBus);
-    osc.start(t);
-    osc.stop(t + dur + 0.02);
+    osc.start(now);
+    osc.stop(now + dur + 0.02);
   }
 
   function playUiClick() {
-    synthTone("triangle", 760, 420, 0.045, 0.09);
+    synthTone("triangle", 640, 460, 0.045, 0.09);
   }
 
   function playUiTab() {
-    synthTone("sine", 520, 780, 0.055, 0.08);
+    synthTone("sine", 520, 780, 0.06, 0.085);
   }
 
   function playGarageCustomize() {
-    if (!prefs.sfxEnabled || !ensureContext()) return;
-    synthTone("square", 320, 640, 0.04, 0.05);
-    setTimeout(() => synthTone("triangle", 880, 620, 0.05, 0.06), 45);
+    synthTone("triangle", 420, 680, 0.075, 0.11);
+    setTimeout(() => synthTone("sine", 860, 1120, 0.065, 0.075), 55);
   }
 
   function playCountdownBeep(isGo = false) {
-    if (!prefs.sfxEnabled || !ensureContext()) return;
     if (isGo) {
-      synthTone("sawtooth", 880, 885, 0.34, 0.13);
-      synthTone("triangle", 1320, 1325, 0.38, 0.12);
+      synthTone("sawtooth", 880, 1175, 0.3, 0.15);
+      synthTone("triangle", 440, 587, 0.32, 0.12);
     } else {
-      synthTone("sine", 520, 510, 0.16, 0.15);
-      synthTone("triangle", 260, 255, 0.16, 0.08);
+      synthTone("triangle", 440, 440, 0.14, 0.13);
     }
   }
 
-  function playNitroBlast() {
+  // Distinct per-booster activation sound signatures!
+  function playNitroBlast(boosterIdx = 0) {
     if (!prefs.sfxEnabled || !ensureContext()) return;
+    if (boosterIdx === 1) {
+      // Hybrid ERS-K electric high-voltage turbine spin-up
+      synthTone("sine", 680, 2600, 0.42, 0.13);
+      synthTone("triangle", 340, 1280, 0.35, 0.09);
+      return;
+    }
+    if (boosterIdx === 2) {
+      // Anti-Lag Turbo violent exhaust bangs
+      for (let i = 0; i < 3; i++) {
+        setTimeout(() => synthTone("sawtooth", 210 - i * 25, 48, 0.06, 0.15), i * 55);
+      }
+      return;
+    }
     if (buffers.nitroBlast) {
       const src = ctx.createBufferSource();
       src.buffer = buffers.nitroBlast;
+      src.playbackRate.value = boosterIdx === 3 ? 0.85 : 1.05;
       const g = ctx.createGain();
-      g.gain.value = 0.45;
+      g.gain.value = boosterIdx === 3 ? 0.68 : 0.56;
       src.connect(g).connect(sfxBus);
       src.start();
     } else {
-      synthTone("sawtooth", 190, 620, 0.28, 0.12);
-      synthTone("triangle", 95, 42, 0.34, 0.14);
+      synthTone("sawtooth", 180, 620, 0.25, 0.14);
     }
   }
 
-  function playOverrunCrackle() {
+  function playOverrunCrackle(intense = false) {
     if (!prefs.sfxEnabled || !ensureContext()) return;
     const now = performance.now();
-    if (now - lastOverrunAt < 420) return;
+    if (now - lastOverrunAt < (intense ? 180 : 320)) return;
     lastOverrunAt = now;
-    [0, 75, 160].forEach((delay, idx) => {
+    const pops = intense ? 3 : 2;
+    for (let i = 0; i < pops; i++) {
       setTimeout(() => {
-        synthTone("sawtooth", 150 - idx * 20, 42, 0.055, 0.075);
-      }, delay);
-    });
+        synthTone("sawtooth", 190 + Math.random() * 90, 48, 0.048, intense ? 0.12 : 0.085);
+      }, i * 62);
+    }
   }
 
-  function playLapSplit(isFinalLap = false) {
-    if (!prefs.sfxEnabled || !ensureContext()) return;
-    synthTone("triangle", 660, 660, 0.11, 0.12);
-    setTimeout(() => synthTone("triangle", isFinalLap ? 990 : 880, isFinalLap ? 1180 : 880, 0.22, 0.13), 100);
+  function playLapSplit(isFinal = false) {
+    synthTone("triangle", 660, 880, 0.12, 0.11);
+    setTimeout(() => synthTone("triangle", 880, isFinal ? 1320 : 1100, 0.18, 0.12), 100);
   }
 
   function playSkillChime() {
-    synthTone("sine", 820, 1080, 0.09, 0.07);
+    synthTone("sine", 784, 1046, 0.1, 0.09);
+    setTimeout(() => synthTone("triangle", 1046, 1318, 0.14, 0.08), 85);
   }
 
-  function playFinishFanfare(isWin = false) {
-    if (!prefs.sfxEnabled || !ensureContext()) return;
-    const notes = isWin ? [523.25, 659.25, 783.99, 1046.5] : [440, 554.37, 659.25];
+  function playFinishFanfare(won = false) {
+    const notes = won ? [523, 659, 784, 1046] : [440, 523, 659];
     notes.forEach((hz, i) => {
       setTimeout(() => synthTone("triangle", hz, hz, 0.36, 0.11), i * 95);
     });
@@ -515,6 +545,7 @@ export function createAudioEngine() {
 
   return {
     getPrefs: () => ({ ...prefs }),
+    getRtpc: () => ({ ...rtpc }),
     setPrefs(patch) {
       Object.assign(prefs, patch);
       if (patch.musicStation === "off") prefs.musicEnabled = false;
@@ -553,7 +584,7 @@ export function createAudioEngine() {
     playFinishFanfare,
     playVoice,
     playPassBy,
-    update(car, inRace, allCars = [], trackLength = 2150) {
+    update(car, inRace, allCars = [], trackLength = 2350, weather = "clear") {
       if (!ctx || !car) return;
       const now = ctx.currentTime;
       applyBusVolumes();
@@ -566,34 +597,40 @@ export function createAudioEngine() {
         turboGain.gain.setTargetAtTime(0, now, 0.05);
         brakeSquealGain.gain.setTargetAtTime(0, now, 0.05);
         if (engineSampleGain) engineSampleGain.gain.setTargetAtTime(0, now, 0.06);
+        if (engineGt3Gain) engineGt3Gain.gain.setTargetAtTime(0, now, 0.06);
         if (tyreSampleGain) tyreSampleGain.gain.setTargetAtTime(0, now, 0.06);
+        if (wetSprayGain) wetSprayGain.gain.setTargetAtTime(0, now, 0.06);
         if (boostSampleGain) boostSampleGain.gain.setTargetAtTime(0, now, 0.06);
         if (crowdSampleGain) crowdSampleGain.gain.setTargetAtTime(0, now, 0.15);
         wasBoosting = false;
         return;
       }
 
-      const rpm = car.rpm || 0.18;
-      const speedFrac = Math.min(1, car.v / 98);
-      const modelIdx = car.cfg?.model || 0;
+      // Update FMOD-style RTPC parameter graph
+      rtpc.rpm = car.rpm || 0.18;
+      rtpc.load = car.braking ? 0.15 : car.boost ? 1.0 : 0.72;
+      rtpc.speed = Math.min(1, car.v / 106);
+      rtpc.slip = Math.min(1.4, car.slip || 0);
+      rtpc.wetness = weather === "wet" ? 1 : 0;
+      rtpc.model = car.cfg?.model || 0;
+      rtpc.booster = car.cfg?.booster || 0;
 
       if (car.gear !== lastGear && car.v > 10) {
         playShift(car.gear < lastGear);
         lastGear = car.gear;
       }
       if (car.boost && !wasBoosting) {
-        playNitroBlast();
+        playNitroBlast(rtpc.booster);
       }
       wasBoosting = !!car.boost;
 
       if (car.overrun > 0.18) {
-        playOverrunCrackle();
+        playOverrunCrackle(rtpc.booster === 2);
       }
       if (car.collided > 0.22) {
         playCrash(car.collided);
       }
 
-      // Close rival/traffic pass-by Doppler
       if (car.v > 25 && allCars.length > 1) {
         for (const other of allCars) {
           if (other.id === car.id) continue;
@@ -604,36 +641,48 @@ export function createAudioEngine() {
         }
       }
 
-      // Engine harmonic profile: 0 = V8 deep roar, 1 = V6 twin-turbo, 2 = high-rev Rotary whine!
-      const baseHz =
-        (modelIdx === 2 ? 64 : modelIdx === 1 ? 50 : 44) +
-        rpm * (modelIdx === 2 ? 225 : modelIdx === 1 ? 182 : 168) +
-        (car.boost ? 28 : 0);
-      const harmRatio = modelIdx === 2 ? 2.0 : modelIdx === 1 ? 1.335 : 1.498;
-      synthOsc1.frequency.setTargetAtTime(baseHz, now, 0.028);
-      synthOsc2.frequency.setTargetAtTime(baseHz * harmRatio, now, 0.028);
-      synthSub.frequency.setTargetAtTime(baseHz * 0.5, now, 0.028);
-      synthFilter.frequency.setTargetAtTime(420 + rpm * 2100 + (car.boost ? 800 : 0), now, 0.04);
+      // 5 distinct harmonic profiles: 0=Flat-6 GT3, 1=V8 765LT, 2=V6 GT-R, 3=Rotary RX-7, 4=V12 Valkyrie
+      const profiles = [
+        { base: 56, span: 215, ratio: 1.5, gt3Mix: 0.85 },
+        { base: 44, span: 170, ratio: 1.498, gt3Mix: 0.18 },
+        { base: 50, span: 185, ratio: 1.335, gt3Mix: 0.25 },
+        { base: 66, span: 235, ratio: 2.0, gt3Mix: 0.4 },
+        { base: 68, span: 265, ratio: 1.667, gt3Mix: 0.92 },
+      ];
+      const prof = profiles[rtpc.model] || profiles[0];
+      const baseHz = prof.base + rtpc.rpm * prof.span + (car.boost ? 28 : 0);
+      synthOsc1.frequency.setTargetAtTime(baseHz, now, 0.025);
+      synthOsc2.frequency.setTargetAtTime(baseHz * prof.ratio, now, 0.025);
+      synthSub.frequency.setTargetAtTime(baseHz * 0.5, now, 0.025);
+      synthFilter.frequency.setTargetAtTime(440 + rtpc.rpm * 2400 + (car.boost ? 850 : 0), now, 0.04);
+
+      const sampleRate = (rtpc.model === 4 ? 0.88 : rtpc.model === 0 ? 0.78 : rtpc.model === 3 ? 0.82 : 0.62) + rtpc.rpm * 1.15 + (car.boost ? 0.14 : 0);
+      engineFilter.frequency.setTargetAtTime(750 + rtpc.rpm * 3200, now, 0.05);
 
       if (engineSampleSrc && engineSampleGain) {
-        const rate = (modelIdx === 2 ? 0.78 : modelIdx === 1 ? 0.64 : 0.58) + rpm * 1.12 + (car.boost ? 0.14 : 0);
-        engineSampleSrc.playbackRate.setTargetAtTime(rate, now, 0.032);
-        engineFilter.frequency.setTargetAtTime(720 + rpm * 3000, now, 0.05);
-        engineSampleGain.gain.setTargetAtTime(0.28 + rpm * 0.18, now, 0.05);
-        synthGain.gain.setTargetAtTime(0.032 + rpm * 0.028, now, 0.05);
-      } else {
-        synthGain.gain.setTargetAtTime(0.068 + rpm * 0.05, now, 0.05);
+        engineSampleSrc.playbackRate.setTargetAtTime(sampleRate, now, 0.03);
+        engineSampleGain.gain.setTargetAtTime((0.28 + rtpc.rpm * 0.18) * (1 - prof.gt3Mix * 0.65), now, 0.05);
       }
+      if (engineGt3Src && engineGt3Gain) {
+        engineGt3Src.playbackRate.setTargetAtTime(sampleRate * 1.06, now, 0.03);
+        engineGt3Gain.gain.setTargetAtTime((0.26 + rtpc.rpm * 0.2) * prof.gt3Mix, now, 0.05);
+      }
+      synthGain.gain.setTargetAtTime(
+        engineSampleSrc ? 0.034 + rtpc.rpm * 0.03 : 0.068 + rtpc.rpm * 0.05,
+        now,
+        0.05,
+      );
 
-      // Nitro Boost continuous turbine roar + whistle
+      // Booster continuous turbine / electric ERS / Mach overdrive layer
       const boostActive = car.boost ? 1 : 0;
       if (boostSampleGain) {
-        boostSampleGain.gain.setTargetAtTime(boostActive * 0.36, now, 0.05);
+        boostSampleGain.gain.setTargetAtTime(boostActive * (rtpc.booster === 3 ? 0.44 : 0.34), now, 0.05);
       }
-      turboOsc.frequency.setTargetAtTime(1150 + rpm * 1950 + boostActive * 1050, now, 0.05);
-      turboGain.gain.setTargetAtTime(boostActive * 0.04 + Math.max(0, rpm - 0.65) * 0.015, now, 0.06);
+      const turboFreq = (rtpc.booster === 1 ? 1800 : 1150) + rtpc.rpm * 2000 + boostActive * (rtpc.booster === 1 ? 1450 : 1050);
+      turboOsc.frequency.setTargetAtTime(turboFreq, now, 0.05);
+      turboGain.gain.setTargetAtTime(boostActive * (rtpc.booster === 1 ? 0.055 : 0.04) + Math.max(0, rtpc.rpm - 0.65) * 0.015, now, 0.06);
 
-      // Spatial Festival Grandstand Crowd swell near start/finish arch!
+      // Spatial Festival Grandstand Crowd swell near Start/Finish
       if (crowdSampleGain) {
         const modD = ((car.d % trackLength) + trackLength) % trackLength;
         const nearStart = Math.min(modD, trackLength - modD);
@@ -641,42 +690,33 @@ export function createAudioEngine() {
         crowdSampleGain.gain.setTargetAtTime(crowdLevel, now, 0.18);
       }
 
-      // High-speed carbon brake squeal
+      // Wet After-Rain continuous tyre water spray hiss
+      if (wetSprayGain) {
+        const sprayAmt = rtpc.wetness * Math.pow(rtpc.speed, 1.45) * 0.36;
+        wetSprayGain.gain.setTargetAtTime(sprayAmt, now, 0.08);
+      }
+
       const squealLevel = car.braking && car.v > 32 && (car.brakeHeat || 0) > 0.4 ? 0.018 : 0;
-      brakeSquealOsc.frequency.setTargetAtTime(2600 + speedFrac * 600, now, 0.05);
+      brakeSquealOsc.frequency.setTargetAtTime(2600 + rtpc.speed * 600, now, 0.05);
       brakeSquealGain.gain.setTargetAtTime(squealLevel, now, 0.06);
 
-      // FIA curb rumble strip thrum
       const curbLevel = car.onCurb && car.v > 10 ? Math.min(1, car.v / 55) * 0.095 : 0;
-      curbOsc.frequency.setTargetAtTime(48 + speedFrac * 58, now, 0.04);
+      curbOsc.frequency.setTargetAtTime(48 + rtpc.speed * 58, now, 0.04);
       curbGain.gain.setTargetAtTime(curbLevel, now, 0.04);
 
-      // Wind rush scales with speed^2 (+ extra in slipstream draft or Nitro!)
-      const windLevel = speedFrac * speedFrac * (car.boost ? 0.26 : car.drafting ? 0.22 : 0.17);
-      windFilter.frequency.setTargetAtTime(240 + speedFrac * 1050, now, 0.08);
+      const windLevel = rtpc.speed * rtpc.speed * (car.boost ? 0.26 : car.drafting ? 0.22 : 0.17);
+      windFilter.frequency.setTargetAtTime(240 + rtpc.speed * 1050, now, 0.08);
       windGain.gain.setTargetAtTime(windLevel, now, 0.08);
 
-      // Asphalt tyre screech vs snow/ice hiss vs gravel crunch
       const slipLevel =
         car.v > 8
-          ? Math.min(
-              1,
-              Math.max(0, (car.slip || 0) - 0.32) * 1.25 +
-                (car.offTrack ? 0.38 : 0) +
-                (car.braking && car.v > 35 ? 0.26 : 0),
-            )
+          ? Math.min(1, Math.max(0, rtpc.slip - 0.34) * 1.25 + (car.braking && car.v > 35 ? 0.24 : 0))
           : 0;
-      const isSnow = car.surface === "snow";
       if (tyreSampleGain) {
-        tyreSampleGain.gain.setTargetAtTime(car.offTrack ? slipLevel * 0.1 : slipLevel * 0.3, now, 0.05);
-        tyreNoiseFilter.frequency.setTargetAtTime(isSnow ? 2150 : 540, now, 0.05);
-        tyreNoiseGain.gain.setTargetAtTime(car.offTrack ? slipLevel * 0.13 : 0, now, 0.05);
+        tyreSampleGain.gain.setTargetAtTime(slipLevel * (rtpc.wetness ? 0.16 : 0.3), now, 0.05);
+        tyreNoiseGain.gain.setTargetAtTime(0, now, 0.05);
       } else {
-        tyreNoiseFilter.frequency.setTargetAtTime(
-          isSnow ? 2150 : car.offTrack ? 520 : 1480 + slipLevel * 320,
-          now,
-          0.05,
-        );
+        tyreNoiseFilter.frequency.setTargetAtTime(rtpc.wetness ? 2200 : 1480 + slipLevel * 320, now, 0.05);
         tyreNoiseGain.gain.setTargetAtTime(slipLevel * 0.095, now, 0.05);
       }
     },

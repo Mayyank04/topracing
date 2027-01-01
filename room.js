@@ -8,19 +8,34 @@ import {
   encodeCarConfig,
   grid,
   normalizeCarConfig,
+  sanitizeDriverName,
+  sanitizeDriverNumber,
   step,
 } from "./race.js";
+
+const WEATHERS = ["clear", "wet", "overcast"];
+
+function r2(v) {
+  return Math.round((Number(v) || 0) * 100) / 100;
+}
+
+function r3(v) {
+  return Math.round((Number(v) || 0) * 1000) / 1000;
+}
 
 export class Room {
   constructor() {
     this.users = new Map();
     this.seatLiveries = {};
     this.seatConfigs = {};
+    this.playerNames = {};
+    this.playerNums = {};
     this.inputs = {};
     this.phase = "lobby";
-    this.trackId = "hakone";
+    this.trackId = "nurburgring";
+    this.weather = "clear";
     this.level = 2;
-    this.fillBots = true;
+    this.fillBots = false; // Zero forced AI slots in multiplayer by default!
     this.cars = [];
     this.time = 0;
     this.last = 0;
@@ -37,15 +52,46 @@ export class Room {
 
   state() {
     this.send({
+      p: "m",
       phase: this.phase,
       ids: [...this.users.values()],
       seatLiveries: this.seatLiveries,
       seatConfigs: this.seatConfigs,
+      playerNames: this.playerNames,
+      playerNums: this.playerNums,
       trackId: this.trackId,
+      weather: this.weather,
       level: this.level,
       fillBots: this.fillBots,
       cars: this.cars,
-      time: this.time,
+      time: r2(this.time),
+    });
+  }
+
+  tickState() {
+    // Ultra-compact 20 Hz delta packet (>80% smaller than full JSON objects -> eliminates MP lag!)
+    this.send({
+      p: "t",
+      t: r2(this.time),
+      c: this.cars.map((v) => [
+        v.id,
+        r2(v.d),
+        r2(v.x),
+        r2(v.v),
+        r2(v.dx),
+        r3(v.steerAngle),
+        v.gear || 1,
+        r2(v.rpm || 0.16),
+        Math.round(v.fuel || 0),
+        (v.boost ? 1 : 0) |
+          (v.braking ? 2 : 0) |
+          (v.drafting ? 4 : 0) |
+          (v.onCurb ? 8 : 0) |
+          (v.collided > 0.18 ? 16 : 0),
+        v.lap || 1,
+        r2(v.bestLap),
+        r2(v.time),
+      ]),
     });
   }
 
@@ -59,9 +105,14 @@ export class Room {
       (i) => !used.includes(i),
     );
     this.users.set(s, id);
-    const defCfg = normalizeCarConfig({ model: id % VEHICLES.length, paint: id % LIVERIES.length });
+    const defCfg = normalizeCarConfig({
+      model: id % VEHICLES.length,
+      paint: id % LIVERIES.length,
+    });
     this.seatConfigs[id] = defCfg;
     this.seatLiveries[id] = defCfg.paint;
+    this.playerNames[id] = "Driver " + (id + 1);
+    this.playerNums[id] = sanitizeDriverNumber(id + 1);
     this.expireLobby();
     s.send(JSON.stringify({ id }));
     this.state();
@@ -84,6 +135,8 @@ export class Room {
     this.users.delete(s);
     delete this.seatLiveries[id];
     delete this.seatConfigs[id];
+    delete this.playerNames[id];
+    delete this.playerNums[id];
     delete this.inputs[id];
     this.cars = this.cars.filter((c) => c.id !== id);
     if (!this.users.size) {
@@ -103,9 +156,47 @@ export class Room {
   }
 
   receive(s, msg) {
-    if (!this.users.has(s) || typeof msg !== "string" || msg.length > 48) return;
+    if (!this.users.has(s) || typeof msg !== "string" || msg.length > 64) return;
     const seatId = this.users.get(s);
     const isHost = s === this.users.keys().next().value;
+
+    // High-frequency analog input packet: "i:throttle,brake,steer,flags"
+    if (msg.startsWith("i:")) {
+      const parts = msg.slice(2).split(",");
+      if (parts.length >= 4) {
+        const flags = Number(parts[3]) || 0;
+        this.inputs[seatId] = {
+          throttle: Math.max(0, Math.min(1, Number(parts[0]) || 0)),
+          brake: Math.max(0, Math.min(1, Number(parts[1]) || 0)),
+          steer: Math.max(-1, Math.min(1, Number(parts[2]) || 0)),
+          boost: !!(flags & 16),
+          handbrake: !!(flags & 32),
+          reset: !!(flags & 64),
+          shiftUp: !!(flags & 128),
+          shiftDown: !!(flags & 256),
+        };
+      }
+      return;
+    }
+
+    // Legacy compact bitmask input
+    if (/^\d{1,3}$/.test(msg)) {
+      this.inputs[seatId] = Number(msg) & 511;
+      return;
+    }
+
+    if (msg.startsWith("name:")) {
+      const rest = msg.slice(5);
+      const colon = rest.indexOf(":");
+      if (colon > 0) {
+        this.playerNums[seatId] = sanitizeDriverNumber(rest.slice(0, colon));
+        this.playerNames[seatId] = sanitizeDriverName(rest.slice(colon + 1));
+      } else {
+        this.playerNames[seatId] = sanitizeDriverName(rest);
+      }
+      if (this.phase !== "race") this.state();
+      return;
+    }
 
     if (msg.startsWith("cfg:") && this.phase !== "race") {
       const cfg = decodeCarConfig(msg.slice(4));
@@ -136,6 +227,15 @@ export class Room {
       return;
     }
 
+    if (msg.startsWith("weather:") && isHost && this.phase !== "race") {
+      const nextW = msg.slice(8);
+      if (WEATHERS.includes(nextW)) {
+        this.weather = nextW;
+        this.state();
+      }
+      return;
+    }
+
     if (msg.startsWith("level:") && isHost && this.phase !== "race") {
       const lvl = Number(msg.slice(6));
       if (Number.isInteger(lvl) && lvl >= 1 && lvl <= LEVELS.length) {
@@ -151,31 +251,24 @@ export class Room {
       return;
     }
 
-    if (
-      msg === "start" &&
-      this.phase !== "race" &&
-      isHost &&
-      this.users.size >= 1 &&
-      (this.fillBots || this.users.size >= 2)
-    ) {
+    // Host can start immediately with 1+ human drivers (no forced AI bots required!)
+    if (msg === "start" && this.phase !== "race" && isHost && this.users.size >= 1) {
       const humanIds = [...this.users.values()];
       const takenPaints = new Set(
-        humanIds.map((id) => (this.seatConfigs[id]?.paint ?? this.seatLiveries[id] ?? id) % LIVERIES.length),
+        humanIds.map(
+          (id) => (this.seatConfigs[id]?.paint ?? this.seatLiveries[id] ?? id) % LIVERIES.length,
+        ),
       );
       const gridCars = humanIds.map((id) =>
         grid(id, false, this.seatConfigs[id] || normalizeCarConfig(this.seatLiveries[id] ?? id)),
       );
       if (this.fillBots) {
-        const freePaints = LIVERIES.map((_, i) => i).filter(
-          (i) => !takenPaints.has(i),
-        );
+        const freePaints = LIVERIES.map((_, i) => i).filter((i) => !takenPaints.has(i));
         let freeCursor = 0;
         for (let slot = 0; slot < GRID_SIZE; slot++) {
           if (!humanIds.includes(slot)) {
             const paint =
-              freeCursor < freePaints.length
-                ? freePaints[freeCursor++]
-                : slot % LIVERIES.length;
+              freeCursor < freePaints.length ? freePaints[freeCursor++] : slot % LIVERIES.length;
             gridCars.push(
               grid(slot, true, {
                 model: slot % VEHICLES.length,
@@ -183,9 +276,11 @@ export class Room {
                 finish: slot % 2 === 0 ? 0 : 1,
                 rim: slot % 3,
                 caliper: slot % 4,
-                wing: 0,
+                wing: slot % 3,
                 tune: 0,
                 stance: 1,
+                wheel: slot % 5,
+                booster: slot % 4,
               }),
             );
           }
@@ -202,10 +297,6 @@ export class Room {
       this.timer = setInterval(() => this.tick(), 50);
       this.state();
       return;
-    }
-
-    if (/^\d{1,3}$/.test(msg)) {
-      this.inputs[seatId] = Number(msg) & 511;
     }
   }
 
@@ -227,14 +318,17 @@ export class Room {
       if (this.time > 0) {
         step(this.cars, this.inputs, dt, this.time, this.trackId, {
           level: this.level,
+          weather: this.weather,
         });
       }
     }
     const humans = this.cars.filter((c) => !c.bot);
     if (!humans.length || humans.every((c) => c.time) || this.time > 260) {
       this.stop();
+      this.state();
+      return;
     }
-    this.state();
+    this.tickState();
   }
 }
 

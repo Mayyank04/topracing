@@ -1,22 +1,24 @@
 # Top Racing
 
-Browser-playable 3D motorsport racing built on Three.js PBR sculpted heightmap landscapes, Forge MCP 3D vehicles & studio audio, ElevenLabs British Race Director callouts, and Cloudflare Durable Objects multiplayer.
+High-FPS browser 3D motorsport racing across 6 banked, elevation-sculpted circuits with 5 Forge 3D cars, specific 3D wheel & booster customization, wet after-rain reflections, rotating player-up GPS radar, universal Xbox/PlayStation/touch controls, and lag-free Cloudflare Durable Objects multiplayer.
 
 - **Live game:** https://topracing.cv
 - **Multiplayer backend:** `wss://kumori-racing.kumori-racing.workers.dev`
 
-## Highlights
+## Key Features
 
-- **5 Seasonal Circuits on Sculpted 3D Terrain:**
-  - **Hakone Sakura Pass** — Japan Spring touge with Mount Fuji on the horizon, pink cherry blossom trees, drifting petals, vermilion Torii gates, and steel W-beam guardrails (2.15 km/lap)
-  - **Frozen Horizon** — Alpine winter snow & ice pass with falling 3D snow, frosted tarmac, alpine chalets, and snow spray (2.05 km/lap)
-  - **Derwent Highlands** — British highland valley with granite ridges, slate walls, and stone cottages (2.20 km/lap)
-  - **Okinawa Bayside** — Golden-hour tropical coastal bay and harbor sweepers (2.10 km/lap)
-  - **Tokyo C1 Loop** — Illuminated Tokyo night expressway featuring a glowing red-and-white lattice Tokyo Tower, Shibuya neon billboards, highway sign gantries, and wet asphalt reflections (1.85 km/lap)
-- **Single-Key Full Speed + Dedicated `[X]` Nitro Boost:** Holding `W` or `ArrowUp` alone delivers full supercar acceleration (`342–347 km/h`) with smooth progressive steering. Tap or hold `X` (or `Shift` / `N` / Gamepad `A` or `X`) to ignite twin cyan+amber **Nitro Overdrive** flames up to `394 km/h`, or enable **Auto-Nitro on Full Throttle (`W`)** in Options.
-- **3 Playable 3D Garage Cars + Street Traffic:** Customize the **765LT Longtail** (V8 RWD), **Horizon GT-R** (V6 AWD), and **Spirit RX-7** (Twin-Turbo Rotary RWD) across 8 paints, 4 finishes, 5 rims, 5 calipers, 3 aero wings, 3 tunes, and 3 stances, plus toggle live **Street Traffic** cruisers and **Circuit Race / Time Trial** modes.
-- **Horizon Wristband Progression, Skill Chains & 4 Cameras:** Advance from `Rookie` to `Horizon Legend` with live `DRIFT`, `SLIPSTREAM`, `CLEAN SPEED`, and `NITRO OVERDRIVE` chains, and switch across `Chase`, `Far`, `Hood`, and `Bumper` cameras (`C`).
-- **Studio Audio & 3 Radio Stations:** RPM-tracked V8/V6/Rotary engine harmonics, overrun exhaust crackles, carbon brake squeal, Forge Nitro blast, festival grandstand cheering, 3 radio stations (`Bass Arena`, `Tokyo FM`, `Horizon Pulse`), and 5 British Race Director voice callouts.
+- **Zero Off-Track Penalties:** Drive freely across kerbs, grass, gravel, and snow verges at full speed with zero speed scrub, zero grip penalty, and zero off-track warning popups.
+- **6 Banked & Elevated 3D Circuits:**
+  - **Nürburgring Brünnchen** — Eifel forest circuit with +38 m elevation changes, 9° banked bends, staggered red-and-white endurance tire walls, dense mixed forest, and verge grass.
+  - **Hakone Sakura Pass** — Japan Spring touge with Mount Fuji vista, cherry blossoms, drifting petals, and vermilion Torii gates.
+  - **Tokyo C1 Loop** — Illuminated Shuto Night expressway featuring Tokyo Tower, Shibuya neon billboards, and overhead C1 highway gantries.
+  - **Frozen Horizon** — Alpine winter pass with falling 3D snow and chalets.
+  - **Derwent Highlands** — British autumn valley with stone cottages and granite ridges.
+  - **Okinawa Bayside** — Golden-hour coastal harbor sweepers.
+- **Wet After-Rain Weather Mode:** Toggle `Dry`, `After Rain`, or `Overcast` — wet tracks render irregular puddle reflections under soft overcast light with 4-wheel water mist spray and hydroplane audio.
+- **5 Playable 3D Cars & Specific Garage:** Customize the **Eifel GT3 RS**, **765LT Longtail**, **Horizon GT-R**, **Spirit RX-7**, and **Valkyrie AMR** across **5 real 3D wheel designs** (`Center-Lock GT3`, `Volk 6-Spoke`, `Aero Turbofan`, `Twin-5 Forged`, `Rally 16-Fin`), **4 Booster systems** (`Twin-N2O`, `Hybrid ERS-K`, `Anti-Lag Turbo`, `Mach Overdrive`), aero wings, paints, finishes, stances, and a live 3D **Driver Name & Race Number Plate**.
+- **Lag-Free Multiplayer & 60–120 FPS Optimization:** Client-side physics prediction (0 ms local input response), smooth remote velocity interpolation, >80% smaller 20 Hz delta packets, human-only multiplayer rooms by default (optional AI rivals toggle), and direct hardware MSAA rendering.
+- **Universal Platform Support:** Keyboard (`W` full speed, `X`/`Shift` Booster, `Space` Drift, `C` 4 Cameras), Xbox & PlayStation DualSense analog controllers with dual-rumble haptics, mobile/tablet analog touch steer pad + gyro tilt, and installable PWA manifest.
 
 ## Local Development
 
@@ -26,5 +28,3 @@ npm run build
 npm test
 npm start
 ```
-
-Open `http://127.0.0.1:8787`, or double-click `Play.command` on macOS. Run `npm run offline` to regenerate the standalone offline HTML bundle (`Top-Racing.html`).

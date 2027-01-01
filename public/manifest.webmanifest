@@ -1,0 +1,17 @@
+{
+  "name": "Top Racing",
+  "short_name": "Top Racing",
+  "description": "3D motorsport racing across Nürburgring Brünnchen, Hakone Sakura Pass, Tokyo C1 Loop, Frozen Horizon, Derwent Highlands, and Okinawa Bayside.",
+  "start_url": "/",
+  "display": "fullscreen",
+  "orientation": "any",
+  "background_color": "#0b0e13",
+  "theme_color": "#0b0e13",
+  "icons": [
+    {
+      "src": "data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 192 192'%3E%3Crect width='192' height='192' rx='28' fill='%230b0e13'/%3E%3Cpath d='M30 138L75 48h33l-27 57h81l-15 33H30z' fill='%23ff8c1a'/%3E%3C/svg%3E",
+      "sizes": "192x192",
+      "type": "image/svg+xml"
+    }
+  ]
+}

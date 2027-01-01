@@ -18,6 +18,7 @@ const MIME = {
   ".png": "image/png",
   ".jpg": "image/jpeg",
   ".webp": "image/webp",
+  ".webmanifest": "application/manifest+json",
 };
 
 const port = Number(process.env.PORT || 8787);
@@ -30,7 +31,7 @@ const server = http.createServer(async (req, res) => {
       JSON.stringify({
         ok: true,
         service: "top-racing",
-        tracks: ["hakone", "frozen", "derwent", "bayside", "tokyo"],
+        tracks: ["nurburgring", "hakone", "tokyo", "frozen", "derwent", "bayside"],
         gridSize: 6,
       }),
     );
