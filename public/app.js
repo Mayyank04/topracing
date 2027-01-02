@@ -1992,22 +1992,63 @@ function applyCompactTick(data) {
     }
 
     if (id === me && clock > 0) {
-      // Server reconciliation using sequence ack + unacknowledged input replay!
+      // Server reconciliation: filter acked inputs and replay unacked inputHistory forward
       const ackSeq = Number(acks[id] || 0);
       if (ackSeq > 0) {
         inputHistory = inputHistory.filter((item) => item.seq > ackSeq);
       }
-      const errD = d - car.d;
-      const errX = x - car.x;
+      let targetD = d;
+      let targetX = x;
+      let targetV = v;
+      let targetDx = dx;
+      if (inputHistory.length > 0 && !finTime) {
+        const predSnap = {
+          ...car,
+          d,
+          x,
+          v,
+          dx,
+          gear,
+          rpm,
+          fuel,
+          yawOffset: driftAngle,
+          driftAngle,
+          nextCp,
+        };
+        let simClk = srvTime;
+        for (let k = 0; k < inputHistory.length; k++) {
+          const cur = inputHistory[k];
+          const nextTs = k + 1 < inputHistory.length ? inputHistory[k + 1].ts : nowMs;
+          const dtSlice = Math.max(0.005, Math.min(0.05, (nextTs - cur.ts) / 1000));
+          simClk += dtSlice;
+          step([predSnap], { [me]: cur.ctrl }, dtSlice, simClk, roomTrack, {
+            level: roomLevel,
+            laps: getTrack(roomTrack).laps,
+            tcs: gameOpts.tcs,
+            abs: gameOpts.abs,
+            driftAssist: gameOpts.driftAssist,
+            steerAssist: gameOpts.steerAssist,
+            manualGear: gameOpts.trans === "manual",
+            boostAllowed: true,
+            weather: roomWeather,
+          });
+        }
+        targetD = predSnap.d;
+        targetX = predSnap.x;
+        targetV = predSnap.v;
+        targetDx = predSnap.dx;
+      }
+      const errD = targetD - car.d;
+      const errX = targetX - car.x;
       if (Math.abs(errD) > 14 || Math.abs(errX) > 4.5) {
-        car.d = d;
-        car.x = x;
-        car.v = v;
-        car.dx = dx;
+        car.d = targetD;
+        car.x = targetX;
+        car.v = targetV;
+        car.dx = targetDx;
       } else {
-        car.d += errD * 0.22;
-        car.x += errX * 0.22;
-        car.v += (v - car.v) * 0.24;
+        car.d += errD * 0.25;
+        car.x += errX * 0.25;
+        car.v += (targetV - car.v) * 0.26;
       }
       car.fuel = fuel;
       car.lap = lap;

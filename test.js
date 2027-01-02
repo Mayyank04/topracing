@@ -315,39 +315,80 @@ test("side-swipe takedown triggers rival wipeout spin, awards +25% boost fuel, a
   assert.equal(rival.wipeout, 0, "Taken-out rival must recover cleanly after wipeout duration");
 });
 
-test("multiplayer room defaults to 0 AI bots, syncs custom driver names, weather, analog input & compact ticks", () => {
-  const r = new Room();
+test("multiplayer room enforces 0 AI bots, seats 4/6, Ready, seq dedup, 48 msg/s rate limit & mid-race reconnect", () => {
+  const r = new Room({ code: "TST01" });
   const s0 = mockSocket();
   const s1 = mockSocket();
 
-  assert.equal(r.join(s0, true), undefined);
+  assert.equal(r.join(s0, true, { isPublic: true }), undefined);
+  assert.ok(s0.last.p === "m" && s0.last.maxPlayers === 4);
+  const token0 = r.seatTokens[0];
+  assert.ok(token0 && token0.length >= 16, "join must issue a secure reconnect token");
+
   r.receive(s0, "name:07:Mayank");
-  r.receive(s0, "track:nurburgring");
-  r.receive(s0, "weather:wet");
-  r.receive(s0, "cfg:4,7,0,2,4,1,2,0,2,3");
+  r.receive(s0, "track:desert");
+  r.receive(s0, "weather:rain");
+  r.receive(s0, "seats:6");
+  r.receive(s0, "ready:1");
+  r.receive(s0, "cfg:4,7,0,2,4,1,2,0,2,3,1,2,1,1,1,1");
   assert.equal(r.playerNames[0], "Mayank");
   assert.equal(r.playerNums[0], "07");
+  assert.equal(r.trackId, "desert");
+  assert.equal(r.weather, "rain");
+  assert.equal(r.maxPlayers, 6);
+  assert.equal(r.ready[0], true);
   assert.equal(r.seatConfigs[0].wheel, 2);
   assert.equal(r.seatConfigs[0].booster, 3);
 
+  // Bots toggle message must have ZERO effect (human-only MP)
+  r.receive(s0, "bots:1");
+
   assert.equal(r.join(s1, false), undefined);
+  const token1 = r.seatTokens[1];
+  r.receive(s1, "ready:1");
   r.receive(s0, "start");
   try {
     assert.equal(r.phase, "race");
-    assert.equal(r.cars.length, 2, "Multiplayer race should only spawn human drivers");
-    r.receive(s0, "i:0.85,0.00,-0.40,16");
+    assert.equal(r.cars.length, 2, "Multiplayer race must ONLY spawn human drivers (0 AI bots)");
+    assert.equal(r.cars.every((c) => !c.bot), true);
+
+    // Sequence-numbered timestamped inputs + duplicate/stale drop
+    r.receive(s0, "i:10,1000,0.85,0.00,-0.40,16");
+    assert.equal(r.lastAck[0], 10);
     assert.equal(r.inputs[0].throttle, 0.85);
     assert.equal(r.inputs[0].steer, -0.4);
     assert.equal(r.inputs[0].boost, true);
+    // Out-of-order / duplicate seq <= 10 must be dropped
+    r.receive(s0, "i:9,950,0.10,1.00,0.90,0");
+    assert.equal(r.inputs[0].throttle, 0.85, "Duplicate/out-of-order sequence packet must be ignored");
+
+    // Compact 15-element tick includes ack map and nextCp
     r.tickState();
     assert.equal(s0.last.p, "t");
+    assert.equal(s0.last.ack[0], 10);
     assert.equal(s0.last.c.length, 2);
+    assert.equal(s0.last.c[0].length, 15);
+
+    // Per-socket rate limiting (48 msg/s) drops flood cleanly
+    for (let k = 11; k <= 75; k++) {
+      r.receive(s0, `i:${k},${1000 + k},0.50,0.00,0.00,0`);
+    }
+    assert.ok(r.lastAck[0] < 75, `Rate limiter should cap burst >48 msg/s, got ack=${r.lastAck[0]}`);
+
+    // Mid-race disconnect holds seat for reconnectToken restoration
+    r.cars[1].d = 123.4;
+    r.leave(s1);
+    assert.equal(r.heldSeats.has(token1), true, "Disconnecting mid-race must hold seat by reconnectToken");
+    const s1Back = mockSocket();
+    assert.equal(r.join(s1Back, false, { reconnectToken: token1 }), undefined);
+    assert.equal(r.users.get(s1Back), 1, "Reconnecting with valid token must restore exact seat id");
+    assert.equal(r.cars.find((c) => c.id === 1).d, 123.4, "Live race car progress must be preserved on reconnect");
   } finally {
-    r.stop();
+    r.destroy();
   }
 });
 
-test("worker handles /health CORS and routes topracing.cv WS upgrades", async () => {
+test("worker handles /health (7 tracks), /matchmake CORS, and topracing.cv WS origin checks", async () => {
   const health = await worker.fetch(
     new Request("https://kumori-racing.kumori-racing.workers.dev/health", {
       headers: { Origin: "https://www.topracing.cv" },
@@ -357,6 +398,29 @@ test("worker handles /health CORS and routes topracing.cv WS upgrades", async ()
   assert.equal(health.status, 200);
   const body = await health.json();
   assert.equal(body.ok, true);
+  assert.equal(body.tracks.length, 7);
+  assert.equal(body.botsInMultiplayer, false);
+
+  const mm = await worker.fetch(
+    new Request("https://kumori-racing.kumori-racing.workers.dev/matchmake", {
+      method: "POST",
+      headers: { Origin: "https://topracing.cv" },
+    }),
+    {},
+  );
+  assert.equal(mm.status, 200);
+  const mmBody = await mm.json();
+  assert.equal(mmBody.ok, true);
+  assert.match(mmBody.code, /^[A-Z0-9]{5}$/);
+
+  const mmBad = await worker.fetch(
+    new Request("https://kumori-racing.kumori-racing.workers.dev/matchmake", {
+      method: "POST",
+      headers: { Origin: "https://evil.example.com" },
+    }),
+    {},
+  );
+  assert.equal(mmBad.status, 403);
 
   const workerOrigin = "https://kumori-racing.kumori-racing.workers.dev";
   assert.equal(isAllowedOrigin("https://topracing.cv", workerOrigin), true);
