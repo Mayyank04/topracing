@@ -246,6 +246,7 @@ export function createAudioEngine() {
   };
 
   let ctx = null;
+  let captureDest = null;
   let masterBus = null;
   let engineBus = null;
   let musicBus = null;
@@ -727,6 +728,10 @@ export function createAudioEngine() {
       effectsBus.connect(masterBus);
       voiceBus.connect(masterBus);
       masterBus.connect(ctx.destination);
+      if (typeof ctx.createMediaStreamDestination === "function") {
+        captureDest = ctx.createMediaStreamDestination();
+        masterBus.connect(captureDest);
+      }
 
       // Stereo Synthetic-Impulse ConvolverNode Tunnel Acoustics
       tunnelSendGain = ctx.createGain();
@@ -1166,6 +1171,21 @@ export function createAudioEngine() {
     getRtpc: () => ({ ...rtpc }),
     getCurrentTrackInfo,
     getArchitectures: () => Object.keys(ENGINE_ARCHITECTURES),
+    async unlock() {
+      if (!ensureContext()) return false;
+      if (ctx.state === "suspended") {
+        try {
+          await ctx.resume();
+        } catch {}
+      }
+      applyBusVolumes();
+      return ctx.state === "running";
+    },
+    getCaptureStream() {
+      if (!ensureContext()) return null;
+      if (ctx.state === "suspended") ctx.resume().catch(() => {});
+      return captureDest ? captureDest.stream : null;
+    },
     setPrefs(patch) {
       const next = { ...patch };
       if ("musicStation" in next) {

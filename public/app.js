@@ -82,6 +82,7 @@ try {
 }
 
 const audio = createAudioEngine();
+window.__TOPRACING_AUDIO__ = audio;
 
 // =========================================================================
 // SAFE PERSISTENCE & SCHEMA VALIDATION (Resilient against corrupted saves)
