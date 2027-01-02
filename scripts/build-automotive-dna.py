@@ -256,22 +256,24 @@ def taubin_fair_welded(pos: np.ndarray, tris: np.ndarray, mask: np.ndarray, iter
     return u_pos[inv].astype(np.float32)
 
 
-def make_wheel_well_mesh(hub_x, hub_y, hub_z, is_left, radius=0.382, depth=0.32):
-    """Build a closed matte-black 3D wheel arch liner + inner backing plate so zero holes appear."""
-    segs = 22
-    angles = np.linspace(-0.18 * math.pi, 1.18 * math.pi, segs + 1)
+def make_wheel_well_mesh(hub_x, hub_y, hub_z, is_left, radius=0.382, depth=0.32, outer_x_fn=None):
+    """Build a closed matte-black 3D wheel arch liner + inner backing plate tucked strictly inside fender width."""
+    segs = 26
+    angles = np.linspace(-0.12 * math.pi, 1.12 * math.pi, segs + 1)
     sign = -1.0 if is_left else 1.0
-    x_outer = sign * (abs(hub_x) + 0.145)
+    default_outer = abs(hub_x) + 0.095
     x_inner = sign * (abs(hub_x) - depth)
 
     verts = []
     uvs = []
     tris = []
 
-    # Outer cylindrical arch liner (inward-facing normals toward wheel!)
+    # Outer cylindrical arch liner (inward-facing normals toward wheel, clamped strictly inside outer body skin!)
     for i, a in enumerate(angles):
         cy = hub_y + math.sin(a) * radius
         cz = hub_z + math.cos(a) * radius
+        xo = outer_x_fn(cz) if outer_x_fn is not None else default_outer
+        x_outer = sign * max(abs(hub_x) - 0.05, xo)
         verts.append([x_outer, cy, cz])
         uvs.append([i / segs, 0.0])
         verts.append([x_inner, cy, cz])
@@ -462,6 +464,23 @@ def process_existing_car(spec):
     keep_mask = ~(core_f | core_r | outer_f | outer_r)
     idx_kept = idx[keep_mask]
 
+    # Smoothly snap excised wheel-arch boundary vertices onto clean circular arch radius (eliminates arch notches)
+    edges_0 = np.sort(np.vstack([idx_kept[:, [0, 1]], idx_kept[:, [1, 2]], idx_kept[:, [2, 0]]]), axis=1)
+    uniq_e, e_cnt = np.unique(edges_0, axis=0, return_counts=True)
+    bnd_verts_0 = np.unique(uniq_e[e_cnt == 1])
+    for w_y, w_z, w_x in [(yF, zF, xF), (yR, zR, xR)]:
+        dy = pos[bnd_verts_0, 1] - w_y
+        dz = pos[bnd_verts_0, 2] - w_z
+        dist = np.sqrt(dy * dy + dz * dz)
+        near = (dist > r_cut * 0.72) & (dist < r_cut + 0.032) & (np.abs(pos[bnd_verts_0, 0]) > w_x - 0.16) & (pos[bnd_verts_0, 1] > 0.16)
+        v_sel = bnd_verts_0[near]
+        if len(v_sel):
+            ang = np.arctan2(pos[v_sel, 1] - w_y, pos[v_sel, 2] - w_z)
+            tgt_y = w_y + np.sin(ang) * (r_cut + 0.004)
+            tgt_z = w_z + np.cos(ang) * (r_cut + 0.004)
+            pos[v_sel, 1] = pos[v_sel, 1] * 0.35 + tgt_y * 0.65
+            pos[v_sel, 2] = pos[v_sel, 2] * 0.35 + tgt_z * 0.65
+
     # 2. Crease-preserving Taubin surface fairing on upper/side coachwork away from wheel rims
     fair_vert_mask = pos[:, 1] > 0.24
     pos = taubin_fair_welded(pos, idx_kept, fair_vert_mask, iters=5, lam=0.40, mu=-0.42)
@@ -522,7 +541,7 @@ def process_existing_car(spec):
     )
     mat_id[is_taillamp] = 4
 
-    # 4. Build 4 fitted 3D matte-black inner wheel wells (added to CarbonTrim primitive)
+    # 4. Build 4 fitted 3D matte-black inner wheel wells (kept on dedicated WheelWell material 5!)
     well_parts = []
     for hx, hy, hz, is_l in [
         (-xF, yF, zF, True),
@@ -530,42 +549,36 @@ def process_existing_car(spec):
         (-xR, yR, zR, True),
         (xR, yR, zR, False),
     ]:
-        well_parts.append(make_wheel_well_mesh(hx, hy, hz, is_l, radius=r_cut + 0.016, depth=0.33))
+        well_parts.append(make_wheel_well_mesh(hx, hy, hz, is_l, radius=r_cut + 0.014, depth=0.33))
 
-    # Build 5 glTF primitives
+    # Build 6 glTF primitives: 0=BodyPaint, 1=CabinGlass, 2=CarbonTrim (keeps UV atlas!), 3=HeadlampLens, 4=TaillampLens, 5=WheelWell
     prims = []
     for m_idx in range(5):
         sub_tris = idx_kept[mat_id == m_idx]
         sp, sn, su, si = subset_mesh(pos, norm, uv, sub_tris)
-        if m_idx == 2:
-            # Merge fitted 3D wheel wells into CarbonTrim
-            base_part = (sp, sn, su, si.reshape(-1, 3)) if len(sp) else None
-            parts = ([base_part] if base_part else []) + well_parts
-            mp, mn_arr, mu_arr, mt = merge_parts(parts)
-            prims.append({"pos": mp, "norm": mn_arr, "uv": mu_arr, "idx": mt.reshape(-1), "material": 2})
-        elif len(sp):
+        if len(sp):
             prims.append({"pos": sp, "norm": sn, "uv": su, "idx": si, "material": m_idx})
+    mp, mn_arr, mu_arr, mt = merge_parts(well_parts)
+    if len(mp):
+        prims.append({"pos": mp, "norm": mn_arr, "uv": mu_arr, "idx": mt.reshape(-1), "material": 5})
 
-    def tex_ref(idx_opt):
-        return {"index": idx_opt} if idx_opt is not None else None
-
-    body_pbr = {"baseColorTexture": {"index": out_base_idx}, "metallicFactor": 0.65, "roughnessFactor": 0.22}
+    body_pbr = {"baseColorTexture": {"index": out_base_idx}, "metallicFactor": 0.65, "roughnessFactor": 0.20}
     if out_mr_idx is not None:
         body_pbr["metallicRoughnessTexture"] = {"index": out_mr_idx}
     body_mat = {"name": "BodyPaint", "pbrMetallicRoughness": body_pbr}
     if out_norm_idx is not None:
-        body_mat["normalTexture"] = {"index": out_norm_idx, "scale": 0.45}
+        body_mat["normalTexture"] = {"index": out_norm_idx, "scale": 0.35}
 
+    # Keep baseColorTexture on CabinGlass & CarbonTrim on 0-4 so UV atlas borders have ZERO polygon sawtooth!
     materials = [
         body_mat,
         {
             "name": "CabinGlass",
-            "pbrMetallicRoughness": {"baseColorFactor": [0.06, 0.09, 0.13, 0.72], "metallicFactor": 0.15, "roughnessFactor": 0.06},
-            "alphaMode": "BLEND",
+            "pbrMetallicRoughness": {"baseColorTexture": {"index": out_base_idx}, "metallicFactor": 0.18, "roughnessFactor": 0.04},
         },
         {
             "name": "CarbonTrim",
-            "pbrMetallicRoughness": {"baseColorFactor": [0.08, 0.09, 0.11, 1.0], "metallicFactor": 0.28, "roughnessFactor": 0.44},
+            "pbrMetallicRoughness": {"baseColorTexture": {"index": out_base_idx}, "metallicFactor": 0.25, "roughnessFactor": 0.46},
         },
         {
             "name": "HeadlampLens",
@@ -576,6 +589,10 @@ def process_existing_car(spec):
             "name": "TaillampLens",
             "pbrMetallicRoughness": {"baseColorFactor": [0.75, 0.04, 0.04, 1.0], "metallicFactor": 0.1, "roughnessFactor": 0.12},
             "emissiveFactor": [0.85, 0.04, 0.03],
+        },
+        {
+            "name": "WheelWell",
+            "pbrMetallicRoughness": {"baseColorFactor": [0.05, 0.05, 0.06, 1.0], "metallicFactor": 0.05, "roughnessFactor": 0.90},
         },
     ]
 
@@ -753,8 +770,8 @@ def loft_automotive_shell(cfg):
     xF, xR = cfg["xF"], cfg["xR"]
     r_arch = cfg["r_arch"]
 
-    nz = 78
-    nu = 44  # full perimeter around cross-section (0=bottom center -> +X side -> top center -> -X side -> bottom)
+    nz = 112
+    nu = 56  # higher resolution perimeter for razor-smooth coachwork & wheel arch circles!
     zs = np.linspace(-L * 0.5, L * 0.5, nz)
     us = np.linspace(0.0, 1.0, nu + 1)
 
@@ -834,13 +851,28 @@ def loft_automotive_shell(cfg):
             tris.append([a, d, c])
     tris = np.array(tris, dtype=np.uint32)
 
-    # Cut open the 4 circular wheel arches cleanly
+    # Cut open the 4 circular wheel arches cleanly AND snap cut boundary vertices onto exact circles (0 sawtooth!)
     tc = verts[tris].mean(axis=1)
     dF = np.sqrt((tc[:, 1] - yF) ** 2 + (tc[:, 2] - zF) ** 2)
     dR = np.sqrt((tc[:, 1] - yR) ** 2 + (tc[:, 2] - zR) ** 2)
     cut_f = (dF < r_arch) & (np.abs(tc[:, 0]) > xF - 0.24) & (tc[:, 1] < yF + r_arch)
     cut_r = (dR < r_arch) & (np.abs(tc[:, 0]) > xR - 0.24) & (tc[:, 1] < yR + r_arch)
     tris = tris[~(cut_f | cut_r)]
+
+    # Project boundary vertices on the cut wheel openings radially onto the exact smooth arch circle!
+    all_e = np.sort(np.vstack([tris[:, [0, 1]], tris[:, [1, 2]], tris[:, [2, 0]]]), axis=1)
+    u_e, e_c = np.unique(all_e, axis=0, return_counts=True)
+    bnd_v = np.unique(u_e[e_c == 1])
+    for w_y, w_z, w_x in [(yF, zF, xF), (yR, zR, xR)]:
+        dy = verts[bnd_v, 1] - w_y
+        dz = verts[bnd_v, 2] - w_z
+        dist = np.sqrt(dy * dy + dz * dz)
+        near = (dist < r_arch + 0.08) & (np.abs(verts[bnd_v, 0]) > w_x - 0.24) & (verts[bnd_v, 1] > float(y_bot_s(w_z)) + 0.015)
+        vs = bnd_v[near]
+        if len(vs):
+            ang = np.arctan2(verts[vs, 1] - w_y, verts[vs, 2] - w_z)
+            verts[vs, 1] = w_y + np.sin(ang) * r_arch
+            verts[vs, 2] = w_z + np.cos(ang) * r_arch
 
     # Recompute clean outward normals
     norms = compute_smooth_normals(verts, tris)
@@ -958,21 +990,34 @@ def loft_automotive_shell(cfg):
         carbon_parts.append(make_box_part(s * (w_f + 0.06), m_y - 0.02, m_z, 0.12, 0.035, 0.07))
         body_parts.append(make_box_part(m_x, m_y + 0.02, m_z + 0.02, 0.16, 0.085, 0.12, ry=s * 0.18))
 
-    # 4 Fitted 3D Inner Wheel Wells + Smooth 3D Fender-Arch Flare Lip Moldings (zero sawtooth cutout!)
+    # 4 Fitted 3D Inner Wheel Wells (strictly tucked inside tapered fender width!) + Contoured 3D Fender-Arch Lip Moldings
+    def local_half_w(z_val):
+        zc = float(np.clip(z_val, -L * 0.49, L * 0.49))
+        ff = math.exp(-((zc - zF) / 0.44) ** 2) * cfg["flare_w"]
+        fr = math.exp(-((zc - zR) / 0.48) ** 2) * (cfg["flare_w"] * 1.25)
+        return max(0.28, float(w_spline(zc))) + ff + fr
+
     arch_trim_target = carbon_parts if cfg["id"] in ("rally", "suv", "concept") else body_parts
     for hx, hy, hz, is_l in [
         (-xF, yF, zF, True), (xF, yF, zF, False),
         (-xR, yR, zR, True), (xR, yR, zR, False),
     ]:
-        carbon_parts.append(make_wheel_well_mesh(hx, hy, hz, is_l, radius=r_arch + 0.012, depth=0.35))
+        carbon_parts.append(
+            make_wheel_well_mesh(
+                hx, hy, hz, is_l,
+                radius=r_arch + 0.008,
+                depth=0.35,
+                outer_x_fn=lambda zv: local_half_w(zv) - 0.022,
+            )
+        )
         s_x = -1.0 if is_l else 1.0
-        hw_ax = float(w_spline(hz)) + cfg["flare_w"] * (1.25 if hz > 0 else 1.0)
-        lip_x = s_x * (hw_ax - 0.006)
-        lip_pts = [
-            [lip_x, hy + math.sin(a) * (r_arch + 0.008), hz + math.cos(a) * (r_arch + 0.008)]
-            for a in np.linspace(-0.08 * math.pi, 1.08 * math.pi, 20)
-        ]
-        arch_trim_target.append(make_tube_arc(lip_pts, radius=0.044, segs=8))
+        lip_pts = []
+        for a in np.linspace(-0.04 * math.pi, 1.04 * math.pi, 26):
+            cz = hz + math.cos(a) * (r_arch + 0.004)
+            cy = max(float(y_bot_s(np.clip(cz, -L * 0.49, L * 0.49))) + 0.02, hy + math.sin(a) * (r_arch + 0.004))
+            lx = s_x * (local_half_w(cz) + 0.002)
+            lip_pts.append([lx, cy, cz])
+        arch_trim_target.append(make_tube_arc(lip_pts, radius=0.036, segs=10))
 
     # Full Visible 3D Interior Cockpit (safely clamped inside roof clearance on low-slung coupes!)
     cab_mid_z = (z_rt_f + z_rt_r) * 0.5
@@ -1092,17 +1137,25 @@ def loft_automotive_shell(cfg):
             carbon_parts.append(make_box_part(0, float(y_top_s(lz)) + 0.015, lz, 0.78, 0.02, 0.08, rx=-0.18))
 
     elif style == "concept":
-        # Futuristic LMP / Vision Hyper-Concept: razor full-width DRL & rear C-blade LEDs, dorsal shark fin
+        # Futuristic Vision LMP Hyper-Concept: razor full-width DRL & rear C-blade LEDs, sleek tapered spine (zero tall rectangular box!)
         head_parts.append(make_box_part(0, 0.50, nose_z + 0.05, 1.56, 0.032, 0.08))
         tail_parts.append(make_box_part(0, 0.66, tail_z - 0.02, 1.68, 0.034, 0.06))
         for sx in (-1.0, 1.0):
             tail_parts.append(make_box_part(sx * 0.82, 0.58, tail_z - 0.03, 0.036, 0.18, 0.08))
             # Flying-buttress aero arches
-            body_parts.append(make_tube_arc([[sx * w_rr * 0.92, yt_r - 0.02, z_rt_r], [sx * 0.78, 0.78, tail_z - 0.25]], radius=0.055, segs=8))
-        # Central carbon LMP dorsal shark fin
-        carbon_parts.append(make_box_part(0, yt_r + 0.06, (z_rt_r + tail_z) * 0.5 - 0.05, 0.032, 0.34, 1.32, rx=-0.10))
-        # Rear active carbon aero bridge
-        carbon_parts.append(make_box_part(0, 0.84, tail_z - 0.16, 1.82, 0.038, 0.26, rx=0.10))
+            body_parts.append(make_tube_arc([[sx * w_rr * 0.92, yt_r - 0.02, z_rt_r], [sx * 0.78, 0.78, tail_z - 0.25]], radius=0.055, segs=10))
+        # Sleek low-profile tapered LMP spine flowing flush from roof edge down into rear aero bridge
+        spine_pts = [
+            [0.0, yt_r - 0.02, z_rt_r - 0.04],
+            [0.0, yt_r - 0.07, z_rt_r + 0.35],
+            [0.0, 0.88, z_rt_r + 0.82],
+            [0.0, 0.82, tail_z - 0.18],
+        ]
+        carbon_parts.append(make_tube_arc(spine_pts, radius=0.032, segs=10))
+        # Rear active carbon aero bridge + sculpted swan-neck uprights
+        carbon_parts.append(make_box_part(0, 0.84, tail_z - 0.16, 1.82, 0.036, 0.24, rx=0.10))
+        for sx in (-0.36, 0.36):
+            carbon_parts.append(make_tube_arc([[sx, 0.66, tail_z - 0.24], [sx, 0.83, tail_z - 0.16]], radius=0.022, segs=8))
 
     bp, bn, bu, bt = merge_parts(body_parts)
     gp2, gn2, gu2, gt2 = merge_parts(glass_parts)

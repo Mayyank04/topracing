@@ -91,9 +91,9 @@ function initPostProcessing() {
     // Half-resolution HDR bloom mip chain (standard AAA optimization — identical soft glow at ~4x lower GPU fill cost!)
     bloomPass = new UnrealBloomPass(
       new T.Vector2(Math.max(1, Math.floor(innerWidth * 0.5)), Math.max(1, Math.floor(innerHeight * 0.5))),
-      0.21,
-      0.32,
-      1.08,
+      0.16,
+      0.28,
+      1.32,
     );
     composer.addPass(bloomPass);
     composer.addPass(new OutputPass());
@@ -358,15 +358,15 @@ const studioStageGroup = (() => {
     new T.MeshPhysicalMaterial({
       map: floorTex,
       color: 0xffffff,
-      roughness: 0.22,
-      metalness: 0.32,
-      clearcoat: 0.65,
-      clearcoatRoughness: 0.18,
-      envMapIntensity: 1.35,
+      roughness: 0.56,
+      metalness: 0.14,
+      clearcoat: 0.08,
+      clearcoatRoughness: 0.52,
+      envMapIntensity: 0.72,
     }),
   );
   floor.rotation.x = -Math.PI / 2;
-  floor.position.y = 0.015;
+  floor.position.y = 0.002;
   floor.receiveShadow = true;
   g.add(floor);
 
@@ -385,9 +385,9 @@ const studioStageGroup = (() => {
   cycCeil.position.y = 17.8;
   g.add(cycCeil);
 
-  // 3 Overhead Architectural Linear Softbox Light Banks (trigger selective HDR bloom + crisp car reflections!)
+  // 3 Overhead Architectural Linear Softbox Light Banks (crisp studio car reflections without white floor blowout)
   const trussMat = new T.MeshStandardMaterial({ color: 0x161920, roughness: 0.5, metalness: 0.6 });
-  const softboxMat = new T.MeshBasicMaterial({ color: new T.Color(1.65, 1.62, 1.56) });
+  const softboxMat = new T.MeshBasicMaterial({ color: new T.Color(1.36, 1.34, 1.28) });
   for (const sx of [-3.1, 0, 3.1]) {
     const housing = new T.Mesh(new T.BoxGeometry(0.92, 0.14, 7.6), trussMat);
     housing.position.set(sx, 4.55, 0);
@@ -400,10 +400,10 @@ const studioStageGroup = (() => {
   // Subtle champagne accent trim ring on turntable pedestal
   const ring = new T.Mesh(
     new T.RingGeometry(3.15, 3.24, 64),
-    new T.MeshBasicMaterial({ color: new T.Color(1.32, 1.16, 0.88), transparent: true, opacity: 0.72, side: T.DoubleSide }),
+    new T.MeshBasicMaterial({ color: new T.Color(1.06, 0.94, 0.74), transparent: true, opacity: 0.72, side: T.DoubleSide }),
   );
   ring.rotation.x = -Math.PI / 2;
-  ring.position.y = 0.022;
+  ring.position.y = 0.006;
   g.add(ring);
 
   scene.add(g);
@@ -422,13 +422,21 @@ export function setStudioStageMode(active) {
     buildEnvironment("studio", false);
     hemiLight.color.setHex(0xdde6f2);
     hemiLight.groundColor.setHex(0x14171f);
-    hemiLight.intensity = 1.15;
+    hemiLight.intensity = 1.38;
     sunLight.color.setHex(0xfff5e8);
-    sunLight.intensity = 2.6;
+    sunLight.intensity = 1.65;
     fillLight.color.setHex(0x9bc4f0);
-    fillLight.intensity = 1.1;
-    renderer.toneMappingExposure = 1.06;
+    fillLight.intensity = 0.98;
+    renderer.toneMappingExposure = 1.02;
+    if (bloomPass) {
+      bloomPass.strength = 0.1;
+      bloomPass.threshold = 1.52;
+    }
   } else if (currentTrackId) {
+    if (bloomPass) {
+      bloomPass.strength = 0.16;
+      bloomPass.threshold = 1.32;
+    }
     applyLightingAndRoadSurface(getTrack(currentTrackId));
   }
 }
@@ -4268,26 +4276,67 @@ function buildCarRig(cfgRaw, isPlayerSlot = false) {
         const srcMat = node.material;
         const mName = (srcMat?.name || "").toLowerCase();
 
-        if (mName.includes("glass")) {
-          node.material = new T.MeshPhysicalMaterial({
-            color: 0x0b121c,
-            metalness: 0.14,
-            roughness: 0.05,
-            clearcoat: 1.0,
-            clearcoatRoughness: 0.04,
-            transparent: true,
-            opacity: modelIdx >= 5 ? 0.58 : 0.78,
-            envMapIntensity: 2.0,
-          });
-          node.castShadow = false;
-        } else if (mName.includes("carbon")) {
+        const isSplineCar = modelIdx >= 5;
+        const keepOriginal =
+          !isSplineCar &&
+          ((modelIdx === 0 && cfg.paint === 0) ||
+            (modelIdx === 1 && cfg.paint === 1) ||
+            (modelIdx === 2 && cfg.paint === 2) ||
+            (modelIdx === 3 && cfg.paint === 3) ||
+            (modelIdx === 4 && cfg.paint === 7));
+        const sharedAtlasMap =
+          !isSplineCar && srcMat?.map
+            ? keepOriginal
+              ? srcMat.map
+              : buildRecoloredTexture(srcMat.map, liv.hex, modelIdx)
+            : srcMat?.map || null;
+
+        if (mName.includes("wheelwell")) {
           node.material = new T.MeshStandardMaterial({
-            map: carbonWeaveTex,
-            color: 0x262b34,
-            roughness: 0.44,
-            metalness: 0.28,
-            envMapIntensity: 0.8,
+            color: 0x0a0c10,
+            roughness: 0.92,
+            metalness: 0.04,
           });
+        } else if (mName.includes("glass")) {
+          // Vehicles 0-4 keep their smooth 1024px UV window seal borders (zero jagged sawtooth!) with mirror glass clearcoat;
+          // Vehicles 5-9 have dedicated transparent lofted glass over visible 3D interiors.
+          node.material = !isSplineCar && sharedAtlasMap
+            ? new T.MeshPhysicalMaterial({
+                map: sharedAtlasMap,
+                color: 0xffffff,
+                metalness: 0.18,
+                roughness: 0.04,
+                clearcoat: 1.0,
+                clearcoatRoughness: 0.03,
+                envMapIntensity: 2.2,
+              })
+            : new T.MeshPhysicalMaterial({
+                color: 0x0b121c,
+                metalness: 0.14,
+                roughness: 0.05,
+                clearcoat: 1.0,
+                clearcoatRoughness: 0.04,
+                transparent: true,
+                opacity: 0.56,
+                envMapIntensity: 2.0,
+              });
+          if (isSplineCar) node.castShadow = false;
+        } else if (mName.includes("carbon")) {
+          node.material = !isSplineCar && sharedAtlasMap
+            ? new T.MeshStandardMaterial({
+                map: sharedAtlasMap,
+                color: 0xffffff,
+                roughness: 0.46,
+                metalness: 0.24,
+                envMapIntensity: 0.85,
+              })
+            : new T.MeshStandardMaterial({
+                map: carbonWeaveTex,
+                color: 0x262b34,
+                roughness: 0.44,
+                metalness: 0.28,
+                envMapIntensity: 0.8,
+              });
         } else if (mName.includes("interior")) {
           node.material = new T.MeshStandardMaterial({
             color: 0x16181f,
@@ -4323,19 +4372,7 @@ function buildCarRig(cfgRaw, isPlayerSlot = false) {
           tailLensMats.push(tm);
         } else {
           // BodyPaint: dedicated clearcoat metallic automotive paint strictly on coachwork!
-          const isSplineCar = modelIdx >= 5;
-          const keepOriginal =
-            !isSplineCar &&
-            ((modelIdx === 0 && cfg.paint === 0) ||
-              (modelIdx === 1 && cfg.paint === 1) ||
-              (modelIdx === 2 && cfg.paint === 2) ||
-              (modelIdx === 3 && cfg.paint === 3) ||
-              (modelIdx === 4 && cfg.paint === 7));
-          const mapTex = isSplineCar
-            ? srcMat.map
-            : keepOriginal
-              ? srcMat.map
-              : buildRecoloredTexture(srcMat.map, liv.hex, modelIdx);
+          const mapTex = sharedAtlasMap;
           const tintCol = isSplineCar ? new T.Color(liv.hex) : new T.Color(0xffffff);
           node.material = usePhysical
             ? new T.MeshPhysicalMaterial({
@@ -4432,7 +4469,7 @@ function buildCarRig(cfgRaw, isPlayerSlot = false) {
   });
 
   // Working LED Headlights, Brake Lights, White Reverse Lights & Booster Plasma Jets!
-  const drlMat = new T.MeshBasicMaterial({ color: new T.Color(1.95, 1.9, 1.75) });
+  const drlMat = new T.MeshBasicMaterial({ color: new T.Color(1.36, 1.32, 1.22) });
   const brakeMat = new T.MeshBasicMaterial({ color: new T.Color(0.52, 0.02, 0.03) });
   const revMat = new T.MeshBasicMaterial({ color: new T.Color(0.18, 0.2, 0.24) });
   const flamePair = boosterFlameTextures[boosterIdx] || boosterFlameTextures[0];
@@ -4460,12 +4497,23 @@ function buildCarRig(cfgRaw, isPlayerSlot = false) {
 
   const flameMeshes = [];
   for (const s of [-1, 1]) {
-    // Models 5-9 have molded 3D HeadlampLens & TaillampLens inside their GLBs; only add slim blades on 0-4 if missing
-    if (modelIdx >= 1 && modelIdx <= 3) {
+    // Models 5-9 have molded 3D HeadlampLens & TaillampLens inside their GLBs; add flush LED headlamp signatures on 0-4
+    if (modelIdx === 0) {
+      // Flagship GT3 RS quad-point LED DRL ring tucked cleanly inside front headlamp housing
+      const gt3Head = new T.Mesh(new T.TorusGeometry(0.042, 0.0085, 8, 18), drlMat);
+      gt3Head.position.set(s * 0.635, 0.565, -1.86);
+      gt3Head.rotation.set(-0.38, s * -0.22, 0);
+      chassis.add(gt3Head);
+    } else if (modelIdx >= 1 && modelIdx <= 3) {
       const headBlade = new T.Mesh(new T.BoxGeometry(0.28, 0.032, 0.08), drlMat);
       headBlade.position.set(s * 0.66, modelIdx === 2 ? 0.58 : 0.5, -2.06);
       headBlade.rotation.y = s * -0.24;
       chassis.add(headBlade);
+    } else if (modelIdx === 4) {
+      const evHead = new T.Mesh(new T.BoxGeometry(0.24, 0.022, 0.06), drlMat);
+      evHead.position.set(s * 0.68, 0.48, -1.98);
+      evHead.rotation.y = s * -0.28;
+      chassis.add(evHead);
     }
 
     if (modelIdx === 2) {
@@ -5098,8 +5146,8 @@ export function draw(
     const finalD = renderD + netOffD;
     const finalX = renderX + netOffX;
 
-    const rSlopePitch = Math.atan2(elevAt(finalD + 1.5) - elevAt(finalD - 1.5), 3.0);
-    const rRoadBank = bankAt(finalD);
+    const rSlopePitch = studioStageActive ? 0 : Math.atan2(elevAt(finalD + 1.5) - elevAt(finalD - 1.5), 3.0);
+    const rRoadBank = studioStageActive ? 0 : bankAt(finalD);
     const rBaseYaw = yaw(finalD);
     const pos = pointOnGround(finalD, finalX, wipeHop);
     const driftYaw = c.driftAngle || 0;
@@ -5283,7 +5331,7 @@ export function draw(
   const playerPos = pointOnGround(pD, pX, 0);
 
   if (studioStageActive) {
-    studioStageGroup.position.set(playerPos.x, playerPos.y - 0.015, playerPos.z);
+    studioStageGroup.position.set(playerPos.x, playerPos.y - 0.005, playerPos.z);
     studioStageGroup.rotation.y = -yaw(pD);
   }
 
