@@ -395,6 +395,9 @@ let sessionCollisionCount = 0;
 let sessionPeakSpeedKmh = 0;
 let sessionOffroadMeters = 0;
 let driftMilestoneStage = 0;
+let prevActiveDz = null;
+let prevDzScore = 0;
+let prevDzNewPb = false;
 let ghostRecSamples = [];
 let ghostLastRecT = -1;
 let activeGhostSamples = null;
@@ -584,8 +587,21 @@ function drawStaticCircuitCanvas(canvas, trackId) {
   ctx.stroke();
 
   ctx.lineWidth = w > 100 ? 3.2 : 2.2;
-  ctx.strokeStyle = "#ff4938";
+  ctx.strokeStyle = "#a7abb3";
   ctx.stroke();
+
+  // Highlight playable On-Map Drift Zones in vermilion-amber along the circuit preview!
+  for (const dz of map.driftZones || []) {
+    if (!dz.pts || dz.pts.length < 2) continue;
+    ctx.beginPath();
+    dz.pts.forEach(([nx, ny], i) => {
+      if (i === 0) ctx.moveTo(toX(nx), toY(ny));
+      else ctx.lineTo(toX(nx), toY(ny));
+    });
+    ctx.lineWidth = w > 100 ? 4.4 : 3.0;
+    ctx.strokeStyle = "#ff5a3c";
+    ctx.stroke();
+  }
 
   const start = map.project(0, 0);
   ctx.save();
@@ -650,6 +666,29 @@ function drawRotatingMinimap(canvas, trackId, activeCars, myId, ghostPt = null) 
   ctx.lineWidth = 5.5;
   ctx.strokeStyle = "#a7abb3";
   ctx.stroke();
+
+  // Highlight playable On-Map Drift Zones directly on the rotating player-up radar!
+  for (const dz of map.driftZones || []) {
+    if (!dz.pts || dz.pts.length < 2) continue;
+    ctx.beginPath();
+    dz.pts.forEach(([nx, ny], i) => {
+      if (i === 0) ctx.moveTo(nx * scale, ny * scale);
+      else ctx.lineTo(nx * scale, ny * scale);
+    });
+    ctx.lineWidth = 6.5;
+    ctx.strokeStyle = "#ff5a3c";
+    ctx.stroke();
+    const [ex, ey] = dz.pts[0];
+    const [fx, fy] = dz.pts[dz.pts.length - 1];
+    ctx.fillStyle = "#ff4938";
+    ctx.beginPath();
+    ctx.arc(ex * scale, ey * scale, 3.0, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.fillStyle = "#facc15";
+    ctx.beginPath();
+    ctx.arc(fx * scale, fy * scale, 3.0, 0, Math.PI * 2);
+    ctx.fill();
+  }
 
   // Sector checkpoint dots
   const tLen = getTrack(trackId).length;
@@ -2008,6 +2047,9 @@ function resetRaceTriggers() {
   sessionPeakSpeedKmh = 0;
   sessionOffroadMeters = 0;
   driftMilestoneStage = 0;
+  prevActiveDz = null;
+  prevDzScore = 0;
+  prevDzNewPb = false;
   checkpointTimer = 28;
   lastCpAwarded = 0;
   ghostRecSamples = [];
@@ -3740,14 +3782,46 @@ function tickFrame(now) {
     setText("lap-timer", fmtTime(Math.max(0, (playerCar.time || clock) - (playerCar.lapStart || 0))));
     setText("best-lap", playerCar.bestLap ? fmtTime(playerCar.bestLap) : "--:--.--");
 
-    // Mode objective / On-Map Drift Zone / Rally pace note banner
+    // Mode objective / On-Map Drift Zone / Rally pace note banner + completion awards!
     const objEl = $("mode-objective");
     const activeDz = clock > 0 ? driftZoneAt(activeTrackId, playerCar.d) : null;
-    if (activeDz && (activeGameMode === "freeroam" || activeGameMode === "drift")) {
+    const dzEnabledMode = activeGameMode === "freeroam" || activeGameMode === "drift";
+    if (prevActiveDz && (!activeDz || activeDz.id !== prevActiveDz.id)) {
+      if (dzEnabledMode && prevDzScore >= 500) {
+        const gPts = prevActiveDz.goldPts || 5000;
+        const tier =
+          prevDzScore >= gPts
+            ? { label: "GOLD ★★★", cr: 500 }
+            : prevDzScore >= gPts * 0.7
+              ? { label: "SILVER ★★", cr: 300 }
+              : prevDzScore >= gPts * 0.35
+                ? { label: "BRONZE ★", cr: 150 }
+                : { label: "COMPLETE", cr: 75 };
+        career.credits += tier.cr;
+        writeJson("topracing_career_v2", career);
+        updateCareerPill();
+        showEventToast(
+          `DRIFT ZONE · ${tier.label}`,
+          `${prevActiveDz.name} · ${prevDzScore.toLocaleString()} PTS${prevDzNewPb ? " · NEW PB!" : ""} · +${tier.cr} CR`,
+          2.6,
+        );
+        audio.playSkillChime();
+      }
+      prevActiveDz = null;
+      prevDzScore = 0;
+      prevDzNewPb = false;
+    }
+    if (activeDz && dzEnabledMode) {
       const dzPts = Math.round(playerCar.driftZoneScore || 0);
       const pbKey = `dz_${activeDz.id}`;
+      if (!prevActiveDz || prevActiveDz.id !== activeDz.id) {
+        prevActiveDz = activeDz;
+        prevDzNewPb = false;
+      }
+      prevDzScore = Math.max(prevDzScore, dzPts);
       if (dzPts > (career.bestDrift[pbKey] || 0)) {
         career.bestDrift[pbKey] = dzPts;
+        prevDzNewPb = true;
       }
       objEl.hidden = false;
       setText(

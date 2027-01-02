@@ -208,19 +208,23 @@ print("Saved UI viewports proof:", out, sheet.size)
       { stdio: "inherit" },
     );
 
-    // 2. Live Interactive Garage Fitment Proof across Models 0, 5, 6, 7, 8, 9 (clicking real Garage controls!)
+    // 2. Live Interactive Garage Fitment Proof across ALL 10 selectable cars (0..9) (clicking real Garage controls!)
     await send("Emulation.setDeviceMetricsOverride", { width: 1280, height: 720, deviceScaleFactor: 1, mobile: false });
     await goto(`http://127.0.0.1:${PORT}/?track=hakone&weather=clear&model=0`);
     await sleep(1200);
     await evalJs(`document.getElementById('tab-garage')?.click()`);
     await sleep(750);
     const fitModels = [
-      { id: 0, label: "00 APEX GT3 RS (PAINT + WING + LIVERY)", paint: 2, wheel: 1, wing: 1, pat: 1 },
-      { id: 5, label: "05 IRONCLAD 427 (MUSCLE + DUCKTAIL + STRIPES)", paint: 4, wheel: 4, wing: 2, pat: 1 },
-      { id: 6, label: "06 MISTRAL RALLY RS (TIME-ATTACK + AERO)", paint: 3, wheel: 2, wing: 3, pat: 2 },
-      { id: 7, label: "07 NOMAD TRAIL X (RAID SUV + RIMS + FINISH)", paint: 6, wheel: 1, wing: 0, pat: 3 },
-      { id: 8, label: "08 MONZA 68 CLASSIC (METALLIC + DUCKTAIL)", paint: 0, wheel: 0, wing: 2, pat: 1 },
-      { id: 9, label: "09 AETHER CONCEPT X (GT WING + CARBON HOOD)", paint: 1, wheel: 3, wing: 1, pat: 4 },
+      { id: 0, label: "00 APEX GT3 RS (PAINT + GT WING + STRIPES)", paint: 2, wheel: 1, wing: 1, pat: 1, aero: 1 },
+      { id: 1, label: "01 VENDETTA V8 GT (AERO KIT + TIME-ATTACK)", paint: 1, wheel: 0, wing: 3, pat: 2, aero: 1 },
+      { id: 2, label: "02 RAIJIN AWD-R (METALLIC + DUCKTAIL + RIMS)", paint: 3, wheel: 2, wing: 2, pat: 3, aero: 1 },
+      { id: 3, label: "03 KITSUNE COUPE (ROTARY + GT WING + LIVERY)", paint: 5, wheel: 3, wing: 1, pat: 2, aero: 1 },
+      { id: 4, label: "04 VOLTARA HYPER-EV (AERO + CARBON HOOD)", paint: 7, wheel: 4, wing: 3, pat: 4, aero: 1 },
+      { id: 5, label: "05 IRONCLAD 427 (MUSCLE + DUCKTAIL + STRIPES)", paint: 4, wheel: 4, wing: 2, pat: 1, aero: 1 },
+      { id: 6, label: "06 MISTRAL RALLY RS (WRC HATCH + TIME-ATTACK)", paint: 3, wheel: 2, wing: 3, pat: 2, aero: 1 },
+      { id: 7, label: "07 NOMAD TRAIL X (RAID SUV + FLUSH AERO + RIMS)", paint: 6, wheel: 1, wing: 0, pat: 3, aero: 1 },
+      { id: 8, label: "08 MONZA 68 CLASSIC (FASTBACK + DUCKTAIL)", paint: 0, wheel: 0, wing: 2, pat: 1, aero: 1 },
+      { id: 9, label: "09 AETHER CONCEPT X (LMP SPINE + GT WING)", paint: 1, wheel: 3, wing: 1, pat: 4, aero: 1 },
     ];
     for (const fm of fitModels) {
       await evalJs(`(() => {
@@ -229,6 +233,7 @@ print("Saved UI viewports proof:", out, sheet.size)
         document.querySelector('[data-wheel="${fm.wheel}"]')?.click();
         document.querySelector('[data-wing="${fm.wing}"]')?.click();
         document.querySelector('[data-pattern="${fm.pat}"]')?.click();
+        document.querySelector('[data-aerokit="${fm.aero}"]')?.click();
       })()`);
       for (let w = 0; w < 80; w++) {
         const ax = await evalJs(`window.__TOPRACING_VEHICLE_AUDIT__?.[${fm.id}] || null`);
@@ -248,23 +253,25 @@ print("Saved UI viewports proof:", out, sheet.size)
 import pathlib
 from PIL import Image, ImageDraw
 src = pathlib.Path(${JSON.stringify(tmpShots)})
-out = pathlib.Path(${JSON.stringify(path.join(OUT_DIR, "garage-all-fitment-proof.png"))})
+out10 = pathlib.Path(${JSON.stringify(path.join(OUT_DIR, "garage-all10-fitment-proof.png"))})
+outCompat = pathlib.Path(${JSON.stringify(path.join(OUT_DIR, "garage-all-fitment-proof.png"))})
 items = ${JSON.stringify(fitModels.map((f) => [f.id, f.label]))}
-tw, th = 600, 338
+tw, th = 520, 293
 pad, hdr, cap = 14, 44, 26
-sheet = Image.new("RGB", (3*tw + 4*pad, 2*(th+cap) + 3*pad + hdr), (11, 13, 17))
+sheet = Image.new("RGB", (5*tw + 6*pad, 2*(th+cap) + 3*pad + hdr), (11, 13, 17))
 draw = ImageDraw.Draw(sheet)
-draw.text((pad, 14), "TOP RACING 5.0  |  GARAGE CUSTOMIZATION FITMENT PROOF (WINGS, AERO KITS, WHEELS, LIVERIES)", fill=(243, 242, 238))
+draw.text((pad, 14), "TOP RACING 5.1  |  ALL 10 VEHICLES GARAGE CUSTOMIZATION FITMENT PROOF (AERO KITS, WINGS, WHEELS, LIVERIES)", fill=(243, 242, 238))
 for idx, (mid, label) in enumerate(items):
-    r, c = divmod(idx, 3)
+    r, c = divmod(idx, 5)
     im = Image.open(src / f"gar_{mid}.png").resize((tw, th), Image.Resampling.LANCZOS)
     x = pad + c * (tw + pad)
     y = hdr + pad + r * (th + cap + pad)
     draw.rectangle([x, y, x + tw, y + cap], fill=(20, 23, 30))
     draw.text((x + 8, y + 6), label, fill=(235, 232, 224))
     sheet.paste(im, (x, y + cap))
-sheet.save(out)
-print("Saved Garage fitment proof:", out, sheet.size)
+sheet.save(out10)
+sheet.save(outCompat)
+print("Saved ALL-10 Garage fitment proof:", out10, sheet.size)
 `,
       ],
       { stdio: "inherit" },

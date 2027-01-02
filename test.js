@@ -631,3 +631,61 @@ test("V5 World-Space Pacejka: free steering persistence, unrestricted 360 donut 
   };
   assert.ok(launch(4) > launch(7) + 8, "Voltara Hyper-EV must accelerate markedly faster than Nomad Trail X SUV on asphalt");
 });
+
+test("all 8 worlds expose >= 2 non-overlapping curved drift zones (16 total) + flush open drift plazas + clean S-bend drift link", () => {
+  let totalZones = 0;
+  for (const t of Object.values(TRACKS)) {
+    const net = compileTrackNetwork(t);
+    assert.ok(net.plazas && net.plazas.length >= 1, `${t.id} must have >= 1 connected open drift plaza`);
+    assert.ok(net.driftZones && net.driftZones.length >= 2, `${t.id} must have >= 2 playable drift zones, got ${net.driftZones?.length}`);
+    const sorted = [...net.driftZones].sort((a, b) => a.startD - b.startD);
+    for (let i = 0; i < sorted.length; i++) {
+      const dz = sorted[i];
+      assert.ok(dz.endD > dz.startD + 120, `${t.id}:${dz.id} must span >120 m`);
+      if (i > 0) assert.ok(dz.startD > sorted[i - 1].endD, `${t.id} drift zones must not overlap`);
+      let maxK = 0;
+      for (let d = dz.startD; d <= dz.endD; d += 4) {
+        maxK = Math.max(maxK, Math.abs(net.curvs[d % net.length]));
+      }
+      assert.ok(maxK > 0.008, `${t.id}:${dz.id} must sit on a genuinely curved corner section (got maxK=${maxK.toFixed(4)})`);
+      totalZones++;
+    }
+  }
+  assert.ok(totalZones >= 16, `Expected >= 16 playable drift zones across all 8 worlds, got ${totalZones}`);
+
+  // Linked S-bend drift transition: left drift -> counter-steer transition -> right drift -> clean straight exit!
+  const car = grid(0, false, { model: 3 }, "drift_arena");
+  car.v = 56;
+  placeCarOnTrack(car, "drift_arena", 160, 0, 0);
+  // Initiate right-hand drift (beta > 0)
+  for (let i = 0; i < 45; i++) {
+    step([car], { 0: { throttle: 0.95, steer: 0.9, handbrake: i < 18 } }, 1 / 60, i / 60, "drift_arena", {
+      freeRoam: true,
+      handlingProfile: "simcade",
+      tcs: "off",
+    });
+  }
+  const betaRight = car.driftAngle;
+  // Transition across center into opposite-hand left drift (beta < 0) with realistic counter-steer hold
+  for (let i = 45; i < 120; i++) {
+    const steerCmd = i < 82 ? -0.9 : 0.35;
+    step([car], { 0: { throttle: 0.92, steer: steerCmd, handbrake: i >= 54 && i < 66 } }, 1 / 60, i / 60, "drift_arena", {
+      freeRoam: true,
+      handlingProfile: "simcade",
+      tcs: "off",
+    });
+  }
+  const betaLeft = car.driftAngle;
+  // Straighten out cleanly on track before reaching map boundary
+  for (let i = 120; i < 155; i++) {
+    step([car], { 0: { throttle: 0.75, steer: 0 } }, 1 / 60, i / 60, "drift_arena", {
+      freeRoam: true,
+      handlingProfile: "simcade",
+      tcs: "off",
+    });
+  }
+  assert.ok(betaRight > 0.22 && betaRight < 0.95, `First drift leg must be controllable positive slip, got ${betaRight.toFixed(2)}`);
+  assert.ok(betaLeft < -0.22 && betaLeft > -0.95, `Linked S-bend transition must swing cleanly into negative slip, got ${betaLeft.toFixed(2)}`);
+  assert.ok(Math.abs(car.driftAngle) < 0.08, `Post-transition straight exit must settle cleanly, got ${car.driftAngle.toFixed(2)}`);
+  assert.ok(car.driftScore > 120, `Linked drift must accumulate score, got ${car.driftScore.toFixed(1)}`);
+});

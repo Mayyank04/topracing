@@ -649,6 +649,7 @@ const TRACK_DEFS = {
     ],
     driftZones: [
       { id: "apex_esses", name: "Forest Esses Drift Zone", startFrac: 0.22, endFrac: 0.42, goldPts: 5000 },
+      { id: "apex_carousel", name: "Eifel Carousel Switchback", startFrac: 0.69, endFrac: 0.87, goldPts: 5600 },
     ],
     plazas: [
       { id: "apex_paddock_pad", name: "GP Paddock Skidpad Apron", frac: 0.06, side: 1, rx: 38, rz: 26, throatHalf: 38 },
@@ -693,7 +694,8 @@ const TRACK_DEFS = {
       { frac: 0.56, x: 24, name: "Daikoku Pier Night Drift Yard" },
     ],
     driftZones: [
-      { id: "tokyo_loop", name: "C1 Neon Sweeper Drift Zone", startFrac: 0.52, endFrac: 0.67, goldPts: 5200 },
+      { id: "tokyo_loop", name: "C1 Neon Sweeper Drift Zone", startFrac: 0.10, endFrac: 0.25, goldPts: 5200 },
+      { id: "tokyo_harbor", name: "Shibaura Harbor Hairpins", startFrac: 0.75, endFrac: 0.91, goldPts: 5400 },
     ],
     plazas: [
       { id: "tokyo_daikoku", name: "Daikoku Pier Drift Plaza", frac: 0.57, side: 1, rx: 42, rz: 30, throatHalf: 44 },
@@ -735,6 +737,7 @@ const TRACK_DEFS = {
     ],
     driftZones: [
       { id: "pacific_cliff", name: "Sea-Stack S-Curve Drift Zone", startFrac: 0.26, endFrac: 0.46, goldPts: 4800 },
+      { id: "pacific_headland", name: "Harbor Headland Hairpins", startFrac: 0.73, endFrac: 0.91, goldPts: 5200 },
     ],
     plazas: [
       { id: "pacific_lighthouse_pad", name: "Lighthouse Overlook Plaza", frac: 0.23, side: -1, rx: 34, rz: 24, throatHalf: 34 },
@@ -776,6 +779,7 @@ const TRACK_DEFS = {
       { frac: 0.61, x: 0, name: "Avalanche Rock Gallery" },
     ],
     driftZones: [
+      { id: "alpine_pines", name: "Summit Pine Sweepers", startFrac: 0.12, endFrac: 0.23, goldPts: 4400 },
       { id: "alpine_hairpins", name: "Glacier Switchback Drift Zone", startFrac: 0.68, endFrac: 0.88, goldPts: 5000 },
     ],
     plazas: [
@@ -817,6 +821,7 @@ const TRACK_DEFS = {
       { frac: 0.78, x: 24, name: "Highland Meadow Crest" },
     ],
     driftZones: [
+      { id: "emerald_ridge", name: "Highland Ridge S-Bends", startFrac: 0.20, endFrac: 0.38, goldPts: 5200 },
       { id: "emerald_meadow", name: "Meadow Sweeper Drift Zone", startFrac: 0.66, endFrac: 0.85, goldPts: 4800 },
     ],
     plazas: [
@@ -860,6 +865,7 @@ const TRACK_DEFS = {
     ],
     driftZones: [
       { id: "desert_canyon", name: "Red Mesa Switchback Drift Zone", startFrac: 0.48, endFrac: 0.66, goldPts: 5400 },
+      { id: "desert_badlands", name: "Badlands Canyon S-Bends", startFrac: 0.77, endFrac: 0.92, goldPts: 5200 },
     ],
     plazas: [
       { id: "desert_airfield", name: "Mirage Airfield Drift Apron", frac: 0.10, side: 1, rx: 50, rz: 34, throatHalf: 52 },
@@ -2523,8 +2529,12 @@ export function step(cars, inputs, dt, time, trackId = "nurburgring", opts = {})
         }
       }
     }
-    // Pneumatic yaw damping + optional profile spin-catcher (0 in Advanced mode!)
-    const yawDampCoeff = (speedAbs < 4 ? 2.2 : isDonutSpin ? 0.65 : 1.15) * Iz;
+    // Pneumatic yaw damping + smooth counter-steer return damper (zero tank-slapper whip in Assisted/Simcade; 0 in Advanced!)
+    let yawDampCoeff = (speedAbs < 4 ? 2.2 : isDonutSpin ? 0.65 : 1.15) * Iz;
+    if (!c.bot && !driftAssistOff && absBeta > 0.14 && Math.abs(steerInput) < 0.16 && omega * betaRad < 0) {
+      const returnDamp = profile.id === "assisted" ? 0.32 : profile.id === "simcade" ? 0.18 : 0;
+      yawDampCoeff += returnDamp * Iz;
+    }
     tauZ -= omega * yawDampCoeff;
     if (!c.bot && !driftAssistOff && profile.yawGuardGain > 0 && absBeta > profile.yawGuardRad) {
       const excess = (absBeta - profile.yawGuardRad) * Math.sign(betaRad);

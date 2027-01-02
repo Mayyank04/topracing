@@ -109,7 +109,7 @@
     },
     {
       "meshes": 11,
-      "triangles": 12540,
+      "triangles": 13904,
       "materials": [
         "BodyPaint",
         "CabinGlass",
@@ -121,19 +121,19 @@
         "WheelWell"
       ],
       "bbox_m": {
-        "width": 2.317,
-        "length": 4.737,
-        "height": 1.395
+        "width": 2.005,
+        "length": 4.719,
+        "height": 1.385
       },
       "id": "muscle",
       "name": "Ironclad 427",
       "file": "muscle.glb",
-      "size_kb": 450.5,
+      "size_kb": 489.9,
       "pipeline": "Blender 5.2.3 LTS Hard-Surface Catmull-Clark SubSurf L2 + WeightedNormal + 1024px PBR"
     },
     {
       "meshes": 11,
-      "triangles": 12532,
+      "triangles": 13364,
       "materials": [
         "BodyPaint",
         "CabinGlass",
@@ -145,19 +145,19 @@
         "WheelWell"
       ],
       "bbox_m": {
-        "width": 2.237,
-        "length": 4.33,
-        "height": 1.561
+        "width": 1.965,
+        "length": 4.189,
+        "height": 1.536
       },
       "id": "rally",
       "name": "Mistral Rally RS",
       "file": "rally.glb",
-      "size_kb": 457.4,
+      "size_kb": 477.5,
       "pipeline": "Blender 5.2.3 LTS Hard-Surface Catmull-Clark SubSurf L2 + WeightedNormal + 1024px PBR"
     },
     {
       "meshes": 11,
-      "triangles": 11304,
+      "triangles": 12744,
       "materials": [
         "BodyPaint",
         "CabinGlass",
@@ -169,19 +169,19 @@
         "WheelWell"
       ],
       "bbox_m": {
-        "width": 2.397,
-        "length": 4.789,
-        "height": 1.837
+        "width": 2.085,
+        "length": 4.759,
+        "height": 1.819
       },
       "id": "suv",
       "name": "Nomad Trail X",
       "file": "suv.glb",
-      "size_kb": 420.7,
+      "size_kb": 455.8,
       "pipeline": "Blender 5.2.3 LTS Hard-Surface Catmull-Clark SubSurf L2 + WeightedNormal + 1024px PBR"
     },
     {
       "meshes": 11,
-      "triangles": 13268,
+      "triangles": 14308,
       "materials": [
         "BodyPaint",
         "CabinGlass",
@@ -193,19 +193,19 @@
         "WheelWell"
       ],
       "bbox_m": {
-        "width": 2.197,
-        "length": 4.535,
-        "height": 1.362
+        "width": 1.925,
+        "length": 4.523,
+        "height": 1.332
       },
       "id": "classic",
       "name": "Monza 68 Classic",
       "file": "classic.glb",
-      "size_kb": 482.0,
+      "size_kb": 505.2,
       "pipeline": "Blender 5.2.3 LTS Hard-Surface Catmull-Clark SubSurf L2 + WeightedNormal + 1024px PBR"
     },
     {
       "meshes": 11,
-      "triangles": 12172,
+      "triangles": 13016,
       "materials": [
         "BodyPaint",
         "CabinGlass",
@@ -217,14 +217,14 @@
         "WheelWell"
       ],
       "bbox_m": {
-        "width": 2.357,
-        "length": 4.652,
-        "height": 1.434
+        "width": 2.025,
+        "length": 4.669,
+        "height": 1.262
       },
       "id": "concept",
       "name": "Aether Concept X",
       "file": "concept.glb",
-      "size_kb": 434.4,
+      "size_kb": 454.6,
       "pipeline": "Blender 5.2.3 LTS Hard-Surface Catmull-Clark SubSurf L2 + WeightedNormal + 1024px PBR"
     }
   ]
