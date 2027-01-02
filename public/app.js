@@ -50,6 +50,7 @@ let capturePhotoPng,
   setGraphicsQuality,
   setPhotoMode,
   setShowroomOrbit,
+  setStudioStageMode,
   setWeather,
   triggerBoosterPreview;
 
@@ -66,6 +67,7 @@ try {
     setGraphicsQuality,
     setPhotoMode,
     setShowroomOrbit,
+    setStudioStageMode,
     setWeather,
     triggerBoosterPreview,
   } = await import("./world.js"));
@@ -383,6 +385,7 @@ let replayIdx = 0;
 let replayLastRecAt = 0;
 
 let lastCountdownNum = 4;
+let skipIntro = false;
 let announcedGo = false;
 let announcedFinalLap = false;
 let announcedOvertake = false;
@@ -1110,6 +1113,7 @@ function setHubTab(tabId) {
   if (tabId === "career") renderCareerLadder();
   if (tabId === "profile") renderProfileTab();
   if (tabId === "maps") drawStaticCircuitCanvas($("map-preview"), selectedTrack);
+  setStudioStageMode(mode === "menu" && tabId === "garage");
   updateMenuSpecs();
   updateGarageCamera();
 }
@@ -1569,6 +1573,7 @@ function showView(nextMode) {
   $("panel").hidden = nextMode !== "lobby" && nextMode !== "results";
   $("shade").hidden = nextMode === "race";
   $("topbar").hidden = nextMode === "race";
+  setStudioStageMode(nextMode === "menu" && activeTab === "garage");
 }
 
 function goHome(note = "") {
@@ -1845,6 +1850,7 @@ function renderPanel(isResults) {
 
 function resetRaceTriggers() {
   lastCountdownNum = 4;
+  skipIntro = false;
   announcedGo = false;
   announcedFinalLap = false;
   announcedOvertake = false;
@@ -1879,7 +1885,17 @@ function resetRaceTriggers() {
   $("skill-feed").hidden = true;
   $("event-toast").hidden = true;
   $("mode-objective").hidden = true;
+  if ($("skip-intro")) $("skip-intro").hidden = true;
   $("cine-bars").classList.remove("active");
+}
+
+function skipRaceIntro() {
+  skipIntro = true;
+  if ($("skip-intro")) $("skip-intro").hidden = true;
+  if (!online && clock < -0.35) {
+    clock = -0.35;
+    physicsState.clock = -0.35;
+  }
 }
 
 function startSolo() {
@@ -2364,6 +2380,12 @@ function cycleCamera() {
 
 $("cam-btn").onclick = cycleCamera;
 $("touch-cam").onclick = cycleCamera;
+if ($("skip-intro")) {
+  $("skip-intro").onclick = () => {
+    audio.playUiClick();
+    skipRaceIntro();
+  };
+}
 $("touch-pause").onclick = () => setOptionsOpen(!optionsOpen);
 $("sound").onclick = $("hud-sound").onclick = () => {
   audio.toggleSfx();
@@ -2431,6 +2453,12 @@ onkeydown = (e) => {
     return;
   }
   if (photoModeOpen) return;
+
+  if (mode === "race" && clock < 0 && !skipIntro && !e.repeat && (e.code === "Space" || e.code === "Enter")) {
+    e.preventDefault();
+    skipRaceIntro();
+    return;
+  }
 
   if ((e.code === keybinds.camera || e.code === "KeyV") && mode === "race" && !e.repeat) {
     cycleCamera();
@@ -3325,6 +3353,9 @@ function tickFrame(now) {
     else if (clock < 0.85 && activeGameMode !== "freeroam") text = "GO";
     else if (playerCar.time) text = "FINISH";
     setText("count", text);
+    if ($("skip-intro")) {
+      $("skip-intro").hidden = !(clock < -0.25 && !skipIntro && activeGameMode !== "freeroam");
+    }
 
     if (gameOpts.hudMinimap && now - lastMinimapDrawAt >= 32) {
       lastMinimapDrawAt = now;
@@ -3343,6 +3374,7 @@ function tickFrame(now) {
     takedownCam: tdCamStrength,
     takedownDir: takedownDirActive,
     clock,
+    skipIntro,
     revving: playerCtrl.throttle > 0.2,
     cameraShake: (gameOpts.cameraShake ?? 75) / 100,
     reducedMotion: !!gameOpts.reducedMotion,

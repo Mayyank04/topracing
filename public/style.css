@@ -1521,6 +1521,16 @@ select:focus-visible {
   letter-spacing: 0.06em;
   color: var(--ink-porcelain);
   text-shadow: 0 4px 28px #101114;
+  pointer-events: none;
+}
+
+.skip-intro-btn {
+  position: fixed;
+  top: 56%;
+  left: 50%;
+  transform: translateX(-50%);
+  z-index: 24;
+  pointer-events: auto;
 }
 
 .hud-minimap-wrap {
