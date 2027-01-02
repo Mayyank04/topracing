@@ -3,6 +3,7 @@ import { GLTFLoader } from "./vendor/loaders/GLTFLoader.js";
 import {
   BOOSTERS,
   CALIPER_COLORS,
+  CHECKPOINTS_PER_LAP,
   FINISHES,
   GRID_SIZE,
   RIM_COLORS,
@@ -11,7 +12,11 @@ import {
   getBooster,
   getLivery,
   getTrack,
+  hasGuardrail,
+  inTunnel,
   normalizeCarConfig,
+  normalizeWeather,
+  onBridge,
 } from "./race.js";
 
 const V = (...v) => new T.Vector3(...v);
@@ -159,13 +164,15 @@ function buildEnvironment(season, isWet) {
       ? { top: 0x0a1424, hor: 0x2c3c4f, bot: 0x12161e, card: new T.Color(2.0, 1.4, 0.85) }
       : isWet
         ? { top: 0x4b6378, hor: 0xc8d8e6, bot: 0x242c34, card: new T.Color(1.4, 1.45, 1.5) }
-        : season === "winter-snow"
-          ? { top: 0x3870a8, hor: 0xe6f2ff, bot: 0xb7cadb, card: new T.Color(1.85, 1.82, 1.75) }
-          : season === "golden-sunset"
-            ? { top: 0x2a527a, hor: 0xffc07a, bot: 0x222830, card: new T.Color(2.0, 1.45, 0.85) }
-            : season === "sakura-day"
-              ? { top: 0x2a69b5, hor: 0xf7e8eb, bot: 0x3c4b39, card: new T.Color(1.85, 1.75, 1.65) }
-              : { top: 0x2862a8, hor: 0xd9ecff, bot: 0x344632, card: new T.Color(1.85, 1.78, 1.68) };
+        : season === "desert-canyon"
+          ? { top: 0x225a94, hor: 0xf4c895, bot: 0x8e5232, card: new T.Color(2.1, 1.72, 1.25) }
+          : season === "winter-snow"
+            ? { top: 0x3870a8, hor: 0xe6f2ff, bot: 0xb7cadb, card: new T.Color(1.85, 1.82, 1.75) }
+            : season === "golden-sunset"
+              ? { top: 0x2a527a, hor: 0xffc07a, bot: 0x222830, card: new T.Color(2.0, 1.45, 0.85) }
+              : season === "sakura-day"
+                ? { top: 0x2a69b5, hor: 0xf7e8eb, bot: 0x3c4b39, card: new T.Color(1.85, 1.75, 1.65) }
+                : { top: 0x2862a8, hor: 0xd9ecff, bot: 0x344632, card: new T.Color(1.85, 1.78, 1.68) };
 
   const dome = new T.Mesh(
     new T.SphereGeometry(60, 28, 18),
@@ -317,11 +324,43 @@ function makeAsphaltTextures(mode = "dry") {
   rCtx.putImageData(rImg, 0, 0);
   nCtx.putImageData(nImg, 0, 0);
 
-  aCtx.fillStyle = "rgba(246, 248, 250, 0.96)";
+  // Break up repeating asphalt with realistic patched rectangles, rubber deposits & tar crack seams!
+  for (let p = 0; p < 5; p++) {
+    const px = 42 + rnd() * (size - 160);
+    const py = rnd() * (size - 120);
+    const pw = 56 + rnd() * 90;
+    const ph = 42 + rnd() * 88;
+    aCtx.fillStyle = wet ? "rgba(20,24,30,0.22)" : "rgba(56,60,68,0.18)";
+    aCtx.fillRect(px, py, pw, ph);
+    rCtx.fillStyle = wet ? "rgba(74,74,74,0.22)" : "rgba(182,182,182,0.2)";
+    rCtx.fillRect(px, py, pw, ph);
+  }
+  aCtx.strokeStyle = "rgba(12,14,18,0.42)";
+  aCtx.lineWidth = 1.6;
+  for (let cr = 0; cr < 7; cr++) {
+    let cx0 = 36 + rnd() * (size - 72);
+    let cy0 = rnd() * size;
+    aCtx.beginPath();
+    aCtx.moveTo(cx0, cy0);
+    for (let seg = 0; seg < 6; seg++) {
+      cx0 += (rnd() - 0.5) * 34;
+      cy0 += 12 + rnd() * 24;
+      aCtx.lineTo(cx0, cy0);
+    }
+    aCtx.stroke();
+  }
+
+  // Slightly weathered road edge lines & center dashes
+  aCtx.fillStyle = "rgba(244, 244, 242, 0.90)";
   aCtx.fillRect(10, 0, 10, size);
   aCtx.fillRect(size - 20, 0, 10, size);
+  for (let chip = 0; chip < 18; chip++) {
+    aCtx.fillStyle = "rgba(38,42,48,0.45)";
+    aCtx.fillRect(10, rnd() * size, 10, 3 + rnd() * 6);
+    aCtx.fillRect(size - 20, rnd() * size, 10, 3 + rnd() * 6);
+  }
 
-  aCtx.fillStyle = winter ? "rgba(235, 244, 255, 0.8)" : "rgba(255, 198, 92, 0.78)";
+  aCtx.fillStyle = winter ? "rgba(235, 244, 255, 0.78)" : "rgba(255, 198, 92, 0.76)";
   for (let y = 16; y < size; y += 96) {
     aCtx.fillRect(size / 2 - 3, y, 6, 48);
   }
@@ -743,9 +782,11 @@ const boosterFlameTextures = [
   { outer: makePlasmaJetTexture(240, 248, 255, 96, 165, 250), core: makePlasmaJetTexture(255, 255, 255, 191, 219, 254) }, // 3: Mach Overdrive White-Cobalt
 ];
 
-const nurbSignTex = makeGantrySignTexture("NÜRBURGRING", "BRÜNNCHEN II · EIFEL", "#111822", "#14d8b4");
-const tokyoSignTex = makeGantrySignTexture("C1 SHIBUYA · GINZA", "SHUTO EXPRESSWAY", "#0e4d2b", "#ff8c1a");
-const festivalSignTex = makeGantrySignTexture("TOP RACING", "HORIZON FESTIVAL", "#111824", "#ff8c1a");
+const nurbSignTex = makeGantrySignTexture("APEX CIRCUIT", "EIFEL FOREST · SECTOR GP", "#101114", "#ff4938");
+const tokyoSignTex = makeGantrySignTexture("NEON DISTRICT", "BAYSHORE NIGHT EXPRESSWAY", "#101522", "#55dfff");
+const festivalSignTex = makeGantrySignTexture("TOP RACING", "HORIZON CHAMPIONSHIP", "#101114", "#ff4938");
+const desertSignTex = makeGantrySignTexture("DESERT MIRAGE", "RED ROCK CANYON RUN", "#281812", "#ff7a38");
+const checkpointSignTex = makeGantrySignTexture("CHECKPOINT", "SECTOR TIMING GATE", "#101114", "#55dfff");
 const brakeBoardTex = {
   150: makeBrakeBoardTexture("150"),
   100: makeBrakeBoardTexture("100"),
@@ -814,6 +855,73 @@ let startLightMeshes = [];
 let paddockSpots = [];
 let spatialGrid = new Map();
 const CELL_SIZE = 28;
+const WORLD_CHUNKS = 8;
+let chunkGroups = [];
+let chunkLoaded = [];
+let pendingChunkQueue = [];
+let chunkBuilderFn = null;
+let activeTrackTerrainParams = null;
+
+function evalTerrainHeight(wx, wz) {
+  const tp = activeTrackTerrainParams;
+  if (!tp) return 0;
+  const near = nearestTrackSample(wx, wz);
+  const dRoad = near.dist;
+  const baseE = near.elev - 0.35;
+  if (dRoad <= tp.wHalf + 18) return baseE;
+  const distCtr = Math.hypot(wx - tp.cx, wz - tp.cz);
+  const nearBlend = smoothstep(tp.wHalf + 18, tp.wHalf + 115, dRoad);
+  const farBlend = smoothstep(tp.rMax + 65, tp.rMax + 340, distCtr);
+  const ridge = ridgedFbm(wx * 0.0024 + tp.seed * 0.01, wz * 0.0024);
+  const detail = noise2(wx * 0.011, wz * 0.011);
+
+  if (tp.isNight) {
+    return baseE + smoothstep(tp.rMax + 260, tp.rMax + 620, distCtr) * (ridge * 95);
+  }
+  if (tp.trackId === "bayside") {
+    const inlandMask = smoothstep(tp.minX - 65, tp.minX + 40, wx);
+    return baseE + inlandMask * (nearBlend * (detail * 12) + farBlend * (ridge * 125));
+  }
+  if (tp.isDesert) {
+    // Stratified red-rock canyon mesas (stepped sandstone plateaus!)
+    const rawMesa = ridge * 150;
+    const mesa = Math.floor(rawMesa / 18) * 18 + smoothstep(4, 14, rawMesa % 18) * 18;
+    return baseE + nearBlend * (detail * 10 + ridge * 14) + farBlend * mesa;
+  }
+  const peakScale = tp.isWinter ? 185 : tp.isSakura ? 165 : tp.isEifel ? 135 : 145;
+  let y = baseE + nearBlend * (detail * 14 + ridge * 16) + farBlend * (ridge * peakScale);
+  if (tp.isSakura) {
+    const dFuji = Math.hypot(wx - tp.fujiX, wz - tp.fujiZ);
+    if (dFuji < 620) {
+      const cone = Math.max(0, 1 - dFuji / 620);
+      const fujiMask = smoothstep(tp.wHalf + 28, tp.wHalf + 170, dRoad);
+      const fujiH = Math.min(340, Math.pow(cone, 1.32) * 380) * fujiMask;
+      y = Math.max(y, baseE + fujiH + detail * 5 * fujiMask);
+    }
+  }
+  return y;
+}
+
+export function groundHeightAt(d, x) {
+  const track = getTrack(currentTrackId || "nurburgring");
+  const { p, a, e, bk } = sampleTrack(d);
+  const roadY = e - x * Math.sin(bk);
+  if (Math.abs(x) <= track.roadHalf + 1.5 || onBridge(track, d) || inTunnel(track, d)) {
+    return roadY;
+  }
+  const wx = p.x + Math.cos(a) * x;
+  const wz = p.z + Math.sin(a) * x;
+  const terrY = evalTerrainHeight(wx, wz);
+  const blend = smoothstep(track.roadHalf + 1.5, track.roadHalf + 14.0, Math.abs(x));
+  return roadY * (1 - blend) + terrY * blend;
+}
+
+function pointOnGround(d, x = 0, y = 0) {
+  const { p, a, bk } = sampleTrack(d);
+  const cosB = Math.cos(bk);
+  const gy = groundHeightAt(d, x);
+  return V(p.x + Math.cos(a) * x * cosB, gy + y * cosB, p.z + Math.sin(a) * x * cosB);
+}
 
 const wrap = (d) => ((d % trackLength) + trackLength) % trackLength;
 
@@ -969,6 +1077,7 @@ export function getTrackMapPoints(trackId = "nurburgring") {
 const sharedBox = new T.BoxGeometry(1, 1, 1);
 const sharedCyl = new T.CylinderGeometry(0.5, 0.5, 1, 10);
 const sharedCone = new T.ConeGeometry(0.5, 1, 7);
+const sharedRock = new T.DodecahedronGeometry(1, 0);
 const sharedFoliagePlane = new T.PlaneGeometry(1, 1);
 const sharedArrowGeo = (() => {
   const shape = new T.Shape();
@@ -1398,6 +1507,24 @@ function applyLightingAndRoadSurface(track) {
     skyUniforms.sunPower.value = 0.32;
     skyUniforms.cloudPower.value = 0.92;
     renderer.toneMappingExposure = 1.02;
+  } else if (track.season === "desert-canyon") {
+    scene.fog = new T.FogExp2(0xe2b88d, 0.00032);
+    hemiLight.color.setHex(0xfff1dc);
+    hemiLight.groundColor.setHex(0x7c4a2e);
+    hemiLight.intensity = 1.46;
+    sunLight.color.setHex(0xffe7bd);
+    sunLight.intensity = 2.65;
+    fillLight.color.setHex(0x9bc4e8);
+    fillLight.intensity = 0.85;
+    skyUniforms.sunDir.value.set(0.58, 0.42, -0.69).normalize();
+    skyUniforms.zenith.value.setHex(0x1f528c);
+    skyUniforms.midSky.value.setHex(0x78a8cc);
+    skyUniforms.horizon.value.setHex(0xf4cfa0);
+    skyUniforms.sunTint.value.setHex(0xffe7b3);
+    skyUniforms.cloudColor.value.setHex(0xfff2e0);
+    skyUniforms.sunPower.value = 1.0;
+    skyUniforms.cloudPower.value = 0.36;
+    renderer.toneMappingExposure = 1.02;
   } else if (isEifel) {
     scene.fog = new T.FogExp2(0xc4d8e8, 0.00028);
     hemiLight.color.setHex(0xe6f2ff);
@@ -1557,7 +1684,7 @@ function disposeGroup(group) {
   if (!group) return;
   scene.remove(group);
   group.traverse((obj) => {
-    if (obj.geometry && ![sharedBox, sharedCyl, sharedCone, sharedFoliagePlane, sharedArrowGeo].includes(obj.geometry)) {
+    if (obj.geometry && ![sharedBox, sharedCyl, sharedCone, sharedRock, sharedFoliagePlane, sharedArrowGeo].includes(obj.geometry)) {
       obj.geometry.dispose?.();
     }
     if (obj.material && !Array.isArray(obj.material)) {
@@ -1577,6 +1704,7 @@ export function setTrack(trackId = "nurburgring") {
   const isNight = track.season === "shuto-night";
   const isWinter = track.season === "winter-snow";
   const isDay = track.season === "horizon-day";
+  const isDesert = track.season === "desert-canyon";
 
   clearSkidMarks();
   disposeGroup(trackGroup);
@@ -1587,6 +1715,14 @@ export function setTrack(trackId = "nurburgring") {
   festivalFlags = [];
   startLightMeshes = [];
   paddockSpots = [];
+  chunkGroups = Array.from({ length: WORLD_CHUNKS }, () => {
+    const cg = new T.Group();
+    trackGroup.add(cg);
+    return cg;
+  });
+  chunkLoaded = Array(WORLD_CHUNKS).fill(false);
+  pendingChunkQueue = [];
+  chunkBuilderFn = null;
 
   path = [V()];
   angle = [0];
@@ -1627,12 +1763,32 @@ export function setTrack(trackId = "nurburgring") {
           ? 509
           : track.id === "frozen"
             ? 733
-            : track.id === "bayside"
-              ? 311
-              : 137;
+            : track.id === "desert"
+              ? 617
+              : track.id === "bayside"
+                ? 311
+                : 137;
   const rand = () => (seed = (seed * 16807) % 2147483647) / 2147483647;
 
-  // 1. SCULPTED 3D ELEVATION-BLENDED HEIGHTMAP TERRAIN
+  // 1. SCULPTED 3D ELEVATION-BLENDED HEIGHTMAP TERRAIN (Coupled to off-road driving physics!)
+  const fujiX = cx + rMax + 340;
+  const fujiZ = cz - rMax - 380;
+  activeTrackTerrainParams = {
+    trackId: track.id,
+    cx,
+    cz,
+    rMax,
+    minX,
+    wHalf,
+    seed,
+    isNight,
+    isWinter,
+    isSakura,
+    isEifel,
+    isDesert,
+    fujiX,
+    fujiZ,
+  };
   {
     const tSize = 3000;
     const segs = 148;
@@ -1640,49 +1796,13 @@ export function setTrack(trackId = "nurburgring") {
     tGeo.rotateX(-Math.PI / 2);
     const posAttr = tGeo.attributes.position;
     const vCount = posAttr.count;
-    const fujiX = cx + rMax + 340;
-    const fujiZ = cz - rMax - 380;
 
     for (let i = 0; i < vCount; i++) {
       const wx = posAttr.getX(i) + cx;
       const wz = posAttr.getZ(i) + cz;
       posAttr.setX(i, wx);
       posAttr.setZ(i, wz);
-
-      const near = nearestTrackSample(wx, wz);
-      const dRoad = near.dist;
-      const baseE = near.elev - 0.35;
-      if (dRoad <= wHalf + 22) {
-        posAttr.setY(i, baseE);
-        continue;
-      }
-
-      const distCtr = Math.hypot(wx - cx, wz - cz);
-      const nearBlend = smoothstep(wHalf + 22, wHalf + 118, dRoad);
-      const farBlend = smoothstep(rMax + 65, rMax + 340, distCtr);
-      const ridge = ridgedFbm(wx * 0.0024 + seed * 0.01, wz * 0.0024);
-      const detail = noise2(wx * 0.011, wz * 0.011);
-
-      let y = baseE;
-      if (isNight) {
-        y = baseE + smoothstep(rMax + 260, rMax + 620, distCtr) * (ridge * 95);
-      } else if (track.id === "bayside") {
-        const inlandMask = smoothstep(minX - 65, minX + 40, wx);
-        y = baseE + inlandMask * (nearBlend * (detail * 12) + farBlend * (ridge * 125));
-      } else {
-        const peakScale = isWinter ? 185 : isSakura ? 165 : isEifel ? 135 : 145;
-        y = baseE + nearBlend * (detail * 14 + ridge * 16) + farBlend * (ridge * peakScale);
-        if (isSakura) {
-          const dFuji = Math.hypot(wx - fujiX, wz - fujiZ);
-          if (dFuji < 620) {
-            const cone = Math.max(0, 1 - dFuji / 620);
-            const fujiMask = smoothstep(wHalf + 28, wHalf + 170, dRoad);
-            const fujiH = Math.min(340, Math.pow(cone, 1.32) * 380) * fujiMask;
-            y = Math.max(y, baseE + fujiH + detail * 5 * fujiMask);
-          }
-        }
-      }
-      posAttr.setY(i, y);
+      posAttr.setY(i, evalTerrainHeight(wx, wz));
     }
 
     tGeo.computeVertexNormals();
@@ -1691,30 +1811,36 @@ export function setTrack(trackId = "nurburgring") {
     const cLow = new T.Color(
       isWinter
         ? 0xe5eff8
-        : isNight
-          ? 0x1d232d
-          : isEifel
-            ? 0x3b5c31
-            : isSakura
-              ? 0x4b6a3b
-              : isDay
-                ? 0x4d6639
-                : 0x56614d,
+        : isDesert
+          ? 0xd6a674
+          : isNight
+            ? 0x1d232d
+            : isEifel
+              ? 0x3b5c31
+              : isSakura
+                ? 0x4b6a3b
+                : isDay
+                  ? 0x4d6639
+                  : 0x56614d,
     );
     const cMid = new T.Color(
       isWinter
         ? 0xd0e2f2
-        : isNight
-          ? 0x262e3c
-          : isEifel
-            ? 0x2e4a28
-            : isSakura
-              ? 0x3b5932
-              : isDay
-                ? 0x6f6845
-                : 0x676554,
+        : isDesert
+          ? 0xb5643c
+          : isNight
+            ? 0x262e3c
+            : isEifel
+              ? 0x2e4a28
+              : isSakura
+                ? 0x3b5932
+                : isDay
+                  ? 0x6f6845
+                  : 0x676554,
     );
-    const cRock = new T.Color(isWinter ? 0x667486 : isNight ? 0x1c2430 : 0x525962);
+    const cRock = new T.Color(
+      isWinter ? 0x667486 : isDesert ? 0x7a3b24 : isNight ? 0x1c2430 : 0x525962,
+    );
     const cSnow = new T.Color(0xf4f9ff);
     const tmpC = new T.Color();
 
@@ -1724,7 +1850,7 @@ export function setTrack(trackId = "nurburgring") {
       const altT = smoothstep(5, 65, y);
       tmpC.copy(cLow).lerp(cMid, altT);
       const rockT = smoothstep(0.88, 0.62, ny);
-      tmpC.lerp(cRock, rockT * (isNight ? 0.45 : 0.8));
+      tmpC.lerp(cRock, rockT * (isNight ? 0.45 : 0.84));
 
       if (isWinter) {
         tmpC.lerp(cSnow, smoothstep(0.55, 0.86, ny) * 0.85);
@@ -1744,7 +1870,7 @@ export function setTrack(trackId = "nurburgring") {
       new T.MeshStandardMaterial({
         vertexColors: true,
         map: terrainDetailTex,
-        roughness: isWinter ? 0.74 : 0.92,
+        roughness: isWinter ? 0.74 : isDesert ? 0.94 : 0.92,
         metalness: 0.04,
       }),
     );
@@ -1752,8 +1878,8 @@ export function setTrack(trackId = "nurburgring") {
     trackGroup.add(terrainMesh);
   }
 
-  // Coastal / Valley Lake Water cleanly outside western circuit perimeter
-  if (!isNight && !isEifel) {
+  // Coastal Ocean / Glacial Lake / Valley River Water Bodies
+  if (!isNight && !isEifel && !isDesert) {
     const waterMesh = new T.Mesh(
       new T.PlaneGeometry(2400, 4800),
       new T.MeshStandardMaterial({
@@ -1833,26 +1959,30 @@ export function setTrack(trackId = "nurburgring") {
 
   const shoulderColor = isWinter
     ? "#dbe9f7"
-    : isEifel
-      ? "#445f36"
-      : isSakura
-        ? "#526f41"
-        : isDay
-          ? "#5b6e42"
-          : isNight
-            ? "#2a313d"
-            : "#616852";
+    : isDesert
+      ? "#cfa06c"
+      : isEifel
+        ? "#445f36"
+        : isSakura
+          ? "#526f41"
+          : isDay
+            ? "#5b6e42"
+            : isNight
+              ? "#2a313d"
+              : "#616852";
   const vergeColor = isWinter
     ? "#ecf4fc"
-    : isEifel
-      ? "#37552e"
-      : isSakura
-        ? "#456337"
-        : isDay
-          ? "#4b6238"
-          : isNight
-            ? "#222933"
-            : "#4f5946";
+    : isDesert
+      ? "#b57448"
+      : isEifel
+        ? "#37552e"
+        : isSakura
+          ? "#456337"
+          : isDay
+            ? "#4b6238"
+            : isNight
+              ? "#222933"
+              : "#4f5946";
   buildStrip(-wHalf - 0.6, -rHalf - 0.12, -0.04, shoulderColor, isWinter ? 0.68 : 0.95);
   buildStrip(rHalf + 0.12, wHalf + 0.6, -0.04, shoulderColor, isWinter ? 0.68 : 0.95);
   buildStrip(-wHalf - 12, -wHalf - 0.4, -0.14, vergeColor, isWinter ? 0.78 : 0.96);
@@ -1911,9 +2041,91 @@ export function setTrack(trackId = "nurburgring") {
     map.get(geo).push([dummy.matrix.clone(), new T.Color(color)]);
   }
 
-  const isNaturalRoad = isEifel || isSakura || isWinter || isDay;
+  const isNaturalRoad = isEifel || isSakura || isWinter || isDay || isDesert;
+  const archTex = isEifel
+    ? nurbSignTex
+    : isNight
+      ? tokyoSignTex
+      : isDesert
+        ? desertSignTex
+        : festivalSignTex;
 
-  // 4. FIA RUMBLE KERBS, ARMCO W-BEAM GUARDRAILS & STAGGERED RED/WHITE TIRE WALLS
+  // 3D BRIDGES, ILLUMINATED TUNNELS, CHECKPOINT GATES & SCENIC VISTAS (Persistent core structures!)
+  for (const [bStart, bEnd] of track.bridges || []) {
+    const bridgeColor = isSakura ? 0xc8241b : isDay ? 0x8f887d : isDesert ? 0x9b5a3c : 0x5c6674;
+    for (let d = bStart; d <= bEnd; d += 5) {
+      const a = yaw(d);
+      const sl = Math.atan2(elevAt(d + 2) - elevAt(d - 2), 4);
+      const spanProg = (d - bStart) / Math.max(1, bEnd - bStart);
+      const archH = Math.sin(spanProg * Math.PI) * (isSakura ? 11.5 : 7.5);
+      for (const s of [-1, 1]) {
+        put(sharedBox, bridgeColor, point(d, s * (rHalf + 0.9), 0.72), 0.45, 1.45, 5.2, a, 0, false, sl);
+        if ((d - bStart) % 15 === 0) {
+          put(sharedBox, 0x3b434f, point(d, s * (rHalf + 1.15), -11.5), 1.35, 24.0, 1.8, a);
+        }
+        if (archH > 1.2 && (d - bStart) % 10 === 0) {
+          put(sharedBox, bridgeColor, point(d, s * (rHalf + 1.05), archH * 0.5 + 1.0), 0.36, archH, 0.36, a);
+        }
+      }
+      if (archH > 3.2 && (d - bStart) % 20 === 0) {
+        put(sharedBox, bridgeColor, point(d, 0, archH + 1.1), rHalf * 2 + 2.5, 0.45, 0.5, a);
+      }
+    }
+  }
+
+  for (const [tStart, tEnd] of track.tunnels || []) {
+    const wallCol = isDesert ? 0x7a422b : isWinter ? 0x5b6472 : 0x262d38;
+    const stripCol = isNight ? 0x55dfff : isDesert ? 0xffb86c : 0xeaf4ff;
+    for (let d = tStart; d <= tEnd; d += 8) {
+      const a = yaw(d);
+      const sl = Math.atan2(elevAt(d + 2) - elevAt(d - 2), 4);
+      for (const s of [-1, 1]) {
+        put(sharedBox, wallCol, point(d, s * (rHalf + 1.75), 3.6), 1.1, 7.6, 8.3, a, 0, false, sl);
+        // Chamfered tunnel haunch ribs
+        put(sharedBox, wallCol, point(d, s * (rHalf + 0.3), 7.25), 3.0, 0.85, 8.3, a, s * 0.42, false, sl);
+      }
+      put(sharedBox, wallCol, point(d, 0, 7.95), rHalf * 2 + 2.2, 0.95, 8.3, a, 0, false, sl);
+      if ((d - tStart) % 16 === 0) {
+        put(sharedBox, stripCol, point(d, 0, 7.4), 3.2, 0.14, 2.2, a, 0, true, sl);
+      }
+    }
+    // Massive concrete portal lintels at tunnel entry & exit
+    for (const dPort of [tStart, tEnd]) {
+      const a = yaw(dPort);
+      put(sharedBox, 0x3b424d, point(dPort, 0, 9.2), rHalf * 2 + 6.4, 2.2, 1.4, a);
+    }
+  }
+
+  // Sequential Sector Checkpoint Timing Gantries (25%, 50%, 75%)
+  for (let cp = 1; cp < CHECKPOINTS_PER_LAP; cp++) {
+    const dCp = Math.round((cp / CHECKPOINTS_PER_LAP) * trackLength);
+    if (inTunnel(track, dCp)) continue;
+    const a = yaw(dCp);
+    for (const s of [-1, 1]) {
+      put(sharedBox, 0x20252f, point(dCp, s * (rHalf + 1.9), 3.8), 0.44, 7.6, 0.44, a);
+      put(sharedBox, 0x55dfff, point(dCp, s * (rHalf + 1.65), 3.8), 0.14, 5.4, 0.14, a, 0, true);
+    }
+    const cpBoard = new T.Mesh(
+      new T.BoxGeometry(rHalf * 2 + 4.0, 0.92, 0.42),
+      new T.MeshStandardMaterial({ map: checkpointSignTex, roughness: 0.35, metalness: 0.3 }),
+    );
+    cpBoard.position.copy(point(dCp, 0, 7.25));
+    cpBoard.rotation.y = -a;
+    trackGroup.add(cpBoard);
+  }
+
+  // Scenic Viewpoint Overlook Decks & Horizon Beacons
+  for (const vista of track.vistas || []) {
+    const vx = vista.x || 0;
+    const vp = pointOnGround(vista.d, vx, 0);
+    const a = yaw(vista.d);
+    if (Math.abs(vx) > rHalf + 4) {
+      put(sharedBox, 0x2b303a, vp.clone().add(V(0, 0.2, 0)), 8.5, 0.4, 6.0, a);
+      put(sharedBox, 0xff4938, vp.clone().add(V(0, 3.4, 0)), 0.18, 6.2, 0.18, a, 0, true);
+    }
+  }
+
+  // 4. FIA RUMBLE KERBS, SELECTIVE ARMCO GUARDRAILS & STAGGERED RED/WHITE TIRE WALLS
   for (const s of [-1, 1]) {
     for (let i = 0; i < trackLength; i += 4) {
       const a = yaw(i);
@@ -1926,7 +2138,7 @@ export function setTrack(trackId = "nurburgring") {
       if (b > 1.02 || i < 95 || i > trackLength - 65) {
         put(
           sharedBox,
-          i % 8 < 4 ? (isWinter ? 0x0284c7 : 0xd92d26) : 0xf4f1ea,
+          i % 8 < 4 ? (isWinter ? 0x0284c7 : 0xff4938) : 0xf4f4f2,
           point(i, s * (rHalf + 0.52), 0.032),
           1.0,
           0.07,
@@ -1938,13 +2150,15 @@ export function setTrack(trackId = "nurburgring") {
         );
       }
 
+      if (!hasGuardrail(track, i, s)) continue;
+      if (inTunnel(track, i) || onBridge(track, i)) continue;
+
       if (isNaturalRoad) {
-        // Galvanized Armco W-beam steel barrier along wide outer perimeter
+        // Galvanized Armco W-beam steel barrier along start/finish & steep outer bends
         put(sharedBox, 0x3b434f, point(i, s * (wHalf + 0.36), 0.44), 0.12, 0.9, 0.12, a, 0, false, sl);
         put(sharedBox, isWinter ? 0xd2deea : 0xb4bcc6, point(i, s * (wHalf + 0.2), 0.68), 0.09, 0.18, 4.12, a, 0, false, sl);
         put(sharedBox, isWinter ? 0xc2d0de : 0x9aa3ae, point(i, s * (wHalf + 0.2), 0.42), 0.09, 0.16, 4.12, a, 0, false, sl);
         if (isEifel && i % 12 === 0) {
-          // Nürburgring FIA spectator catch-fence posts behind Armco
           put(sharedBox, 0x47515e, point(i, s * (wHalf + 1.15), 1.5), 0.08, 3.0, 0.08, a);
         }
       } else {
@@ -1955,7 +2169,7 @@ export function setTrack(trackId = "nurburgring") {
       if (i % 8 === 0 && (isNight || isWinter || b > 1.32)) {
         put(
           sharedBox,
-          b > 1.45 ? 0xff9e2c : s > 0 ? 0x38bdf8 : 0xf8fafc,
+          b > 1.45 ? 0xff4938 : s > 0 ? 0x55dfff : 0xf4f4f2,
           point(i, s * (wHalf + 0.1), 0.78),
           0.08,
           0.12,
@@ -1966,11 +2180,10 @@ export function setTrack(trackId = "nurburgring") {
         );
       }
 
-      // Staggered red & white endurance tire stacks behind outer Armco on heavy bends (Prompt #29!)
       if (b > 1.48 && i % 8 === 0) {
         const outSide = bVal > 0 ? -1 : 1;
         if (s === outSide) {
-          const tCol = isEifel ? (i % 16 === 0 ? 0xc8241b : 0xebe8e0) : i % 16 === 0 ? 0x2a2f38 : 0x181c22;
+          const tCol = isEifel ? (i % 16 === 0 ? 0xff4938 : 0xf4f4f2) : i % 16 === 0 ? 0x2a2f38 : 0x181c22;
           put(sharedCyl, tCol, point(i, s * (wHalf + 0.95), 0.42), 0.85, 0.84, 0.85, a);
           if (isEifel) {
             put(sharedCyl, 0x1c2026, point(i + 2, s * (wHalf + 1.55), 0.42), 0.85, 0.84, 0.85, a);
@@ -2034,7 +2247,6 @@ export function setTrack(trackId = "nurburgring") {
   for (const s of [-1, 1]) {
     put(sharedBox, 0x26303d, point(0, s * (rHalf + 2.2), 4.1), 0.68, 8.2, 0.68, yaw(0));
   }
-  const archTex = isEifel ? nurbSignTex : isNight ? tokyoSignTex : festivalSignTex;
   const archBoard = new T.Mesh(
     new T.BoxGeometry(rHalf * 2 + 4.8, 1.7, 0.85),
     new T.MeshStandardMaterial({ map: archTex, roughness: 0.38, metalness: 0.25 }),
@@ -2249,134 +2461,236 @@ export function setTrack(trackId = "nurburgring") {
     trackGroup.add(bm);
   }
 
-  // 7. DENSE MIXED FORESTS & INSTANCED VERGE GRASS (Prompts #24, #28, #34)
-  const foliageMatrices = [];
-  const foliageColors = [];
-  const grassMatrices = [];
-  const grassColors = [];
-  const treeStep = isEifel ? 8 : isNaturalRoad ? 11 : 16;
+  // 7. 8-SECTOR PROGRESSIVE CHUNKED SCENERY STREAMING (Foliage, Rocks, Mesas & Grass — zero main-thread hitch!)
+  const chunkLen = trackLength / WORLD_CHUNKS;
+  const fMatShared = new T.MeshStandardMaterial({
+    map: isSakura
+      ? foliageSakura
+      : isEifel
+        ? foliageEifel
+        : isWinter
+          ? foliageWinter
+          : isDay
+            ? foliageAutumn
+            : foliageGreen,
+    alphaTest: 0.42,
+    roughness: 0.86,
+    metalness: 0.02,
+    side: T.DoubleSide,
+  });
+  const gMatShared = new T.MeshStandardMaterial({
+    map: grassTuftTex,
+    alphaTest: 0.35,
+    roughness: 0.9,
+    metalness: 0.0,
+    side: T.DoubleSide,
+  });
+  const rockMatShared = new T.MeshStandardMaterial({
+    color: isDesert ? 0x9b4d2e : isWinter ? 0x6f7d8f : 0x5d646d,
+    roughness: 0.92,
+    metalness: 0.04,
+  });
+  const trunkMatShared = new T.MeshStandardMaterial({
+    color: 0x3b2d22,
+    roughness: 0.9,
+    metalness: 0.04,
+  });
+  const pineMatShared = new T.MeshStandardMaterial({
+    color: 0x244a36,
+    roughness: 0.84,
+    metalness: 0.04,
+  });
 
-  for (let i = 10; i < trackLength; i += treeStep) {
-    const a = yaw(i);
-    for (const s of [-1, 1]) {
-      if (rand() < (isNight ? 0.72 : isEifel ? 0.08 : 0.14)) continue;
-      const dist = wHalf + 4.4 + rand() * (isNaturalRoad ? 28 : 9);
-      const base = point(i, s * dist, -0.15);
-      if (minDistToTrackFast(base.x, base.z) < wHalf + 3.6) continue;
-      if (!isNight && !isEifel && base.x < minX - 80) continue;
+  chunkBuilderFn = (cIdx) => {
+    if (chunkLoaded[cIdx] || !chunkGroups[cIdx]) return;
+    chunkLoaded[cIdx] = true;
+    const cg = chunkGroups[cIdx];
+    const startI = Math.floor(cIdx * chunkLen);
+    const endI = Math.min(trackLength, Math.floor((cIdx + 1) * chunkLen));
+    let cSeed = (seed + cIdx * 7919) % 2147483647;
+    const cRand = () => (cSeed = (cSeed * 16807) % 2147483647) / 2147483647;
 
-      if (isWinter || (isEifel && rand() < 0.34)) {
-        const trunkH = 2.4 + rand() * 2.2;
-        const treeScale = 0.88 + rand() * 0.48;
-        put(sharedCyl, 0x3b2c20, base.clone().add(V(0, trunkH * 0.5, 0)), 0.34, trunkH, 0.34, a);
-        for (let t = 0; t < 4; t++) {
-          const rad = (4.5 - t * 0.88) * treeScale;
-          const coneH = (2.8 - t * 0.34) * treeScale;
-          const cy = trunkH + t * 1.45 * treeScale + coneH * 0.35;
-          put(sharedCone, t % 2 === 0 ? 0x1e402f : 0x29523b, base.clone().add(V(0, cy, 0)), rad, coneH, rad, a + t * 0.4);
-          if (isWinter) {
-            put(sharedCone, 0xf2f8ff, base.clone().add(V(0, cy + 0.24 * treeScale, 0)), rad * 0.82, coneH * 0.42, rad * 0.82, a + t * 0.4);
-          }
-        }
-      } else {
-        const trunkH = 3.8 + rand() * 3.8;
-        put(sharedCyl, isDay && rand() > 0.6 ? 0xcfc8be : 0x3b2d22, base.clone().add(V(0, trunkH * 0.5, 0)), 0.38, trunkH, 0.38, a);
-        const crownSize = (isEifel ? 6.4 : 5.8) + rand() * 3.8;
-        const tint = new T.Color(
-          isSakura
-            ? rand() > 0.25
-              ? 0xffeff3
-              : 0xffe0e8
-            : isEifel
-              ? rand() > 0.45
-                ? 0xdce8c8
-                : 0xc2d8b0
-              : isNight
-                ? 0x3a5248
-                : isDay
-                  ? rand() > 0.45
-                    ? 0xf2e4c8
-                    : 0xdde8cc
-                  : 0xe4dcc8,
-        );
-        for (let k = 0; k < 3; k++) {
-          dummy.position.copy(
-            base.clone().add(
-              V(
-                (rand() - 0.5) * 1.1,
-                trunkH + crownSize * (0.28 + k * 0.1),
-                (rand() - 0.5) * 1.1,
-              ),
-            ),
-          );
-          dummy.rotation.set(
-            (rand() - 0.5) * 0.2,
-            a + (k * Math.PI) / 3 + rand() * 0.4,
-            (rand() - 0.5) * 0.18,
-          );
-          const sc = crownSize * (1.06 - k * 0.12);
-          dummy.scale.set(sc, sc * 0.92, 1);
-          dummy.updateMatrix();
-          foliageMatrices.push(dummy.matrix.clone());
-          foliageColors.push(tint);
-        }
-      }
-    }
-  }
+    const foliageMatrices = [];
+    const foliageColors = [];
+    const grassMatrices = [];
+    const grassColors = [];
+    const rockMatrices = [];
+    const rockColors = [];
+    const trunkMatrices = [];
+    const pineMatrices = [];
+    const pineColors = [];
 
-  // Dense trackside grass & fern clusters along natural circuits (all pre-placed, zero pop-in!)
-  if (isEifel || isSakura || isDay) {
-    for (let i = 0; i < trackLength; i += 7) {
+    // Rock formations, coastal sea stacks & Desert Mirage sandstone mesas
+    const rockStep = isDesert ? 16 : isWinter || track.id === "bayside" ? 26 : 44;
+    for (let i = Math.max(12, startI); i < endI; i += rockStep) {
       const a = yaw(i);
       for (const s of [-1, 1]) {
-        const gDist = wHalf + 1.4 + rand() * 8.5;
-        const gp = point(i, s * gDist, 0.35);
-        if (minDistToTrackFast(gp.x, gp.z) < wHalf + 1.1) continue;
-        const sc = 1.05 + rand() * 0.95;
-        for (const rOff of [0, Math.PI * 0.5]) {
-          dummy.position.copy(gp);
-          dummy.rotation.set(0, a + rOff + rand() * 0.5, 0);
-          dummy.scale.set(sc, sc * 0.72, 1);
+        if (!isDesert && cRand() < 0.45) continue;
+        const rDist = wHalf + 8 + cRand() * 44;
+        const rp = pointOnGround(i, s * rDist, 0);
+        if (minDistToTrackFast(rp.x, rp.z) < wHalf + 6) continue;
+        const rx = isDesert ? 4.5 + cRand() * 14 : 2.2 + cRand() * 5.5;
+        const ry = isDesert ? 5.0 + cRand() * 22 : 1.6 + cRand() * 4.8;
+        const rz = isDesert ? 4.5 + cRand() * 14 : 2.2 + cRand() * 5.5;
+        dummy.position.set(rp.x, rp.y + ry * 0.35, rp.z);
+        dummy.rotation.set(cRand() * 0.3, a + cRand() * Math.PI, cRand() * 0.3);
+        dummy.scale.set(rx, ry, rz);
+        dummy.updateMatrix();
+        rockMatrices.push(dummy.matrix.clone());
+        rockColors.push(
+          new T.Color(
+            isDesert
+              ? cRand() > 0.5
+                ? 0xb55a34
+                : 0x8e4226
+              : isWinter
+                ? 0x7a8a9c
+                : 0x626a73,
+          ),
+        );
+      }
+    }
+
+    // Mixed Forests & Desert Scrub (LOD-friendly instanced chunks)
+    const treeStep = isDesert ? 28 : isEifel ? 9 : isNaturalRoad ? 12 : 18;
+    for (let i = Math.max(10, startI); i < endI; i += treeStep) {
+      const a = yaw(i);
+      for (const s of [-1, 1]) {
+        if (cRand() < (isNight ? 0.72 : isDesert ? 0.52 : isEifel ? 0.1 : 0.16)) continue;
+        const dist = wHalf + 5.0 + cRand() * (isNaturalRoad ? 34 : 10);
+        const base = pointOnGround(i, s * dist, -0.1);
+        if (minDistToTrackFast(base.x, base.z) < wHalf + 4.2) continue;
+        if (!isNight && !isEifel && !isDesert && base.x < minX - 80) continue;
+
+        if (isWinter || (isEifel && cRand() < 0.32)) {
+          const trunkH = 2.4 + cRand() * 2.2;
+          const treeScale = 0.88 + cRand() * 0.48;
+          dummy.position.set(base.x, base.y + trunkH * 0.5, base.z);
+          dummy.rotation.set(0, -a, 0);
+          dummy.scale.set(0.34, trunkH, 0.34);
           dummy.updateMatrix();
-          grassMatrices.push(dummy.matrix.clone());
-          grassColors.push(new T.Color(rand() > 0.5 ? 0xd2e4c0 : 0xb2cc9e));
+          trunkMatrices.push(dummy.matrix.clone());
+          for (let t = 0; t < 3; t++) {
+            const rad = (4.5 - t * 1.05) * treeScale;
+            const coneH = (3.0 - t * 0.4) * treeScale;
+            const cy = trunkH + t * 1.65 * treeScale + coneH * 0.35;
+            dummy.position.set(base.x, base.y + cy, base.z);
+            dummy.rotation.set(0, -a + t * 0.4, 0);
+            dummy.scale.set(rad, coneH, rad);
+            dummy.updateMatrix();
+            pineMatrices.push(dummy.matrix.clone());
+            pineColors.push(new T.Color(isWinter && t === 2 ? 0xeef6ff : t % 2 === 0 ? 0x1e402f : 0x29523b));
+          }
+        } else if (isDesert) {
+          // Desert Joshua / Canyon Cactus Silhouette
+          const hC = 2.2 + cRand() * 2.4;
+          dummy.position.set(base.x, base.y + hC * 0.5, base.z);
+          dummy.rotation.set(0, -a, 0);
+          dummy.scale.set(0.45, hC, 0.45);
+          dummy.updateMatrix();
+          pineMatrices.push(dummy.matrix.clone());
+          pineColors.push(new T.Color(0x4b6a3b));
+        } else {
+          const trunkH = 3.8 + cRand() * 3.6;
+          dummy.position.set(base.x, base.y + trunkH * 0.5, base.z);
+          dummy.rotation.set(0, -a, 0);
+          dummy.scale.set(0.38, trunkH, 0.38);
+          dummy.updateMatrix();
+          trunkMatrices.push(dummy.matrix.clone());
+          const crownSize = (isEifel ? 6.4 : 5.8) + cRand() * 3.6;
+          const tint = new T.Color(
+            isSakura
+              ? cRand() > 0.25
+                ? 0xffeff3
+                : 0xffe0e8
+              : isEifel
+                ? cRand() > 0.45
+                  ? 0xdce8c8
+                  : 0xc2d8b0
+                : isNight
+                  ? 0x3a5248
+                  : isDay
+                    ? cRand() > 0.45
+                      ? 0xf2e4c8
+                      : 0xdde8cc
+                    : 0xe4dcc8,
+          );
+          for (let k = 0; k < 2; k++) {
+            dummy.position.set(
+              base.x + (cRand() - 0.5) * 0.9,
+              base.y + trunkH + crownSize * (0.28 + k * 0.12),
+              base.z + (cRand() - 0.5) * 0.9,
+            );
+            dummy.rotation.set((cRand() - 0.5) * 0.18, a + (k * Math.PI) / 2 + cRand() * 0.35, 0);
+            const sc = crownSize * (1.04 - k * 0.1);
+            dummy.scale.set(sc, sc * 0.92, 1);
+            dummy.updateMatrix();
+            foliageMatrices.push(dummy.matrix.clone());
+            foliageColors.push(tint);
+          }
         }
       }
     }
-  }
 
-  if (foliageMatrices.length) {
-    const fMat = new T.MeshStandardMaterial({
-      map: isSakura ? foliageSakura : isEifel ? foliageEifel : isWinter ? foliageWinter : isDay ? foliageAutumn : foliageGreen,
-      alphaTest: 0.42,
-      roughness: 0.86,
-      metalness: 0.02,
-      side: T.DoubleSide,
-    });
-    const fm = new T.InstancedMesh(sharedFoliagePlane, fMat, foliageMatrices.length);
-    fm.castShadow = false;
-    fm.receiveShadow = false;
-    foliageMatrices.forEach((mtx, idx) => {
-      fm.setMatrixAt(idx, mtx);
-      fm.setColorAt(idx, foliageColors[idx]);
-    });
-    trackGroup.add(fm);
-  }
+    // Trackside Grass & Sagebrush Tufts (pre-placed cleanly per chunk)
+    if (isEifel || isSakura || isDay || isDesert) {
+      for (let i = startI; i < endI; i += 8) {
+        const a = yaw(i);
+        for (const s of [-1, 1]) {
+          const gDist = wHalf + 1.6 + cRand() * 9.5;
+          const gp = pointOnGround(i, s * gDist, 0.34);
+          if (minDistToTrackFast(gp.x, gp.z) < wHalf + 1.2) continue;
+          const sc = 1.0 + cRand() * 0.9;
+          for (const rOff of [0, Math.PI * 0.5]) {
+            dummy.position.copy(gp);
+            dummy.rotation.set(0, a + rOff + cRand() * 0.5, 0);
+            dummy.scale.set(sc, sc * 0.7, 1);
+            dummy.updateMatrix();
+            grassMatrices.push(dummy.matrix.clone());
+            grassColors.push(
+              new T.Color(
+                isDesert
+                  ? cRand() > 0.5
+                    ? 0xb89c6a
+                    : 0x8d8258
+                  : cRand() > 0.5
+                    ? 0xd2e4c0
+                    : 0xb2cc9e,
+              ),
+            );
+          }
+        }
+      }
+    }
 
-  if (grassMatrices.length) {
-    const gMat = new T.MeshStandardMaterial({
-      map: grassTuftTex,
-      alphaTest: 0.35,
-      roughness: 0.9,
-      metalness: 0.0,
-      side: T.DoubleSide,
-    });
-    const gm = new T.InstancedMesh(sharedFoliagePlane, gMat, grassMatrices.length);
-    grassMatrices.forEach((mtx, idx) => {
-      gm.setMatrixAt(idx, mtx);
-      gm.setColorAt(idx, grassColors[idx]);
-    });
-    trackGroup.add(gm);
+    const addInst = (geo, mat, mats, cols, castSh = false) => {
+      if (!mats.length) return;
+      const im = new T.InstancedMesh(geo, mat, mats.length);
+      im.castShadow = castSh;
+      im.receiveShadow = !castSh;
+      mats.forEach((mtx, idx) => {
+        im.setMatrixAt(idx, mtx);
+        if (cols) im.setColorAt(idx, cols[idx]);
+      });
+      im.computeBoundingSphere();
+      im.updateMatrix();
+      im.matrixAutoUpdate = false;
+      cg.add(im);
+    };
+
+    addInst(sharedRock, rockMatShared, rockMatrices, rockColors, false);
+    addInst(sharedCyl, trunkMatShared, trunkMatrices, null, false);
+    addInst(sharedCone, pineMatShared, pineMatrices, pineColors, false);
+    addInst(sharedFoliagePlane, fMatShared, foliageMatrices, foliageColors, false);
+    addInst(sharedFoliagePlane, gMatShared, grassMatrices, grassColors, false);
+  };
+
+  // Synchronously load immediate start sector + adjacent sectors [0, 1, 7]; stream rest progressively!
+  for (const firstChunk of [0, 1, WORLD_CHUNKS - 1]) {
+    chunkBuilderFn(firstChunk);
+  }
+  for (let c = 2; c < WORLD_CHUNKS - 1; c++) {
+    pendingChunkQueue.push(c);
   }
 
   // Streetlamps & Overhead Highway Sign Gantries
@@ -3280,13 +3594,13 @@ export function draw(
     const rig = ensureVehicle(slotId, c.cfg ?? c.livery ?? c.id, c.id === myId);
     rig.root.visible = true;
 
-    const pos = point(c.d, c.x, wipeHop);
-    const driftYaw = c.driftAngle || 0;
+    const pos = pointOnGround(c.d, c.x, wipeHop);
+    const driftYaw = c.yawOffset || c.driftAngle || 0;
     const heading =
       baseYaw +
       driftYaw +
       wipeSpin +
-      Math.atan2(c.dx || 0, Math.max(18, c.v || 18)) * 0.14;
+      Math.atan2(c.dx || 0, Math.max(18, Math.abs(c.v) || 18)) * 0.14;
     rig.root.position.copy(pos);
     rig.root.rotation.set(slopePitch, -heading, -roadBank, "YXZ");
 
@@ -3305,14 +3619,15 @@ export function draw(
 
     const wheelSpinSpeed = menu && garageFocus === "wheels" ? 4.5 : (c.v || 0) / 0.345;
     rig.wheelAngle -= wheelSpinSpeed * vfxDt;
-    for (const w of rig.wheels) {
+    for (let wi = 0; wi < rig.wheels.length; wi++) {
+      const w = rig.wheels[wi];
       w.spinGroup.rotation.x = rig.wheelAngle;
+      w.knuckle.position.y = w.y + (c.susp ? c.susp[wi] || 0 : 0);
       if (w.front) {
-        // Authentic drift counter-steering: front wheels visibly steer down the road tangent!
         w.knuckle.rotation.y =
           menu && garageFocus === "wheels"
             ? 0
-            : -(c.steerAngle || 0) + driftYaw * 0.72;
+            : -(c.steerAngle || 0) + driftYaw * 0.65;
       }
     }
 
@@ -3381,7 +3696,7 @@ export function draw(
             ? Math.min(1, c.v / 85)
             : Math.min(1, (c.slip || 0.38) + (c.braking ? 0.35 : 0));
         for (const side of [-0.9, 0.9]) {
-          spawnSmoke(point(c.d - 1.35, c.x + side, 0.24), surf, smokeInt);
+          spawnSmoke(pointOnGround(c.d - 1.35, c.x + side, 0.24), surf, smokeInt);
         }
       }
     }
@@ -3391,7 +3706,43 @@ export function draw(
   stepSparks(vfxDt);
 
   const player = cars.find((v) => !v.traffic && v.id === myId) || cars[0];
-  const playerPos = point(player.d, player.x, 0);
+  const playerPos = pointOnGround(player.d, player.x, 0);
+
+  // Predictive 8-Sector World Chunk Streaming & Distance Culling (zero main-thread spikes!)
+  if (chunkGroups.length === WORLD_CHUNKS && chunkBuilderFn) {
+    const curChunk = Math.floor((wrap(player.d) / Math.max(1, trackLength)) * WORLD_CHUNKS) % WORLD_CHUNKS;
+    const ahead1 = (curChunk + 1) % WORLD_CHUNKS;
+    const ahead2 = (curChunk + 2) % WORLD_CHUNKS;
+    if (!chunkLoaded[curChunk]) chunkBuilderFn(curChunk);
+    else if (!chunkLoaded[ahead1]) chunkBuilderFn(ahead1);
+    else if (!chunkLoaded[ahead2]) chunkBuilderFn(ahead2);
+    else if (pendingChunkQueue.length) {
+      const nextChunk = pendingChunkQueue.shift();
+      if (nextChunk !== undefined && !chunkLoaded[nextChunk]) chunkBuilderFn(nextChunk);
+    }
+    const maxSectorSpan = graphicsQuality === "battery" || graphicsQuality === "low" ? 2 : 3;
+    let activeChunks = 0;
+    for (let ci = 0; ci < WORLD_CHUNKS; ci++) {
+      const diff = Math.abs(ci - curChunk);
+      const circDist = Math.min(diff, WORLD_CHUNKS - diff);
+      const vis = circDist <= maxSectorSpan;
+      chunkGroups[ci].visible = vis;
+      if (vis) activeChunks++;
+    }
+    window.__TOPRACING_STATS__ = {
+      calls: renderer.info.render.calls,
+      triangles: renderer.info.render.triangles,
+      textures: renderer.info.memory.textures,
+      geometries: renderer.info.memory.geometries,
+      activeChunks,
+      loadedChunks: chunkLoaded.filter(Boolean).length,
+      totalChunks: WORLD_CHUNKS,
+      dpr: Number(renderer.getPixelRatio().toFixed(2)),
+      quality: graphicsQuality,
+      trackId: currentTrackId,
+      weather: weatherMode,
+    };
+  }
   stepWeather(vfxDt, playerPos, track.season);
   stepAeroAndRing(vfxDt, player, menu, time);
 
@@ -3404,9 +3755,9 @@ export function draw(
   sunLight.target.position.set(snapX, snapY, snapZ);
   sunLight.target.updateMatrixWorld();
 
-  headSpot.intensity = isNight ? 22 : 2.5;
-  headSpot.position.copy(point(player.d + 1.8, player.x, 0.75));
-  headSpot.target.position.copy(point(player.d + 26, player.x, 0.1));
+  headSpot.intensity = isNight || player.inTunnel ? 24 : 2.5;
+  headSpot.position.copy(pointOnGround(player.d + 1.8, player.x, 0.75));
+  headSpot.target.position.copy(pointOnGround(player.d + 26, player.x, 0.1));
   headSpot.target.updateMatrixWorld();
 
   if (menu) {
@@ -3517,14 +3868,14 @@ export function draw(
         Math.sin(time * 58);
       const distBack = (isFar ? 7.35 : 5.45) + speedPull;
       cam.position.copy(
-        point(
+        pointOnGround(
           player.d - distBack,
           player.x * 0.92 - camLatSmooth + camDriftSmooth - tdDir * 2.5 * tdCam + shake * 0.6,
           (isFar ? 2.55 : 1.82) - tdCam * 0.38 + shake,
         ),
       );
       cam.lookAt(
-        point(
+        pointOnGround(
           player.d + (isFar ? 14 : 11) - tdCam * 2.0,
           player.x * 0.85 + tdDir * 2.2 * tdCam,
           (isFar ? 1.08 : 0.96) - tdCam * 0.06,

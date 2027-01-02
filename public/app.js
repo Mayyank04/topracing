@@ -1723,7 +1723,7 @@ if (location.hostname === "127.0.0.1" || location.hostname === "localhost") {
     $("driver-name").value = profile.name;
     setDriverPlate(profile.num, profile.name);
   }
-  if (qaTrack && ["nurburgring", "hakone", "tokyo", "frozen", "derwent", "bayside"].includes(qaTrack)) {
+  if (qaTrack && ["nurburgring", "hakone", "tokyo", "frozen", "derwent", "bayside", "desert"].includes(qaTrack)) {
     selectedTrack = qaTrack;
   }
   if (qaWeather && ["clear", "wet", "overcast"].includes(qaWeather)) {
