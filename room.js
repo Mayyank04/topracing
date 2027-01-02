@@ -1,19 +1,22 @@
 import {
-  GRID_SIZE,
   LEVELS,
   LIVERIES,
   TRACKS,
   VEHICLES,
+  WEATHERS,
   decodeCarConfig,
   encodeCarConfig,
   grid,
   normalizeCarConfig,
+  normalizeWeather,
   sanitizeDriverName,
   sanitizeDriverNumber,
-  step,
+  stepFixed,
 } from "./race.js";
 
-const WEATHERS = ["clear", "wet", "overcast"];
+const HOLD_MS = 45000;
+const RATE_WINDOW_MS = 1000;
+const MAX_MSG_PER_WINDOW = 48;
 
 function r2(v) {
   return Math.round((Number(v) || 0) * 100) / 100;
@@ -23,24 +26,69 @@ function r3(v) {
   return Math.round((Number(v) || 0) * 1000) / 1000;
 }
 
+function makeToken() {
+  if (globalThis.crypto && typeof globalThis.crypto.randomUUID === "function") {
+    return globalThis.crypto.randomUUID();
+  }
+  const bytes = new Uint8Array(16);
+  globalThis.crypto.getRandomValues(bytes);
+  let out = "";
+  for (let i = 0; i < bytes.length; i++) {
+    out += bytes[i].toString(16).padStart(2, "0");
+  }
+  return out;
+}
+
 export class Room {
-  constructor() {
+  constructor(opts) {
     this.users = new Map();
+    this.rateState = new Map();
     this.seatLiveries = {};
     this.seatConfigs = {};
     this.playerNames = {};
     this.playerNums = {};
+    this.seatTokens = {};
+    this.heldSeats = new Map();
+    this.ready = {};
     this.inputs = {};
+    this.lastSeq = {};
+    this.lastAck = {};
     this.phase = "lobby";
     this.trackId = "nurburgring";
     this.weather = "clear";
     this.level = 2;
-    this.fillBots = false; // Zero forced AI slots in multiplayer by default!
+    this.maxPlayers = 4;
+    this.isPublic = false;
+    this.code = (opts && opts.code) || "";
+    this.onSync = (opts && opts.onSync) || null;
     this.cars = [];
     this.time = 0;
+    this.physState = { clock: 0, accum: 0 };
     this.last = 0;
     this.timer = null;
     this.expiry = null;
+  }
+
+  allSeatIds() {
+    const set = new Set(this.users.values());
+    for (const held of this.heldSeats.values()) {
+      set.add(held.id);
+    }
+    return [...set].sort((a, b) => a - b);
+  }
+
+  occupiedCount() {
+    return this.allSeatIds().length;
+  }
+
+  syncMatchmaker() {
+    if (!this.isPublic || typeof this.onSync !== "function") return;
+    this.onSync({
+      code: this.code,
+      count: this.occupiedCount(),
+      maxPlayers: this.maxPlayers,
+      phase: this.phase,
+    });
   }
 
   send(data) {
@@ -54,7 +102,9 @@ export class Room {
     this.send({
       p: "m",
       phase: this.phase,
-      ids: [...this.users.values()],
+      ids: this.allSeatIds(),
+      maxPlayers: this.maxPlayers,
+      ready: this.ready,
       seatLiveries: this.seatLiveries,
       seatConfigs: this.seatConfigs,
       playerNames: this.playerNames,
@@ -62,17 +112,16 @@ export class Room {
       trackId: this.trackId,
       weather: this.weather,
       level: this.level,
-      fillBots: this.fillBots,
       cars: this.cars,
       time: r2(this.time),
     });
   }
 
   tickState() {
-    // Ultra-compact 20 Hz delta packet (>80% smaller than full JSON objects -> eliminates MP lag!)
     this.send({
       p: "t",
       t: r2(this.time),
+      ack: this.lastAck,
       c: this.cars.map((v) => [
         v.id,
         r2(v.d),
@@ -95,20 +144,46 @@ export class Room {
         r2(v.bestLap),
         r2(v.time),
         r2(v.driftAngle || 0),
+        v.nextCp || 0,
       ]),
     });
   }
 
-  join(s, create) {
-    if (create && this.users.size) return "Room code already in use";
-    if (!create && !this.users.size) return "Room not found";
+  join(s, create, opts) {
+    const o = opts || {};
+    const token = typeof o.reconnectToken === "string" ? o.reconnectToken.trim() : "";
+
+    if (token && this.heldSeats.has(token)) {
+      const held = this.heldSeats.get(token);
+      clearTimeout(held.timer);
+      this.heldSeats.delete(token);
+      this.users.set(s, held.id);
+      this.rateState.set(s, { winStart: Date.now(), count: 0 });
+      this.expireLobby();
+      s.send(JSON.stringify({ id: held.id, reconnectToken: token }));
+      this.syncMatchmaker();
+      this.state();
+      return;
+    }
+
+    const totalSeats = this.occupiedCount();
+    if (create && totalSeats) return "Room code already in use";
+    if (!create && !totalSeats) return "Room not found";
     if (this.phase === "race") return "Race already in progress";
-    if (this.users.size >= GRID_SIZE) return "Room is full";
-    const used = [...this.users.values()];
-    const id = Array.from({ length: GRID_SIZE }, (_, i) => i).find(
+    if (totalSeats >= this.maxPlayers) return "Room is full";
+
+    if (create && o.isPublic) this.isPublic = true;
+    const used = this.allSeatIds();
+    const id = Array.from({ length: this.maxPlayers }, (_, i) => i).find(
       (i) => !used.includes(i),
     );
+    if (id === undefined) return "Room is full";
+
+    const newToken = makeToken();
     this.users.set(s, id);
+    this.rateState.set(s, { winStart: Date.now(), count: 0 });
+    this.seatTokens[id] = newToken;
+    this.ready[id] = false;
     const defCfg = normalizeCarConfig({
       model: id % VEHICLES.length,
       paint: id % LIVERIES.length,
@@ -118,7 +193,8 @@ export class Room {
     this.playerNames[id] = "Driver " + (id + 1);
     this.playerNums[id] = sanitizeDriverNumber(id + 1);
     this.expireLobby();
-    s.send(JSON.stringify({ id }));
+    s.send(JSON.stringify({ id, reconnectToken: newToken }));
+    this.syncMatchmaker();
     this.state();
   }
 
@@ -133,42 +209,120 @@ export class Room {
     this.expiry?.unref?.();
   }
 
-  leave(s) {
-    const id = this.users.get(s);
-    if (id === undefined) return;
-    this.users.delete(s);
+  purgeSeat(id) {
+    const token = this.seatTokens[id];
+    if (token && this.heldSeats.has(token)) {
+      clearTimeout(this.heldSeats.get(token).timer);
+      this.heldSeats.delete(token);
+    }
+    delete this.seatTokens[id];
     delete this.seatLiveries[id];
     delete this.seatConfigs[id];
     delete this.playerNames[id];
     delete this.playerNums[id];
+    delete this.ready[id];
     delete this.inputs[id];
+    delete this.lastSeq[id];
+    delete this.lastAck[id];
     this.cars = this.cars.filter((c) => c.id !== id);
-    if (!this.users.size) {
+  }
+
+  leave(s) {
+    const id = this.users.get(s);
+    if (id === undefined) return;
+    this.users.delete(s);
+    this.rateState.delete(s);
+
+    const token = this.seatTokens[id];
+    const hasLiveCar = this.phase === "race" && this.cars.some((c) => c.id === id);
+
+    if (hasLiveCar && token) {
+      delete this.inputs[id];
+      const timer = setTimeout(() => {
+        if (!this.heldSeats.has(token)) return;
+        this.heldSeats.delete(token);
+        this.purgeSeat(id);
+        if (!this.users.size && !this.heldSeats.size) {
+          this.stop();
+          this.phase = "lobby";
+          this.cars = [];
+          this.syncMatchmaker();
+          return;
+        }
+        if (this.phase === "race") {
+          if (!this.cars.length || this.cars.every((c) => c.time)) {
+            this.stop();
+          }
+        }
+        this.syncMatchmaker();
+        this.state();
+      }, HOLD_MS);
+      timer?.unref?.();
+      this.heldSeats.set(token, { id, timer, expiresAt: Date.now() + HOLD_MS });
+      this.syncMatchmaker();
+      return;
+    }
+
+    this.purgeSeat(id);
+    if (!this.users.size && !this.heldSeats.size) {
       this.stop();
       this.phase = "lobby";
       this.cars = [];
+      this.syncMatchmaker();
       return;
     }
     if (this.phase === "race") {
-      const remainingHumans = this.cars.filter((c) => !c.bot);
-      if (!remainingHumans.length || remainingHumans.every((c) => c.time)) {
+      if (!this.cars.length || this.cars.every((c) => c.time)) {
         this.stop();
       }
     }
     this.expireLobby();
+    this.syncMatchmaker();
     this.state();
   }
 
+  allowRate(s) {
+    const now = Date.now();
+    let rec = this.rateState.get(s);
+    if (!rec || now - rec.winStart >= RATE_WINDOW_MS) {
+      rec = { winStart: now, count: 0 };
+      this.rateState.set(s, rec);
+    }
+    rec.count += 1;
+    return rec.count <= MAX_MSG_PER_WINDOW;
+  }
+
   receive(s, msg) {
-    if (!this.users.has(s) || typeof msg !== "string" || msg.length > 64) return;
+    if (!this.users.has(s) || typeof msg !== "string" || msg.length > 128) return;
+    if (!this.allowRate(s)) return;
     const seatId = this.users.get(s);
     const isHost = s === this.users.keys().next().value;
 
-    // High-frequency analog input packet: "i:throttle,brake,steer,flags"
+    // Sequence-numbered timestamped input: "i:<seq>,<ts>,<thr>,<brk>,<str>,<flags>"
+    // Also supports legacy 4-field analog input: "i:<thr>,<brk>,<str>,<flags>"
     if (msg.startsWith("i:")) {
       const parts = msg.slice(2).split(",");
+      if (parts.length >= 6) {
+        const seq = Number(parts[0]);
+        if (!Number.isInteger(seq) || seq <= 0) return;
+        if (seq <= (this.lastSeq[seatId] || 0)) return;
+        this.lastSeq[seatId] = seq;
+        this.lastAck[seatId] = seq;
+        const flags = (Number(parts[5]) || 0) & 511;
+        this.inputs[seatId] = {
+          throttle: Math.max(0, Math.min(1, Number(parts[2]) || 0)),
+          brake: Math.max(0, Math.min(1, Number(parts[3]) || 0)),
+          steer: Math.max(-1, Math.min(1, Number(parts[4]) || 0)),
+          boost: !!(flags & 16),
+          handbrake: !!(flags & 32),
+          reset: !!(flags & 64),
+          shiftUp: !!(flags & 128),
+          shiftDown: !!(flags & 256),
+        };
+        return;
+      }
       if (parts.length >= 4) {
-        const flags = Number(parts[3]) || 0;
+        const flags = (Number(parts[3]) || 0) & 511;
         this.inputs[seatId] = {
           throttle: Math.max(0, Math.min(1, Number(parts[0]) || 0)),
           brake: Math.max(0, Math.min(1, Number(parts[1]) || 0)),
@@ -186,6 +340,14 @@ export class Room {
     // Legacy compact bitmask input
     if (/^\d{1,3}$/.test(msg)) {
       this.inputs[seatId] = Number(msg) & 511;
+      return;
+    }
+
+    if (msg === "ready:1" || msg === "ready:0") {
+      if (this.phase !== "race") {
+        this.ready[seatId] = msg === "ready:1";
+        this.state();
+      }
       return;
     }
 
@@ -232,9 +394,19 @@ export class Room {
     }
 
     if (msg.startsWith("weather:") && isHost && this.phase !== "race") {
-      const nextW = msg.slice(8);
-      if (WEATHERS.includes(nextW)) {
-        this.weather = nextW;
+      const rawW = msg.slice(8);
+      if (WEATHERS.includes(rawW) || rawW === "wet") {
+        this.weather = normalizeWeather(rawW);
+        this.state();
+      }
+      return;
+    }
+
+    if (msg.startsWith("seats:") && isHost && this.phase !== "race") {
+      const n = Number(msg.slice(6));
+      if ((n === 4 || n === 6) && n >= this.occupiedCount()) {
+        this.maxPlayers = n;
+        this.syncMatchmaker();
         this.state();
       }
       return;
@@ -249,56 +421,28 @@ export class Room {
       return;
     }
 
-    if (msg.startsWith("bots:") && isHost && this.phase !== "race") {
-      this.fillBots = msg === "bots:1";
-      this.state();
-      return;
-    }
-
-    // Host can start immediately with 1+ human drivers (no forced AI bots required!)
+    // Human-only launch (ZERO AI bots in multiplayer!)
     if (msg === "start" && this.phase !== "race" && isHost && this.users.size >= 1) {
-      const humanIds = [...this.users.values()];
-      const takenPaints = new Set(
-        humanIds.map(
-          (id) => (this.seatConfigs[id]?.paint ?? this.seatLiveries[id] ?? id) % LIVERIES.length,
-        ),
-      );
+      const humanIds = [...this.users.values()].sort((a, b) => a - b);
       const gridCars = humanIds.map((id) =>
         grid(id, false, this.seatConfigs[id] || normalizeCarConfig(this.seatLiveries[id] ?? id)),
       );
-      if (this.fillBots) {
-        const freePaints = LIVERIES.map((_, i) => i).filter((i) => !takenPaints.has(i));
-        let freeCursor = 0;
-        for (let slot = 0; slot < GRID_SIZE; slot++) {
-          if (!humanIds.includes(slot)) {
-            const paint =
-              freeCursor < freePaints.length ? freePaints[freeCursor++] : slot % LIVERIES.length;
-            gridCars.push(
-              grid(slot, true, {
-                model: slot % VEHICLES.length,
-                paint,
-                finish: slot % 2 === 0 ? 0 : 1,
-                rim: slot % 3,
-                caliper: slot % 4,
-                wing: slot % 3,
-                tune: 0,
-                stance: 1,
-                wheel: slot % 5,
-                booster: slot % 4,
-              }),
-            );
-          }
-        }
-      }
-      gridCars.sort((a, b) => a.id - b.id);
       this.cars = gridCars;
       this.phase = "race";
       this.expireLobby();
       this.time = -3;
+      this.physState = { clock: -3, accum: 0 };
       this.inputs = {};
+      this.lastSeq = {};
+      this.lastAck = {};
+      for (const id of humanIds) {
+        this.ready[id] = false;
+      }
       this.last = Date.now();
       clearInterval(this.timer);
       this.timer = setInterval(() => this.tick(), 50);
+      this.timer?.unref?.();
+      this.syncMatchmaker();
       this.state();
       return;
     }
@@ -307,27 +451,62 @@ export class Room {
   stop() {
     clearInterval(this.timer);
     this.timer = null;
+    for (const held of this.heldSeats.values()) {
+      clearTimeout(held.timer);
+    }
+    if (!this.users.size) {
+      this.heldSeats.clear();
+    }
     this.phase = "results";
+    for (const id of Object.keys(this.ready)) {
+      this.ready[id] = false;
+    }
     this.expireLobby();
+    this.syncMatchmaker();
+  }
+
+  destroy() {
+    clearInterval(this.timer);
+    clearTimeout(this.expiry);
+    this.timer = null;
+    this.expiry = null;
+    for (const held of this.heldSeats.values()) {
+      clearTimeout(held.timer);
+    }
+    this.heldSeats.clear();
   }
 
   tick() {
     const now = Date.now();
-    let delta = Math.min(0.25, (now - this.last) / 1000);
+    const delta = Math.min(0.25, Math.max(0.001, (now - this.last) / 1000));
     this.last = now;
-    while (delta > 0) {
-      const dt = Math.min(delta, 1 / 60);
-      this.time += dt;
-      delta -= dt;
-      if (this.time > 0) {
-        step(this.cars, this.inputs, dt, this.time, this.trackId, {
+
+    if (this.time < 0) {
+      const pre = Math.min(delta, -this.time);
+      this.time += pre;
+      const post = delta - pre;
+      this.physState.clock = this.time;
+      if (post > 0) {
+        stepFixed(this.cars, this.inputs, post, this.physState, this.trackId, {
           level: this.level,
+          laps: TRACKS[this.trackId].laps,
           weather: this.weather,
+          boostAllowed: true,
         });
+        this.time = this.physState.clock;
       }
+    } else {
+      this.physState.clock = this.time;
+      stepFixed(this.cars, this.inputs, delta, this.physState, this.trackId, {
+        level: this.level,
+        laps: TRACKS[this.trackId].laps,
+        weather: this.weather,
+        boostAllowed: true,
+      });
+      this.time = this.physState.clock;
     }
-    const humans = this.cars.filter((c) => !c.bot);
-    if (!humans.length || humans.every((c) => c.time) || this.time > 260) {
+
+    if (!this.cars.length || this.cars.every((c) => c.time) || this.time > 260) {
       this.stop();
       this.state();
       return;

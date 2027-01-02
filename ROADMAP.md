@@ -1,0 +1,24 @@
+# Top Racing — Project Horizon Evolution Roadmap
+
+**Branch:** `feat/horizon-evolution`  
+**Rollback Baseline Tag:** `v1.0-baseline` (commit `0fd3505`)  
+**Production Frontend:** `https://topracing.cv` (Vercel, synced from `main`)  
+**Production Multiplayer / Mirror:** `https://kumori-racing.kumori-racing.workers.dev` (Cloudflare Workers + `RaceRoom` SQLite Durable Object)
+
+---
+
+## Phase Structure & Measurable Acceptance Criteria
+
+| Phase | Codename | Core Scope | Acceptance Criteria |
+|---|---|---|---|
+| **00** | Audit & Baseline | Full repo/live audit, Chrome CDP benchmark (`scripts/bench-e2e.mjs`), safe branch + rollback tag, 7 baseline docs. | `v1.0-baseline` tag exists, `npm test` passes, measured P50/P95/P99 & baseline screenshots recorded. |
+| **01** | Project Velocity | Fixed `1/120s` physics + interpolation, simcade mass/CoG/inertia, 4-corner suspension, torque curve, reverse gear, ABS/TCS/drivetrain (`RWD`/`AWD`/`FWD`), velocity-coupled drift, `W`/`ArrowUp` non-stacking, free off-road across 7 surfaces, 4 sequential checkpoints. | All physics, drift, reverse, off-road, checkpoint, frame-rate invariance, and 0-backtick tests pass in `test.js`. |
+| **02** | Project World | 7 original environments (Apex Circuit, Sakura Summit, Neon District, Pacific Run, Alpine Rush, Emerald Valley, Desert Mirage), 3D bridges, illuminated tunnels, water bodies, rock formations, multi-detail asphalt, 8-sector chunk streaming & 2-tier foliage LOD. | Continuous max-speed traversal across all 7 maps with 0 holes/NaNs, 0 console errors, bounded draw calls. |
+| **03** | Project Reality | 10 original non-trademarked vehicle archetypes across classes, separated 4-corner suspension/wheels/rotors/calipers, PBR materials (clearcoat, carbon, aluminium, glass, dirt/wetness, reverse lights), 2-tier vehicle LODs, 9 weather & time-of-day presets. | All 10 cars and all 9 weather/time presets render cleanly with 0 WebGL errors. |
+| **04** | Project Pulse | 9 cameras (Standard/Close/Far Chase, Hood, Bumper, 540° Cockpit, Cinematic, Replay, Garage Orbit), cinematic events, pooled VFX, 7-bus RTPC WebAudio engine (10 car profiles + EV whine + off-road scrub + tunnel acoustics), 5-station instrumental radio. | All 9 camera modes, 7 audio buses, and 5 radio stations verified without errors or MP slow-mo interference. |
+| **05** | Project Identity | Obsidian/Titanium/Porcelain/Vermilion/Cyan motorsport editorial UI, self-hosted Barlow Condensed + Space Grotesk + JetBrains Mono, 3D garage with live preview/apply/save presets & performance upgrades, minimal HUD, accessibility (remapping, text scale, reduced motion, shake slider, color-independent cues). | `impeccable detect` & `copy-lint.mjs` report 0 warnings/errors; zero placeholder controls. |
+| **06** | Project Rival | Authoritative Cloudflare Worker + `RaceRoom` DO netcode, 4–6 human-only rooms (0 forced AI bots), `/matchmake` public matchmaking, Ready toggle, sequence-numbered inputs, snapshot buffering & reconciliation, mid-race token reconnection, spectator & rematch, `scripts/net-bench.mjs` 50–200 ms latency/loss/jitter suite. | `npm run test:net` passes across 4-player + multi-room 50/100/150/200 ms RTT, 5% packet loss, ±30 ms jitter & reconnect. |
+| **07** | Project Legacy | 10 complete playable modes (Free Roam, Time Trial, Circuit, Sprint, Drift Challenge, Checkpoint Challenge, Rally, Multiplayer, Ghost Race, Custom), fair progression (XP, levels, credits, mastery, 16 achievements, 12-event Career Tour), compact interpolated Ghost Car, Solo Photo Mode with PNG export. | All 10 modes, ghost replay, progression persistence, and Photo Mode PNG export verified programmatically. |
+| **08** | Project Universal | Cross-platform desktop/mobile controls (large pedals, buttons/pad/virtual wheel/tilt, position offset, safe areas), W3C Gamepad API (deadzone slider, remapping, menu navigation, disconnect pause, rumble), 6 graphics presets (`Battery Saver` to `Ultra` + `Auto`). | Verified across `1440×900`, `1280×800`, `768×1024`, `390×844`, `360×800` viewports with 0 overflow. |
+| **09** | Project Apex | Prune 9 unused Three.js postprocessing/shader vendor files from `build.js` & `offline.js`, shader precompile on track load, zero hot-loop allocations, 6-race memory stability check, measured before/after P50/P95/P99 frame times. | Zero memory leak across 6 consecutive races; measured P50/P95/P99 frame times documented in `PERFORMANCE_REPORT.md`. |
+| **10** | QA, Security & Release | Full E2E (`bench-e2e.mjs --mode=full`), 3-pass multi-viewport visual audit inspecting every screenshot, security audit, preview branch push + Cloudflare asset/Worker deploy + live production verification (`topracing.cv` + `wss://kumori-racing.kumori-racing.workers.dev`), `DEPLOYMENT.md`, `CHANGELOG.md`. | All tests pass, 3 visual passes complete, live HTTPS + WS verified, rollback verified. |

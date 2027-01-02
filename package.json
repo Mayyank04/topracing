@@ -7,6 +7,8 @@
     "offline": "node offline.js",
     "start": "node local.js",
     "test": "node --test test.js",
+    "test:net": "node scripts/net-bench.mjs",
+    "test:e2e": "node scripts/bench-e2e.mjs --mode=full",
     "deploy": "npm run build && npx wrangler@4 deploy"
   },
   "dependencies": {
