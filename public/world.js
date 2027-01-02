@@ -84,15 +84,16 @@ function initPostProcessing() {
   try {
     const rt = new T.WebGLRenderTarget(Math.max(1, innerWidth), Math.max(1, innerHeight), {
       type: T.HalfFloatType,
-      samples: 2,
+      samples: 0,
     });
     composer = new EffectComposer(renderer, rt);
     composer.addPass(new RenderPass(scene, cam));
+    // Half-resolution HDR bloom mip chain (standard AAA optimization — identical soft glow at ~4x lower GPU fill cost!)
     bloomPass = new UnrealBloomPass(
-      new T.Vector2(Math.max(1, innerWidth), Math.max(1, innerHeight)),
-      0.21, // restrained selective strength
-      0.32, // tight bloom radius
-      1.08, // high HDR threshold — blooms LEDs, brake rotors & specular sun peaks ONLY, never asphalt!
+      new T.Vector2(Math.max(1, Math.floor(innerWidth * 0.5)), Math.max(1, Math.floor(innerHeight * 0.5))),
+      0.21,
+      0.32,
+      1.08,
     );
     composer.addPass(bloomPass);
     composer.addPass(new OutputPass());
@@ -104,7 +105,7 @@ function initPostProcessing() {
 
 function shouldUseBloom() {
   const eff = graphicsQuality === "auto" ? detectAutoGraphicsQuality() : graphicsQuality;
-  return !!composer && (eff === "high" || eff === "ultra" || photoState.active || studioStageActive);
+  return !!composer && (eff === "ultra" || photoState.active || studioStageActive);
 }
 
 function resize() {
@@ -116,7 +117,9 @@ function resize() {
   if (composer) {
     composer.setPixelRatio(dpr);
     composer.setSize(innerWidth, innerHeight);
-    if (bloomPass) bloomPass.resolution.set(Math.max(1, innerWidth), Math.max(1, innerHeight));
+    if (bloomPass) {
+      bloomPass.resolution.set(Math.max(1, Math.floor(innerWidth * 0.5)), Math.max(1, Math.floor(innerHeight * 0.5)));
+    }
   }
 }
 initPostProcessing();
@@ -216,10 +219,22 @@ scene.add(sky);
 
 // Seasonal HDR PMREM Reflection Map
 const pmrem = new T.PMREMGenerator(renderer);
+let envRT = null;
 let envTex = null;
+let envCacheKey = "";
 
 function buildEnvironment(season, isWet) {
-  if (envTex) envTex.dispose();
+  const key = `${season}:${isWet ? 1 : 0}`;
+  if (envCacheKey === key && envTex) {
+    scene.environment = envTex;
+    return;
+  }
+  envCacheKey = key;
+  if (envRT) {
+    envRT.dispose();
+    envRT = null;
+  }
+  envTex = null;
   const envScene = new T.Scene();
   const isStudio = season === "studio";
   const palette = isStudio
@@ -300,11 +315,17 @@ function buildEnvironment(season, isWet) {
     }
   }
 
-  const rt = pmrem.fromScene(envScene, 0.025);
-  envTex = rt.texture;
+  envRT = pmrem.fromScene(envScene, 0.025);
+  envTex = envRT.texture;
   scene.environment = envTex;
-  dome.geometry.dispose();
-  dome.material.dispose();
+  // Dispose every temporary envScene geometry & material so track/weather switches leak 0 GPU objects!
+  envScene.traverse((obj) => {
+    if (obj.geometry) obj.geometry.dispose();
+    if (obj.material) {
+      if (Array.isArray(obj.material)) obj.material.forEach((m) => m.dispose());
+      else obj.material.dispose();
+    }
+  });
 }
 
 // Gran Turismo Architectural Dark Showroom Studio Stage (activated cleanly inside Garage!)
@@ -1965,6 +1986,9 @@ function attachPaddockVehicles() {
     if (!tpl) continue;
     spot.attached = true;
     const obj = tpl.clone(true);
+    obj.traverse((ch) => {
+      ch.userData.sharedTemplate = true;
+    });
     obj.position.copy(spot.pos);
     obj.rotation.y = spot.rotY;
     trackGroup.add(obj);
@@ -2382,11 +2406,16 @@ function disposeGroup(group) {
   if (!group) return;
   scene.remove(group);
   group.traverse((obj) => {
+    if (obj.userData?.sharedTemplate) return;
     if (obj.geometry && !sharedStaticGeos.has(obj.geometry) && obj.geometry !== sharedArrowGeo) {
       obj.geometry.dispose?.();
     }
-    if (obj.material && !Array.isArray(obj.material)) {
-      obj.material.dispose?.();
+    if (obj.material) {
+      if (Array.isArray(obj.material)) {
+        for (const m of obj.material) m.dispose?.();
+      } else {
+        obj.material.dispose?.();
+      }
     }
   });
 }
