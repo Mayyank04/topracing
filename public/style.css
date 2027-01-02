@@ -2418,3 +2418,12 @@ body.reduced-motion *::after {
     min-height: 52px !important;
   }
 }
+
+.build-diag-bar {
+  margin-top: 14px;
+  padding-top: 10px;
+  border-top: 1px solid rgba(255, 255, 255, 0.08);
+  font: 500 11px/1.4 var(--font-mono);
+  color: var(--ink-muted);
+  letter-spacing: 0.03em;
+}

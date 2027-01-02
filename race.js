@@ -2,6 +2,14 @@
 // Shared across browser client, Node dev server, and Cloudflare RaceRoom Durable Object.
 // INVARIANT: Keep 0 backticks and 0 dollar-brace template tokens in this file for Worker deployment safety.
 
+export const ENGINE_BUILD = {
+  release: "5.0.0-apex-dynamics",
+  physicsVersion: "v5-pacejka-world",
+  netProtocol: 5,
+  assetManifest: "v5-blender-pbr-10",
+  storageSchema: "topracing_v5",
+};
+
 export const GRID_SIZE = 6;
 export const FIXED_DT = 1 / 120;
 export const CHECKPOINTS_PER_LAP = 4;

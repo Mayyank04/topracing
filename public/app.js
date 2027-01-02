@@ -2,6 +2,7 @@ import {
   BOOSTERS,
   CALIPER_COLORS,
   CHECKPOINTS_PER_LAP,
+  ENGINE_BUILD,
   FINISHES,
   GRID_SIZE,
   LIVERIES,
@@ -1457,6 +1458,20 @@ window.addEventListener(
 // SETTINGS & ACCESSIBILITY HANDLERS
 // =========================================================================
 
+function updateBuildDiagnostics(serverHealth = null) {
+  const el = $("build-diag-meta");
+  if (!el) return;
+  const hostTag = location.protocol === "file:" ? "Offline Standalone" : location.hostname;
+  const srvTag = serverHealth
+    ? serverHealth.netProtocol === ENGINE_BUILD.netProtocol
+      ? `Server: v${serverHealth.version || "?"} (Compat OK · ${serverHealth.tracks?.length || 8} worlds)`
+      : `Server: ${serverHealth.version || "legacy v2.0"} (Protocol mismatch — preview isolated)`
+    : location.protocol === "file:"
+      ? "Server: Offline Local"
+      : "Server: Checking...";
+  el.textContent = `Build ${ENGINE_BUILD.release} · Physics ${ENGINE_BUILD.physicsVersion} · Assets ${ENGINE_BUILD.assetManifest} · Host ${hostTag} · ${srvTag}`;
+}
+
 function setOptionsOpen(open) {
   optionsOpen = !!open;
   listeningBindAction = null;
@@ -1464,6 +1479,17 @@ function setOptionsOpen(open) {
   if (optionsOpen) {
     syncAudioUi();
     syncOptionsUi();
+    updateBuildDiagnostics(null);
+    if (location.protocol !== "file:") {
+      const healthUrl =
+        location.hostname === "127.0.0.1" || location.hostname === "localhost"
+          ? "/health"
+          : `${API_BASE}/health`;
+      fetch(healthUrl)
+        .then((r) => (r.ok ? r.json() : null))
+        .then((h) => { if (h) updateBuildDiagnostics(h); })
+        .catch(() => updateBuildDiagnostics({ version: "unreachable", netProtocol: 0 }));
+    }
   }
 }
 
