@@ -209,13 +209,21 @@ test("off-road freedom across 7 surfaces without forced auto-reset + 4-corner su
   assert.equal(sandCar.susp.length, 4, "4 independent suspension corners must exist");
 
   // Realistic deep-grass speed differentiation: GT3 caps realistically below 72 m/s (<260 km/h) vs Nomad SUV faster off-road
-  const grassGt3 = { ...grid(0, false, { model: 0 }), d: 300, x: 28, v: 55 };
-  const grassSuv = { ...grid(1, false, { model: 7 }), d: 300, x: 34, v: 55 };
+  const grassGt3 = grid(0, false, { model: 0 }, "nurburgring");
+  const grassSuv = grid(1, false, { model: 7 }, "nurburgring");
+  grassGt3.v = 55;
+  grassSuv.v = 55;
+  placeCarOnTrack(grassGt3, "nurburgring", 300, 19.2, 0);
+  placeCarOnTrack(grassSuv, "nurburgring", 300, 20.6, 0);
   for (let i = 0; i < 60 * 6; i++) {
-    grassGt3.x = 28;
-    grassSuv.x = 34;
+    // Keep cars aligned on open deep-grass meadow strip (outside wallHalf=18m, inside forest tree line=22.4m)
+    // to isolate pure grass drag differentiation without driving blindfolded into Eifel forest trees/boulders.
+    placeCarOnTrack(grassGt3, "nurburgring", grassGt3.d, 19.2, 0);
+    placeCarOnTrack(grassSuv, "nurburgring", grassSuv.d, 20.6, 0);
     step([grassGt3, grassSuv], { 0: 1, 1: 1 }, 1 / 60, 2 + i / 60, "nurburgring", { freeRoam: true });
   }
+  assert.equal(grassGt3.surface, "grass", "Deep-grass meadow strip must evaluate as grass");
+  assert.equal(grassSuv.surface, "grass", "Deep-grass meadow strip must evaluate as grass");
   assert.ok(grassGt3.v < 72, `Track GT3 on deep grass must slow below 72 m/s, got ${grassGt3.v.toFixed(1)}`);
   assert.ok(grassSuv.v > grassGt3.v + 3, `Nomad Trail X SUV (${grassSuv.v.toFixed(1)}) must outperform GT3 (${grassGt3.v.toFixed(1)}) on grass`);
 

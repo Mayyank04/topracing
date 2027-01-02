@@ -51,6 +51,7 @@ let capturePhotoPng,
   getPhotoState,
   getTrackMapPoints,
   setBrakingLineVisible,
+  setCollisionDebug,
   setDriverPlate,
   setGarageFocus,
   setGraphicsQuality,
@@ -68,6 +69,7 @@ try {
     getPhotoState,
     getTrackMapPoints,
     setBrakingLineVisible,
+    setCollisionDebug,
     setDriverPlate,
     setGarageFocus,
     setGraphicsQuality,
@@ -253,6 +255,7 @@ const gameOpts = readJson("topracing_opts_v4", readJson("topracing_opts_v3", {
   graphics: "ultra",
   handlingProfile: "simcade",
   devTelemetry: false,
+  collisionDebug: false,
   tcs: "on",
   abs: "on",
   driftAssist: "on",
@@ -1026,6 +1029,7 @@ function applyTouchControlMode() {
 function syncOptionsUi() {
   setGraphicsQuality(gameOpts.graphics);
   setBrakingLineVisible(gameOpts.brakingLine);
+  setCollisionDebug(!!gameOpts.collisionDebug);
   document.documentElement.style.setProperty("--ui-scale", String((gameOpts.textSize || 100) / 100));
   document.body.classList.toggle("reduced-motion", !!gameOpts.reducedMotion);
   document.body.classList.toggle("color-independent", !!gameOpts.colorIndependent);
@@ -1036,7 +1040,8 @@ function syncOptionsUi() {
   $("opt-auto-nitro").checked = !!gameOpts.autoNitro;
   $("opt-slowmo").checked = gameOpts.cineSlowMo !== false;
   if ($("opt-telemetry")) $("opt-telemetry").checked = !!gameOpts.devTelemetry;
-  if ($("dev-telemetry")) $("dev-telemetry").hidden = !gameOpts.devTelemetry;
+  if ($("opt-collision-debug")) $("opt-collision-debug").checked = !!gameOpts.collisionDebug;
+  if ($("dev-telemetry")) $("dev-telemetry").hidden = !(gameOpts.devTelemetry || gameOpts.collisionDebug);
   $("opt-reduced-motion").checked = !!gameOpts.reducedMotion;
   $("opt-streaks").checked = gameOpts.speedStreaks !== false;
   $("opt-colorblind").checked = !!gameOpts.colorIndependent;
@@ -1694,6 +1699,7 @@ bindOptCheck("opt-braking-line", "brakingLine");
 bindOptCheck("opt-auto-nitro", "autoNitro");
 bindOptCheck("opt-slowmo", "cineSlowMo");
 if ($("opt-telemetry")) bindOptCheck("opt-telemetry", "devTelemetry");
+if ($("opt-collision-debug")) bindOptCheck("opt-collision-debug", "collisionDebug");
 bindOptCheck("opt-reduced-motion", "reducedMotion");
 bindOptCheck("opt-streaks", "speedStreaks");
 bindOptCheck("opt-colorblind", "colorIndependent");
@@ -2884,6 +2890,13 @@ onkeydown = (e) => {
     syncOptionsUi();
     return;
   }
+  if (e.altKey && e.code === "KeyC" && !e.repeat) {
+    e.preventDefault();
+    gameOpts.collisionDebug = !gameOpts.collisionDebug;
+    writeJson("topracing_opts_v4", gameOpts);
+    syncOptionsUi();
+    return;
+  }
   if (mode === "race" && !online && !e.repeat && (activeGameMode === "freeroam" || activeGameMode === "drift")) {
     if (e.code === "KeyB") {
       swapPracticeVehicleLive();
@@ -3279,6 +3292,10 @@ if (location.hostname === "127.0.0.1" || location.hostname === "localhost") {
     },
     setTelemetry(on) {
       gameOpts.devTelemetry = !!on;
+      syncOptionsUi();
+    },
+    setCollisionDebug(on) {
+      gameOpts.collisionDebug = !!on;
       syncOptionsUi();
     },
     setHandling(prof) {
@@ -3844,7 +3861,7 @@ function tickFrame(now) {
 
     // Optional Developer Physics Telemetry Overlay (hidden by default; Alt+T / ` / Settings)
     lastFrameMs = lastFrameMs * 0.9 + frameDt * 1000 * 0.1;
-    if (gameOpts.devTelemetry && now - lastDevTelDrawAt >= 66) {
+    if ((gameOpts.devTelemetry || gameOpts.collisionDebug) && now - lastDevTelDrawAt >= 66) {
       lastDevTelDrawAt = now;
       const telEl = $("dev-telemetry");
       if (telEl) {
@@ -3858,9 +3875,13 @@ function tickFrame(now) {
           playerCar.tcsActive ? "TCS" : "tcs",
           playerCar.satActive ? "SAT" : "sat",
         ].join(" ");
+        const lc = playerCar.lastContact;
+        const contactLine = lc
+          ? `HIT ${lc.kind.toUpperCase()} [CAT ${lc.cat}] N(${lc.nx.toFixed(2)},${lc.nz.toFixed(2)}) I=${(lc.impact || 0).toFixed(2)}`
+          : `HIT NONE | BROAD ${playerCar._broadCandidates || 0} CANDS`;
         telEl.hidden = false;
         telEl.textContent =
-          `PACEJKA V5 TELEMETRY  [${hName}]\n` +
+          `PACEJKA V5.2 TELEMETRY  [${hName}]${gameOpts.collisionDebug ? " [COLL-DBG]" : ""}\n` +
           `SPD ${spdKmh.padStart(5)} km/h | G${playerCar.gear === -1 ? "R" : playerCar.gear} RPM ${Math.round((playerCar.rpm || 0) * 8500).toString().padStart(4)}\n` +
           `IN  T:${(playerCtrl.throttle * 100).toFixed(0).padStart(3)}% B:${(playerCtrl.brake * 100).toFixed(0).padStart(3)}% S:${(playerCtrl.steer * 100).toFixed(0).padStart(4)}% HB:${playerCtrl.handbrake ? 1 : 0}\n` +
           `POS (${(playerCar.wx || 0).toFixed(1)}, ${(playerCar.wz || 0).toFixed(1)}) PSI ${deg(playerCar.psi)}°\n` +
@@ -3868,7 +3889,8 @@ function tickFrame(now) {
           `YAW ${deg(playerCar.yawRate)}°/s | SURF ${(playerCar.surface || "asphalt").toUpperCase()}${playerCar.inPlaza ? " [PAD]" : ""}\n` +
           `Fz  FL:${Math.round(fz[0])} FR:${Math.round(fz[1])} RL:${Math.round(fz[2])} RR:${Math.round(fz[3])}\n` +
           `SUS ${(sp[0] * 1000).toFixed(0)}/${(sp[1] * 1000).toFixed(0)}/${(sp[2] * 1000).toFixed(0)}/${(sp[3] * 1000).toFixed(0)} mm | ${assists}\n` +
-          `SIM ${lastPhysMs.toFixed(2)} ms (120Hz) | FRM ${lastFrameMs.toFixed(1)} ms`;
+          `${contactLine}\n` +
+          `SIM ${lastPhysMs.toFixed(2)} ms (120Hz) | COL ${(playerCar._physStepMs || 0).toFixed(3)} ms | FRM ${lastFrameMs.toFixed(1)} ms`;
       }
     }
 

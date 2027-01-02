@@ -3,11 +3,18 @@
 // INVARIANT: Keep 0 backticks and 0 dollar-brace template tokens in this file for Worker deployment safety.
 
 export const ENGINE_BUILD = {
-  release: "5.0.0-apex-dynamics",
-  physicsVersion: "v5-pacejka-world",
+  release: "5.2.0-project-precision",
+  physicsVersion: "v5.2-pacejka-solid-world",
   netProtocol: 5,
   assetManifest: "v5-blender-pbr-10",
   storageSchema: "topracing_v5",
+};
+
+export const COLLIDER_CAT = {
+  SOLID_STATIC: 1,
+  DYNAMIC_VEHICLE: 2,
+  LIGHTWEIGHT_PROP: 3,
+  NON_SOLID_TRIGGER: 4,
 };
 
 export const GRID_SIZE = 6;
@@ -79,6 +86,8 @@ export const VEHICLES = [
     cogH: 0.41,
     wheelbase: 2.48,
     trackW: 1.62,
+    hullHalfW: 0.91,
+    hullHalfL: 2.20,
     steerLockRad: 0.62,
     pacejkaB: 9.2,
     pacejkaC: 1.48,
@@ -110,6 +119,8 @@ export const VEHICLES = [
     cogH: 0.42,
     wheelbase: 2.67,
     trackW: 1.65,
+    hullHalfW: 0.98,
+    hullHalfL: 2.19,
     steerLockRad: 0.60,
     pacejkaB: 8.8,
     pacejkaC: 1.46,
@@ -141,6 +152,8 @@ export const VEHICLES = [
     cogH: 0.46,
     wheelbase: 2.74,
     trackW: 1.60,
+    hullHalfW: 0.89,
+    hullHalfL: 2.18,
     steerLockRad: 0.60,
     pacejkaB: 8.6,
     pacejkaC: 1.44,
@@ -172,6 +185,8 @@ export const VEHICLES = [
     cogH: 0.43,
     wheelbase: 2.43,
     trackW: 1.54,
+    hullHalfW: 0.94,
+    hullHalfL: 2.14,
     steerLockRad: 0.68,
     pacejkaB: 8.9,
     pacejkaC: 1.45,
@@ -203,6 +218,8 @@ export const VEHICLES = [
     cogH: 0.38,
     wheelbase: 2.75,
     trackW: 1.72,
+    hullHalfW: 0.95,
+    hullHalfL: 2.22,
     steerLockRad: 0.58,
     pacejkaB: 9.6,
     pacejkaC: 1.50,
@@ -235,6 +252,8 @@ export const VEHICLES = [
     cogH: 0.49,
     wheelbase: 2.72,
     trackW: 1.66,
+    hullHalfW: 0.96,
+    hullHalfL: 2.31,
     steerLockRad: 0.65,
     pacejkaB: 7.9,
     pacejkaC: 1.42,
@@ -266,6 +285,8 @@ export const VEHICLES = [
     cogH: 0.50,
     wheelbase: 2.52,
     trackW: 1.61,
+    hullHalfW: 0.94,
+    hullHalfL: 2.05,
     steerLockRad: 0.66,
     pacejkaB: 8.4,
     pacejkaC: 1.44,
@@ -297,6 +318,8 @@ export const VEHICLES = [
     cogH: 0.59,
     wheelbase: 2.86,
     trackW: 1.74,
+    hullHalfW: 1.00,
+    hullHalfL: 2.33,
     steerLockRad: 0.58,
     pacejkaB: 7.4,
     pacejkaC: 1.38,
@@ -328,6 +351,8 @@ export const VEHICLES = [
     cogH: 0.44,
     wheelbase: 2.40,
     trackW: 1.52,
+    hullHalfW: 0.92,
+    hullHalfL: 2.21,
     steerLockRad: 0.64,
     pacejkaB: 8.1,
     pacejkaC: 1.40,
@@ -359,6 +384,8 @@ export const VEHICLES = [
     cogH: 0.39,
     wheelbase: 2.64,
     trackW: 1.68,
+    hullHalfW: 0.97,
+    hullHalfL: 2.28,
     steerLockRad: 0.56,
     pacejkaB: 9.4,
     pacejkaC: 1.48,
@@ -1110,6 +1137,10 @@ export function compileTrackNetwork(trackOrId) {
   const net = {
     id: t.id,
     length: L,
+    roadHalf: t.roadHalf,
+    wallHalf: t.wallHalf,
+    season: t.season,
+    urbanWalls: !!t.urbanWalls,
     ptsX,
     ptsZ,
     elevs,
@@ -1130,9 +1161,1022 @@ export function compileTrackNetwork(trackOrId) {
     maxZ,
     cx: (minX + maxX) * 0.5,
     cz: (minZ + maxZ) * 0.5,
+    colliders: [],
+    triggerZones: [],
+    colliderGrid: new Map(),
+    colliderCellSize: 20,
+    sceneryPlan: null,
   };
+  compileTrackSceneryAndColliders(t, net);
   compiledNetworks[t.id] = net;
   return net;
+}
+
+const WORLD_CHUNK_COUNT = 8;
+
+function compileTrackSceneryAndColliders(t, net) {
+  const L = net.length;
+  const rHalf = t.roadHalf;
+  const wHalf = t.wallHalf;
+  const isEifel = t.season === "eifel-forest";
+  const isSakura = t.season === "sakura-day";
+  const isNight = t.season === "shuto-night";
+  const isWinter = t.season === "winter-snow";
+  const isDay = t.season === "horizon-day";
+  const isDesert = t.season === "desert-canyon";
+  const isSunset = t.season === "golden-sunset";
+  const isNaturalRoad = isEifel || isSakura || isWinter || isDay || isDesert || isSunset;
+
+  const colliders = [];
+  const triggerZones = [];
+  const colliderGrid = new Map();
+  const C_CELL = 20;
+
+  let seed =
+    t.id === "nurburgring"
+      ? 929
+      : t.id === "hakone"
+        ? 809
+        : t.id === "derwent"
+          ? 509
+          : t.id === "frozen"
+            ? 733
+            : t.id === "desert"
+              ? 617
+              : t.id === "bayside"
+                ? 311
+                : 137;
+  const rand = () => (seed = (seed * 16807) % 2147483647) / 2147483647;
+
+  const sampleNet = (d) => {
+    const u = mod(d, L);
+    const i = Math.floor(u);
+    const f = u - i;
+    const i2 = (i + 1) % L;
+    const wx = net.ptsX[i] + (net.ptsX[i2] - net.ptsX[i]) * f;
+    const wz = net.ptsZ[i] + (net.ptsZ[i2] - net.ptsZ[i]) * f;
+    const elev = net.elevs[i] + (net.elevs[i2] - net.elevs[i]) * f;
+    const rh = net.roadHalfs[i] + (net.roadHalfs[i2] - net.roadHalfs[i]) * f;
+    const yaw = net.yaws[i] + wrapAngle(net.yaws[i2] - net.yaws[i]) * f;
+    const curv = net.curvs[i] + (net.curvs[i2] - net.curvs[i]) * f;
+    return {
+      d: u,
+      wx,
+      wz,
+      elev,
+      roadHalf: rh,
+      yaw,
+      curv,
+      rightX: Math.cos(yaw),
+      rightZ: Math.sin(yaw),
+      fwdX: Math.sin(yaw),
+      fwdZ: -Math.cos(yaw),
+    };
+  };
+
+  const pointNet = (d, latX) => {
+    const s = sampleNet(d);
+    return {
+      wx: s.wx + s.rightX * latX,
+      wz: s.wz + s.rightZ * latX,
+      elev: s.elev,
+      yaw: s.yaw,
+      roadHalf: s.roadHalf,
+      curv: s.curv,
+    };
+  };
+
+  const inTunnelNet = (d) => {
+    const dm = mod(d, L);
+    for (let i = 0; i < net.tunnels.length; i++) {
+      if (dm >= net.tunnels[i][0] && dm <= net.tunnels[i][1]) return true;
+    }
+    return false;
+  };
+
+  const onBridgeNet = (d) => {
+    const dm = mod(d, L);
+    for (let i = 0; i < net.bridges.length; i++) {
+      if (dm >= net.bridges[i][0] && dm <= net.bridges[i][1]) return true;
+    }
+    return false;
+  };
+
+  const inPlazaThroatNet = (d, side) => {
+    const dm = mod(d, L);
+    for (let i = 0; i < net.plazas.length; i++) {
+      const pl = net.plazas[i];
+      if (side !== 0 && Math.sign(side) !== pl.side) continue;
+      const sD = pl.throatStartD;
+      const eD = pl.throatEndD;
+      if (sD <= eD ? dm >= sD && dm <= eD : dm >= sD || dm <= eD) return pl;
+    }
+    return null;
+  };
+
+  const isNearAnyPlazaNet = (wx, wz, margin) => {
+    for (let i = 0; i < net.plazas.length; i++) {
+      const pl = net.plazas[i];
+      const dx = wx - pl.cx;
+      const dz = wz - pl.cz;
+      const lx = dx * pl.cosA + dz * pl.sinA;
+      const lz = -dx * pl.sinA + dz * pl.cosA;
+      if (Math.abs(lx) <= pl.rx + margin && Math.abs(lz) <= pl.rz + margin) return true;
+    }
+    return false;
+  };
+
+  const nearestTrackInfo = (wx, wz) => {
+    let bestD2 = Infinity;
+    let bestIdx = 0;
+    const gx = Math.floor(wx / net.cellSize);
+    const gz = Math.floor(wz / net.cellSize);
+    const bucket = net.gridMap.get(gx + "," + gz);
+    if (bucket) {
+      for (let k = 0; k < bucket.length; k++) {
+        const idx = bucket[k];
+        const dx = wx - net.ptsX[idx];
+        const dz = wz - net.ptsZ[idx];
+        const d2 = dx * dx + dz * dz;
+        if (d2 < bestD2) {
+          bestD2 = d2;
+          bestIdx = idx;
+        }
+      }
+    }
+    if (bestD2 > 3600) {
+      for (let i = 0; i < L; i += 6) {
+        const dx = wx - net.ptsX[i];
+        const dz = wz - net.ptsZ[i];
+        const d2 = dx * dx + dz * dz;
+        if (d2 < bestD2) {
+          bestD2 = d2;
+          bestIdx = i;
+        }
+      }
+    }
+    return { dist: Math.sqrt(bestD2), roadHalf: net.roadHalfs[bestIdx] || rHalf, idx: bestIdx };
+  };
+
+  const minDistToTrackNet = (wx, wz) => nearestTrackInfo(wx, wz).dist;
+  const bendNet = (d) => (sampleNet(d).curv * L) / (Math.PI * 2);
+
+  const indexCollider = (col) => {
+    const id = colliders.length;
+    col.id = id;
+    colliders.push(col);
+    let rad = col.r || 1;
+    if (col.shape === "obb") {
+      rad = Math.hypot(col.hx, col.hz);
+    }
+    const gx0 = Math.floor((col.wx - rad) / C_CELL);
+    const gx1 = Math.floor((col.wx + rad) / C_CELL);
+    const gz0 = Math.floor((col.wz - rad) / C_CELL);
+    const gz1 = Math.floor((col.wz + rad) / C_CELL);
+    for (let gx = gx0; gx <= gx1; gx++) {
+      for (let gz = gz0; gz <= gz1; gz++) {
+        const key = gx + "," + gz;
+        let bucket = colliderGrid.get(key);
+        if (!bucket) {
+          bucket = [];
+          colliderGrid.set(key, bucket);
+        }
+        bucket.push(id);
+      }
+    }
+    return id;
+  };
+
+  const addObb = (wx, wz, yaw, hx, hz, kind, cat, e, mu, allowRoadEdge) => {
+    const info = nearestTrackInfo(wx, wz);
+    const minClear = allowRoadEdge ? info.roadHalf + 0.45 : info.roadHalf + Math.min(hx, hz) + 0.85;
+    if (info.dist < minClear) return -1;
+    const cosA = Math.cos(yaw);
+    const sinA = Math.sin(yaw);
+    return indexCollider({
+      cat: cat || COLLIDER_CAT.SOLID_STATIC,
+      shape: "obb",
+      wx,
+      wz,
+      yaw,
+      cosA,
+      sinA,
+      hx,
+      hz,
+      e: e !== undefined ? e : 0.14,
+      mu: mu !== undefined ? mu : 0.30,
+      kind,
+    });
+  };
+
+  const addCircle = (wx, wz, r, kind, cat, e, mu, allowRoadEdge) => {
+    const info = nearestTrackInfo(wx, wz);
+    const minClear = allowRoadEdge ? info.roadHalf + r + 0.35 : info.roadHalf + r + 0.85;
+    if (info.dist < minClear) return -1;
+    return indexCollider({
+      cat: cat || COLLIDER_CAT.SOLID_STATIC,
+      shape: "circle",
+      wx,
+      wz,
+      r,
+      e: e !== undefined ? e : 0.16,
+      mu: mu !== undefined ? mu : 0.28,
+      kind,
+    });
+  };
+
+  const sceneryPlan = {
+    bridgeWalls: [],
+    tunnelWalls: [],
+    checkpointGantries: [],
+    startGantryPillars: [],
+    vistaDecks: [],
+    plazaTireStacks: [],
+    plazaMasts: [],
+    plazaPavilions: [],
+    grandstands: [],
+    toriiGates: [],
+    pagoda: null,
+    teahouse: null,
+    toroLanterns: [],
+    utilityPoles: [],
+    lighthouse: null,
+    snowBerms: [],
+    stoneWalls: [],
+    tokyoTower: null,
+    shutoSigns: [],
+    shutoLamps: [],
+    pitGarages: [],
+    controlTower: null,
+    chevronSigns: [],
+    brakeBoards: [],
+    buildings: [],
+    mesas: [],
+    streetlamps: [],
+    highwayGantries: [],
+    paddockVehicles: [],
+    chunks: Array.from({ length: WORLD_CHUNK_COUNT }, () => ({ rocks: [], trees: [] })),
+  };
+
+  // 1. Bridge parapets & piers (respecting variable road width so asphalt stays 100% open!)
+  for (let bi = 0; bi < net.bridges.length; bi++) {
+    const bStart = net.bridges[bi][0];
+    const bEnd = net.bridges[bi][1];
+    for (let d = bStart; d <= bEnd; d += 5) {
+      const s = sampleNet(d);
+      const rh = Math.max(rHalf, s.roadHalf);
+      for (const side of [-1, 1]) {
+        const px = s.wx + s.rightX * (side * (rh + 1.05));
+        const pz = s.wz + s.rightZ * (side * (rh + 1.05));
+        addObb(px, pz, s.yaw, 0.34, 2.6, "bridge_parapet", COLLIDER_CAT.SOLID_STATIC, 0.18, 0.22, true);
+        if ((d - bStart) % 15 === 0) {
+          const pierX = s.wx + s.rightX * (side * (rh + 1.25));
+          const pierZ = s.wz + s.rightZ * (side * (rh + 1.25));
+          addObb(pierX, pierZ, s.yaw, 0.65, 0.9, "bridge_pier", COLLIDER_CAT.SOLID_STATIC, 0.14, 0.30, true);
+        }
+      }
+    }
+  }
+
+  // 2. Tunnel side walls & entry/exit portal pillars (leaving roadway interior 100% open!)
+  for (let ti = 0; ti < net.tunnels.length; ti++) {
+    const tStart = net.tunnels[ti][0];
+    const tEnd = net.tunnels[ti][1];
+    for (let d = tStart; d <= tEnd; d += 8) {
+      const s = sampleNet(d);
+      const rh = Math.max(rHalf, s.roadHalf);
+      for (const side of [-1, 1]) {
+        const wx = s.wx + s.rightX * (side * (rh + 1.75));
+        const wz = s.wz + s.rightZ * (side * (rh + 1.75));
+        addObb(wx, wz, s.yaw, 0.55, 4.15, "tunnel_wall", COLLIDER_CAT.SOLID_STATIC, 0.15, 0.24, true);
+      }
+    }
+    for (const dPort of [tStart, tEnd]) {
+      const s = sampleNet(dPort);
+      const rh = Math.max(rHalf, s.roadHalf);
+      for (const side of [-1, 1]) {
+        const wx = s.wx + s.rightX * (side * (rh + 2.4));
+        const wz = s.wz + s.rightZ * (side * (rh + 2.4));
+        addObb(wx, wz, s.yaw, 0.9, 0.9, "tunnel_portal", COLLIDER_CAT.SOLID_STATIC, 0.12, 0.30, true);
+      }
+    }
+  }
+
+  // 3. Start Gantry Pillars & Sequential Sector Checkpoint Gantry Pillars + Trigger Zones
+  {
+    const s0 = sampleNet(0);
+    const rh0 = Math.max(rHalf, s0.roadHalf);
+    for (const side of [-1, 1]) {
+      const px = s0.wx + s0.rightX * (side * (rh0 + 2.2));
+      const pz = s0.wz + s0.rightZ * (side * (rh0 + 2.2));
+      sceneryPlan.startGantryPillars.push({ d: 0, side, wx: px, wz: pz, yaw: s0.yaw, lat: side * (rh0 + 2.2) });
+      addObb(px, pz, s0.yaw, 0.38, 0.38, "start_gantry_pillar", COLLIDER_CAT.SOLID_STATIC, 0.16, 0.26, true);
+    }
+  }
+  for (let cp = 1; cp < CHECKPOINTS_PER_LAP; cp++) {
+    const dCp = Math.round((cp / CHECKPOINTS_PER_LAP) * L);
+    const sCp = sampleNet(dCp);
+    triggerZones.push({
+      cat: COLLIDER_CAT.NON_SOLID_TRIGGER,
+      kind: "checkpoint",
+      d: dCp,
+      wx: sCp.wx,
+      wz: sCp.wz,
+      yaw: sCp.yaw,
+      hx: sCp.roadHalf,
+      hz: 1.2,
+    });
+    if (inTunnelNet(dCp)) continue;
+    const rhCp = Math.max(rHalf, sCp.roadHalf);
+    sceneryPlan.checkpointGantries.push({ d: dCp, yaw: sCp.yaw, rh: rhCp });
+    for (const side of [-1, 1]) {
+      const px = sCp.wx + sCp.rightX * (side * (rhCp + 1.9));
+      const pz = sCp.wz + sCp.rightZ * (side * (rhCp + 1.9));
+      addObb(px, pz, sCp.yaw, 0.26, 0.26, "checkpoint_pillar", COLLIDER_CAT.SOLID_STATIC, 0.16, 0.26, true);
+    }
+  }
+
+  // Record Drift Zone non-solid triggers for debug overlay
+  for (let dzi = 0; dzi < net.driftZones.length; dzi++) {
+    const dz = net.driftZones[dzi];
+    const sMid = sampleNet(dz.startD);
+    triggerZones.push({
+      cat: COLLIDER_CAT.NON_SOLID_TRIGGER,
+      kind: "drift_zone",
+      id: dz.id,
+      d: dz.startD,
+      wx: sMid.wx,
+      wz: sMid.wz,
+      yaw: sMid.yaw,
+      hx: sMid.roadHalf,
+      hz: 2.0,
+    });
+    // Feather-flag poles on Drift Zone gates -> LIGHTWEIGHT_PROP
+    for (const dGate of [dz.startD, dz.endD]) {
+      const sg = sampleNet(dGate);
+      const rhg = sg.roadHalf || rHalf;
+      for (const side of [-1, 1]) {
+        const px = sg.wx + sg.rightX * (side * (rhg + 1.55));
+        const pz = sg.wz + sg.rightZ * (side * (rhg + 1.55));
+        addCircle(px, pz, 0.22, "feather_flag", COLLIDER_CAT.LIGHTWEIGHT_PROP, 0.08, 0.12, true);
+      }
+    }
+  }
+
+  // 4. Scenic Vista Decks (off-road overlook structures)
+  for (let vi = 0; vi < net.vistas.length; vi++) {
+    const vista = net.vistas[vi];
+    const vx = vista.x || 0;
+    if (Math.abs(vx) > rHalf + 4) {
+      const vp = pointNet(vista.d, vx);
+      if (!isNearAnyPlazaNet(vp.wx, vp.wz, 4.5) && minDistToTrackNet(vp.wx, vp.wz) > rHalf + 5.0) {
+        sceneryPlan.vistaDecks.push({ d: vista.d, lat: vx, wx: vp.wx, wz: vp.wz, yaw: vp.yaw });
+        addObb(vp.wx, vp.wz, vp.yaw, 4.15, 2.9, "vista_deck", COLLIDER_CAT.SOLID_STATIC, 0.14, 0.30, false);
+      }
+    }
+  }
+
+  // 5. Open Drift Plaza Perimeter Tire Stacks, Floodlight Masts & Outer Pavilions (road throat 100% OPEN!)
+  for (let pi = 0; pi < net.plazas.length; pi++) {
+    const pl = net.plazas[pi];
+    const outerSide = pl.side;
+    const toW = (lx, lz) => ({
+      wx: pl.cx + lx * pl.cosA - lz * pl.sinA,
+      wz: pl.cz + lx * pl.sinA + lz * pl.cosA,
+    });
+    for (let lz = -pl.rz + 4; lz <= pl.rz - 4; lz += 6) {
+      const p = toW(outerSide * (pl.rx + 1.4), lz);
+      const col = Math.abs(lz) % 12 < 6 ? 0xff4938 : 0xf4f4f2;
+      sceneryPlan.plazaTireStacks.push({ wx: p.wx, wz: p.wz, elev: pl.elev, yaw: pl.yaw, color: col });
+      indexCollider({
+        cat: COLLIDER_CAT.SOLID_STATIC,
+        shape: "circle",
+        wx: p.wx,
+        wz: p.wz,
+        r: 0.90,
+        e: 0.28,
+        mu: 0.30,
+        kind: "plaza_tire_barrier",
+      });
+    }
+    for (const endZ of [-1, 1]) {
+      for (let lx = -pl.rx + 8; lx <= pl.rx - 4; lx += 7) {
+        if (Math.sign(lx) === -outerSide && Math.abs(lx) > pl.rx - 14) continue;
+        const p = toW(lx, endZ * (pl.rz + 1.4));
+        const tInfo = nearestTrackInfo(p.wx, p.wz);
+        if (tInfo.dist < tInfo.roadHalf + 1.35) continue;
+        const col = Math.abs(lx) % 14 < 7 ? 0xff4938 : 0xf4f4f2;
+        sceneryPlan.plazaTireStacks.push({ wx: p.wx, wz: p.wz, elev: pl.elev, yaw: pl.yaw, color: col });
+        indexCollider({
+          cat: COLLIDER_CAT.SOLID_STATIC,
+          shape: "circle",
+          wx: p.wx,
+          wz: p.wz,
+          r: 0.90,
+          e: 0.28,
+          mu: 0.30,
+          kind: "plaza_tire_barrier",
+        });
+      }
+      const mp = toW(outerSide * (pl.rx + 3.2), endZ * (pl.rz - 2));
+      sceneryPlan.plazaMasts.push({ wx: mp.wx, wz: mp.wz, elev: pl.elev, yaw: pl.yaw });
+      indexCollider({
+        cat: COLLIDER_CAT.SOLID_STATIC,
+        shape: "circle",
+        wx: mp.wx,
+        wz: mp.wz,
+        r: 0.36,
+        e: 0.16,
+        mu: 0.25,
+        kind: "floodlight_mast",
+      });
+    }
+    const pavP = toW(outerSide * (pl.rx + 10.5), 0);
+    sceneryPlan.plazaPavilions.push({ wx: pavP.wx, wz: pavP.wz, elev: pl.elev, yaw: pl.yaw, w: 9.5, h: 5.2, d: 18.0 });
+    indexCollider({
+      cat: COLLIDER_CAT.SOLID_STATIC,
+      shape: "obb",
+      wx: pavP.wx,
+      wz: pavP.wz,
+      yaw: pl.yaw,
+      cosA: pl.cosA,
+      sinA: pl.sinA,
+      hx: 4.75,
+      hz: 9.0,
+      e: 0.12,
+      mu: 0.32,
+      kind: "plaza_pavilion",
+    });
+  }
+
+  // 6. Spectator Grandstands (d=20, 56)
+  for (const dStand of [20, 56]) {
+    const gx = -(wHalf + 6.5);
+    const sp = pointNet(dStand, gx);
+    if (minDistToTrackNet(sp.wx, sp.wz) >= wHalf + 4.5 && !isNearAnyPlazaNet(sp.wx, sp.wz, 10.0)) {
+      const centerP = pointNet(dStand, gx - 2.0);
+      sceneryPlan.grandstands.push({ d: dStand, gx, yaw: sp.yaw, wx: centerP.wx, wz: centerP.wz });
+      addObb(centerP.wx, centerP.wz, sp.yaw, 3.1, 11.4, "grandstand", COLLIDER_CAT.SOLID_STATIC, 0.12, 0.32, false);
+    }
+  }
+
+  // 7. Corner Chevron Signs & Brake Distance Marker Boards (LIGHTWEIGHT_PROP — knockable without stopping car!)
+  for (let i = 40; i < L - 40; i += 24) {
+    const bVal = bendNet(i);
+    if (Math.abs(bVal) > 1.4) {
+      const outSide = bVal > 0 ? -1 : 1;
+      if (inPlazaThroatNet(i, outSide)) continue;
+      const p = pointNet(i, outSide * (wHalf + 0.65));
+      sceneryPlan.chevronSigns.push({ d: i, outSide, bVal, wx: p.wx, wz: p.wz, yaw: p.yaw });
+      addCircle(p.wx, p.wz, 0.32, "chevron_sign", COLLIDER_CAT.LIGHTWEIGHT_PROP, 0.08, 0.15, true);
+    }
+  }
+  let lastBoardD = -220;
+  for (let i = 180; i < L - 100; i += 10) {
+    const bNow = Math.abs(bendNet(i));
+    const bPrev = Math.abs(bendNet(i - 10));
+    const bNext = Math.abs(bendNet(i + 10));
+    if (bNow > 1.48 && bNow >= bPrev && bNow >= bNext && i - lastBoardD > 250) {
+      lastBoardD = i;
+      const outSide = bendNet(i) > 0 ? -1 : 1;
+      for (const dist of [150, 100, 50]) {
+        const bd = mod(i - dist, L);
+        if (inPlazaThroatNet(bd, outSide)) continue;
+        const p = pointNet(bd, outSide * (wHalf + 0.9));
+        sceneryPlan.brakeBoards.push({ d: bd, dist, outSide, wx: p.wx, wz: p.wz, yaw: p.yaw });
+        addCircle(p.wx, p.wz, 0.30, "brake_board", COLLIDER_CAT.LIGHTWEIGHT_PROP, 0.08, 0.15, true);
+      }
+    }
+  }
+
+  // 8. Iconic Regional Landmarks & Trackside Hardware
+  if (isSakura) {
+    const pagP = pointNet(195, wHalf + 17.5);
+    if (minDistToTrackNet(pagP.wx, pagP.wz) > wHalf + 9 && !isNearAnyPlazaNet(pagP.wx, pagP.wz, 8.0)) {
+      sceneryPlan.pagoda = { d: 195, lat: wHalf + 17.5, wx: pagP.wx, wz: pagP.wz, yaw: pagP.yaw + 0.25 };
+      addObb(pagP.wx, pagP.wz, pagP.yaw + 0.25, 7.1, 7.1, "pagoda", COLLIDER_CAT.SOLID_STATIC, 0.12, 0.34, false);
+    }
+    const teaP = pointNet(540, -(wHalf + 14.5));
+    if (minDistToTrackNet(teaP.wx, teaP.wz) > wHalf + 7 && !isNearAnyPlazaNet(teaP.wx, teaP.wz, 8.0)) {
+      sceneryPlan.teahouse = { d: 540, lat: -(wHalf + 14.5), wx: teaP.wx, wz: teaP.wz, yaw: teaP.yaw };
+      addObb(teaP.wx, teaP.wz, teaP.yaw, 5.75, 3.8, "teahouse", COLLIDER_CAT.SOLID_STATIC, 0.12, 0.32, false);
+    }
+    for (let dL = 70; dL < L - 60; dL += 95) {
+      for (const side of [-1, 1]) {
+        if (inPlazaThroatNet(dL, side) || inTunnelNet(dL) || onBridgeNet(dL)) continue;
+        const lp = pointNet(dL, side * (wHalf + 1.8));
+        if (isNearAnyPlazaNet(lp.wx, lp.wz, 2.5)) continue;
+        sceneryPlan.toroLanterns.push({ d: dL, side, wx: lp.wx, wz: lp.wz, yaw: lp.yaw });
+        addCircle(lp.wx, lp.wz, 0.42, "stone_lantern", COLLIDER_CAT.SOLID_STATIC, 0.14, 0.32, true);
+      }
+      if (!inPlazaThroatNet(dL + 35, 1) && !inTunnelNet(dL + 35) && !onBridgeNet(dL + 35)) {
+        const up = pointNet(dL + 35, wHalf + 3.1);
+        if (!isNearAnyPlazaNet(up.wx, up.wz, 3.0)) {
+          sceneryPlan.utilityPoles.push({ d: dL + 35, wx: up.wx, wz: up.wz, yaw: up.yaw });
+          addCircle(up.wx, up.wz, 0.24, "utility_pole", COLLIDER_CAT.SOLID_STATIC, 0.16, 0.26, true);
+        }
+      }
+    }
+    for (const dToriiRaw of [150, 560, 1140, 1680]) {
+      const dTorii = inPlazaThroatNet(dToriiRaw, 0) ? dToriiRaw - 70 : dToriiRaw;
+      if (dTorii <= 0 || dTorii >= L || inPlazaThroatNet(dTorii, 0)) continue;
+      const st = sampleNet(dTorii);
+      const rhT = Math.max(rHalf, st.roadHalf);
+      sceneryPlan.toriiGates.push({ d: dTorii, yaw: st.yaw, rh: rhT });
+      for (const side of [-1, 1]) {
+        const px = st.wx + st.rightX * (side * (rhT + 2.4));
+        const pz = st.wz + st.rightZ * (side * (rhT + 2.4));
+        addCircle(px, pz, 0.50, "torii_pillar", COLLIDER_CAT.SOLID_STATIC, 0.16, 0.28, true);
+      }
+    }
+  }
+  if (t.id === "bayside") {
+    const lhP = pointNet(320, -(wHalf + 22));
+    if (minDistToTrackNet(lhP.wx, lhP.wz) > wHalf + 10) {
+      sceneryPlan.lighthouse = { d: 320, lat: -(wHalf + 22), wx: lhP.wx, wz: lhP.wz };
+      addCircle(lhP.wx, lhP.wz, 3.55, "lighthouse", COLLIDER_CAT.SOLID_STATIC, 0.12, 0.34, false);
+    }
+  }
+  if (isWinter) {
+    for (let i = 24; i < L; i += 14) {
+      if (inTunnelNet(i) || onBridgeNet(i)) continue;
+      for (const side of [-1, 1]) {
+        if (inPlazaThroatNet(i, side)) continue;
+        const bp = pointNet(i, side * (wHalf + 1.8));
+        if (isNearAnyPlazaNet(bp.wx, bp.wz, 3.0)) continue;
+        sceneryPlan.snowBerms.push({ d: i, side, wx: bp.wx, wz: bp.wz, yaw: bp.yaw });
+        addObb(bp.wx, bp.wz, bp.yaw, 1.05, 3.0, "snow_berm", COLLIDER_CAT.SOLID_STATIC, 0.06, 0.48, true);
+      }
+    }
+  }
+  if (isDay) {
+    for (let i = 30; i < L; i += 10) {
+      if (onBridgeNet(i)) continue;
+      for (const side of [-1, 1]) {
+        if (inPlazaThroatNet(i, side)) continue;
+        const wp = pointNet(i, side * (wHalf + 2.2));
+        if (isNearAnyPlazaNet(wp.wx, wp.wz, 3.0)) continue;
+        sceneryPlan.stoneWalls.push({ d: i, side, wx: wp.wx, wz: wp.wz, yaw: wp.yaw });
+        addObb(wp.wx, wp.wz, wp.yaw, 0.36, 4.85, "stone_wall", COLLIDER_CAT.SOLID_STATIC, 0.14, 0.34, true);
+      }
+    }
+  }
+  if (isNight) {
+    const c1Vista = pointNet(615, -148);
+    const useVista = minDistToTrackNet(c1Vista.wx, c1Vista.wz) > wHalf + 76;
+    const tWx = useVista ? c1Vista.wx : net.cx - 110;
+    const tWz = useVista ? c1Vista.wz : net.cz - 140;
+    sceneryPlan.tokyoTower = { wx: tWx, wz: tWz };
+    addObb(tWx, tWz, 0, 24.5, 24.5, "landmark_tower", COLLIDER_CAT.SOLID_STATIC, 0.12, 0.32, false);
+
+    for (const dSign of [190, 820, 1520, 2120]) {
+      if (dSign >= L || inTunnelNet(dSign)) continue;
+      const sa = sampleNet(dSign);
+      const sRh = Math.max(rHalf, sa.roadHalf);
+      sceneryPlan.shutoSigns.push({ d: dSign, yaw: sa.yaw, rh: sRh });
+      for (const side of [-1, 1]) {
+        const px = sa.wx + sa.rightX * (side * (sRh + 2.0));
+        const pz = sa.wz + sa.rightZ * (side * (sRh + 2.0));
+        addObb(px, pz, sa.yaw, 0.25, 0.25, "sign_gantry_pillar", COLLIDER_CAT.SOLID_STATIC, 0.16, 0.26, true);
+      }
+    }
+    for (let dL = 24; dL < L - 24; dL += 36) {
+      if (inTunnelNet(dL)) continue;
+      const la = sampleNet(dL);
+      const lWh = Math.max(wHalf, la.roadHalf + 4.8);
+      for (const side of [-1, 1]) {
+        if (inPlazaThroatNet(dL, side)) continue;
+        const px = la.wx + la.rightX * (side * (lWh + 0.6));
+        const pz = la.wz + la.rightZ * (side * (lWh + 0.6));
+        sceneryPlan.shutoLamps.push({ d: dL, side, lWh, yaw: la.yaw, wx: px, wz: pz });
+        addCircle(px, pz, 0.22, "highway_lamp", COLLIDER_CAT.SOLID_STATIC, 0.16, 0.25, true);
+      }
+    }
+  }
+  if (t.id === "nurburgring") {
+    const pitBaseX = wHalf + 11.5;
+    for (let dPit = 16; dPit <= 96; dPit += 20) {
+      const pp = pointNet(dPit, pitBaseX);
+      if (minDistToTrackNet(pp.wx, pp.wz) < wHalf + 7.0 || isNearAnyPlazaNet(pp.wx, pp.wz, 12.0)) continue;
+      sceneryPlan.pitGarages.push({ d: dPit, lat: pitBaseX, wx: pp.wx, wz: pp.wz, yaw: pp.yaw });
+      addObb(pp.wx, pp.wz, pp.yaw, 5.25, 9.3, "pit_garage", COLLIDER_CAT.SOLID_STATIC, 0.12, 0.32, false);
+    }
+    const ctrlP = pointNet(12, pitBaseX + 2.0);
+    if (minDistToTrackNet(ctrlP.wx, ctrlP.wz) > wHalf + 7.0) {
+      sceneryPlan.controlTower = { d: 12, lat: pitBaseX + 2.0, wx: ctrlP.wx, wz: ctrlP.wz, yaw: ctrlP.yaw };
+      addObb(ctrlP.wx, ctrlP.wz, ctrlP.yaw, 3.6, 3.6, "race_control_tower", COLLIDER_CAT.SOLID_STATIC, 0.12, 0.32, false);
+    }
+  }
+
+  // 9. Trackside Buildings, Villas, Chalets & Urban Towers (exact deterministic PRNG shared with world.js!)
+  const bldgStep = isNaturalRoad ? 68 : 24;
+  for (let i = 0; i < L; i += bldgStep) {
+    const sB = sampleNet(i);
+    for (const side of [-1, 1]) {
+      if (isNaturalRoad && i > 160 && i < L - 140 && rand() < 0.64) continue;
+      if (t.id === "bayside" && side === 1 && rand() < 0.45) continue;
+      if (rand() < 0.18) continue;
+
+      const dist = wHalf + 18 + rand() * 34;
+      const w = isNaturalRoad ? 9.5 + rand() * 5.5 : 12 + rand() * 15;
+      const h = isNight ? 32 + rand() * 82 : isNaturalRoad ? 4.6 + rand() * 3.2 : 15 + rand() * 44;
+      const d = isNaturalRoad ? 8 + rand() * 4.5 : 12 + rand() * 15;
+      const wx = sB.wx + sB.rightX * (side * dist);
+      const wz = sB.wz + sB.rightZ * (side * dist);
+      const objRadius = Math.hypot(w, d) * 0.5;
+      if (minDistToTrackNet(wx, wz) < wHalf + objRadius + 6.5) continue;
+      if (isNearAnyPlazaNet(wx, wz, objRadius + 6.0)) continue;
+      if (!isNight && !isEifel && wx < net.minX - 82) continue;
+
+      const hueRand = rand();
+      const signRand = rand();
+      const signColorIdx = Math.floor(rand() * 5);
+      const signY = Math.min(h * 0.65, 22 + rand() * 14);
+      const signH = 8 + rand() * 9;
+      sceneryPlan.buildings.push({
+        i,
+        side,
+        dist,
+        wx,
+        wz,
+        elev: sB.elev,
+        yaw: sB.yaw,
+        w,
+        h,
+        d,
+        hueRand,
+        signRand,
+        signColorIdx,
+        signY,
+        signH,
+      });
+      addObb(wx, wz, sB.yaw, w * 0.5, d * 0.5, "building", COLLIDER_CAT.SOLID_STATIC, 0.12, 0.34, false);
+    }
+  }
+
+  // 10. Stratified Desert Mirage Sandstone Mesas (flat-top canyon formations)
+  if (isDesert) {
+    for (let dM = 45; dM < L - 40; dM += 88) {
+      const sM = sampleNet(dM);
+      for (const side of [-1, 1]) {
+        if (rand() < 0.25) continue;
+        const mDist = wHalf + 34 + rand() * 58;
+        const wx = sM.wx + sM.rightX * (side * mDist);
+        const wz = sM.wz + sM.rightZ * (side * mDist);
+        if (minDistToTrackNet(wx, wz) < wHalf + 24 || isNearAnyPlazaNet(wx, wz, 26)) continue;
+        const mw = 22 + rand() * 24;
+        const md = 18 + rand() * 22;
+        const mh = 15 + rand() * 14;
+        const mRot = sM.yaw + (rand() - 0.5) * 0.8;
+        sceneryPlan.mesas.push({ d: dM, side, mDist, wx, wz, mw, md, mh, mRot });
+        addObb(wx, wz, mRot, mw * 0.60, md * 0.60, "sandstone_mesa", COLLIDER_CAT.SOLID_STATIC, 0.10, 0.38, false);
+      }
+    }
+  }
+
+  // 11. 8-Chunk Rocks & 3D Branching Tree Trunks (exact deterministic cSeed per chunk!)
+  const chunkLen = L / WORLD_CHUNK_COUNT;
+  const rockStep = isDesert ? 18 : isWinter || t.id === "bayside" || isSakura ? 22 : 34;
+  const treeStep = isDesert ? 26 : isSakura ? 7 : isEifel ? 8 : isNaturalRoad ? 10 : 16;
+
+  for (let cIdx = 0; cIdx < WORLD_CHUNK_COUNT; cIdx++) {
+    const startI = Math.floor(cIdx * chunkLen);
+    const endI = Math.min(L, Math.floor((cIdx + 1) * chunkLen));
+    let cSeed = (seed + cIdx * 7919) % 2147483647;
+    const cRand = () => (cSeed = (cSeed * 16807) % 2147483647) / 2147483647;
+    const chunkRec = sceneryPlan.chunks[cIdx];
+
+    for (let i = Math.max(12, startI); i < endI; i += rockStep) {
+      const sR = sampleNet(i);
+      for (const side of [-1, 1]) {
+        if (!isDesert && cRand() < 0.40) continue;
+        const rDist = wHalf + 7.5 + cRand() * 42;
+        const wx = sR.wx + sR.rightX * (side * rDist);
+        const wz = sR.wz + sR.rightZ * (side * rDist);
+        if (minDistToTrackNet(wx, wz) < wHalf + 5.5 || isNearAnyPlazaNet(wx, wz, 8.0)) continue;
+        const rx = isDesert ? 4.2 + cRand() * 8.5 : 2.2 + cRand() * 5.6;
+        const ry = isDesert ? Math.min(rx * 0.70, 2.6 + cRand() * 4.8) : Math.min(rx * 0.95, 1.6 + cRand() * 4.6);
+        const rz = isDesert ? 4.2 + cRand() * 8.5 : 2.2 + cRand() * 5.6;
+        const rotX = cRand() * 0.25;
+        const rotY = sR.yaw + cRand() * Math.PI;
+        const rotZ = cRand() * 0.25;
+        const colChoice = cRand();
+        chunkRec.rocks.push({ d: i, side, rDist, wx, wz, rx, ry, rz, rotX, rotY, rotZ, colChoice });
+        const rockRad = Math.max(1.0, Math.min(rx, rz) * 0.44);
+        addCircle(wx, wz, rockRad, "rock_boulder", COLLIDER_CAT.SOLID_STATIC, 0.14, 0.36, false);
+      }
+    }
+
+    for (let i = Math.max(10, startI); i < endI; i += treeStep) {
+      const sT = sampleNet(i);
+      for (const side of [-1, 1]) {
+        if (cRand() < (isNight ? 0.72 : isDesert ? 0.48 : 0.12)) continue;
+        const dist = wHalf + 4.4 + cRand() * (isNaturalRoad ? 38 : 12);
+        const wx = sT.wx + sT.rightX * (side * dist);
+        const wz = sT.wz + sT.rightZ * (side * dist);
+        if (minDistToTrackNet(wx, wz) < wHalf + 3.6 || isNearAnyPlazaNet(wx, wz, 6.5)) continue;
+        if (!isNight && !isEifel && !isDesert && wx < net.minX - 80) continue;
+
+        const sc = (0.85 + cRand() * 0.65) * (isSakura ? 1.12 : 1.05);
+        const rotX = (cRand() - 0.5) * 0.06;
+        const rotY = cRand() * Math.PI * 2;
+        const rotZ = (cRand() - 0.5) * 0.06;
+        const sy = sc * (0.92 + cRand() * 0.28);
+        const kindRoll = cRand();
+        const shadeRoll = cRand();
+        let kind = "broadleaf";
+        if (isWinter || (isEifel && kindRoll < 0.44) || (isSakura && dist > wHalf + 18 && kindRoll < 0.36)) {
+          kind = "conifer";
+        } else if (isDesert) {
+          kind = "scrub";
+        } else if (isSakura && kindRoll < 0.22) {
+          kind = "accent";
+        }
+        chunkRec.trees.push({ d: i, side, dist, wx, wz, sc, sy, rotX, rotY, rotZ, kind, shadeRoll });
+        // Physical wooden tree trunk base only (never wide leafy canopy!)
+        const trunkR = Math.max(0.32, 0.38 * sc);
+        addCircle(wx, wz, trunkR, "tree_trunk", COLLIDER_CAT.SOLID_STATIC, 0.15, 0.34, false);
+      }
+    }
+  }
+
+  // 12. Streetlamps & Overhead Highway Sign Gantries
+  const lampStep = isNaturalRoad ? 64 : 30;
+  for (let i = 20; i < L; i += lampStep) {
+    if (inTunnelNet(i) || onBridgeNet(i)) continue;
+    const sL = sampleNet(i);
+    for (const side of [-1, 1]) {
+      if (inPlazaThroatNet(i, side)) continue;
+      const px = sL.wx + sL.rightX * (side * (wHalf + 0.95));
+      const pz = sL.wz + sL.rightZ * (side * (wHalf + 0.95));
+      if (isNearAnyPlazaNet(px, pz, 2.0)) continue;
+      sceneryPlan.streetlamps.push({ d: i, side, wx: px, wz: pz, yaw: sL.yaw });
+      addCircle(px, pz, 0.20, "streetlamp_pole", COLLIDER_CAT.LIGHTWEIGHT_PROP, 0.10, 0.16, true);
+    }
+  }
+  const gantryStart = isNight ? 260 : 540;
+  const gantryStep = isNight ? 280 : 580;
+  for (let i = gantryStart; i < L; i += gantryStep) {
+    if (inTunnelNet(i) || inPlazaThroatNet(i, 0)) continue;
+    const sG = sampleNet(i);
+    const rhG = Math.max(rHalf, sG.roadHalf);
+    if (isNearAnyPlazaNet(sG.wx, sG.wz, rhG + 3.0)) continue;
+    sceneryPlan.highwayGantries.push({ d: i, yaw: sG.yaw, rh: rhG });
+    for (const side of [-1, 1]) {
+      const px = sG.wx + sG.rightX * (side * (rhG + 2.2));
+      const pz = sG.wz + sG.rightZ * (side * (rhG + 2.2));
+      addObb(px, pz, sG.yaw, 0.28, 0.28, "gantry_pillar", COLLIDER_CAT.SOLID_STATIC, 0.16, 0.26, true);
+    }
+  }
+
+  // 13. Parked Paddock Vehicles (safety trucks & sedans)
+  const paddockSpecs = [
+    [42, -1, "truck"],
+    [68, 1, "sedan"],
+    [720, -1, "truck"],
+    [1380, -1, "sedan"],
+  ];
+  for (let pi = 0; pi < paddockSpecs.length; pi++) {
+    const dSpot = paddockSpecs[pi][0];
+    const side = paddockSpecs[pi][1];
+    const kind = paddockSpecs[pi][2];
+    if (dSpot < L && !inPlazaThroatNet(dSpot, side)) {
+      const sp = pointNet(dSpot, side * (wHalf + 3.2));
+      if (minDistToTrackNet(sp.wx, sp.wz) >= wHalf + 2.4 && !isNearAnyPlazaNet(sp.wx, sp.wz, 4.5)) {
+        const vehYaw = sp.yaw + side * 0.18;
+        sceneryPlan.paddockVehicles.push({ d: dSpot, side, kind, wx: sp.wx, wz: sp.wz, yaw: vehYaw, rotY: -vehYaw });
+        const hx = kind === "truck" ? 1.22 : 1.00;
+        const hz = kind === "truck" ? 3.05 : 2.32;
+        addObb(sp.wx, sp.wz, vehYaw, hx, hz, "parked_vehicle", COLLIDER_CAT.SOLID_STATIC, 0.16, 0.30, false);
+      }
+    }
+  }
+
+  net.colliders = colliders;
+  net.triggerZones = triggerZones;
+  net.colliderGrid = colliderGrid;
+  net.colliderCellSize = C_CELL;
+  net.sceneryPlan = sceneryPlan;
+}
+
+const _queryVisitedStamp = new Int32Array(4096);
+let _queryStampSeq = 1;
+
+export function queryColliderGrid(net, minX, minZ, maxX, maxZ, outIds) {
+  outIds.length = 0;
+  if (!net || !net.colliderGrid || !net.colliders || !net.colliders.length) return 0;
+  const cell = net.colliderCellSize || 20;
+  const gx0 = Math.floor(minX / cell);
+  const gx1 = Math.floor(maxX / cell);
+  const gz0 = Math.floor(minZ / cell);
+  const gz1 = Math.floor(maxZ / cell);
+  _queryStampSeq = (_queryStampSeq + 1) & 0x3fffffff;
+  if (_queryStampSeq === 0) {
+    _queryVisitedStamp.fill(0);
+    _queryStampSeq = 1;
+  }
+  const stamp = _queryStampSeq;
+  for (let gx = gx0; gx <= gx1; gx++) {
+    for (let gz = gz0; gz <= gz1; gz++) {
+      const bucket = net.colliderGrid.get(gx + "," + gz);
+      if (!bucket) continue;
+      for (let k = 0; k < bucket.length; k++) {
+        const id = bucket[k];
+        if (id < _queryVisitedStamp.length) {
+          if (_queryVisitedStamp[id] === stamp) continue;
+          _queryVisitedStamp[id] = stamp;
+        } else if (outIds.indexOf(id) >= 0) {
+          continue;
+        }
+        outIds.push(id);
+      }
+    }
+  }
+  return outIds.length;
+}
+
+const _satRes = { hit: false, pen: 0, nx: 0, nz: 0, px: 0, pz: 0 };
+const _candBuf = [];
+
+function testObbVsCircle(cx, cz, ux, uz, vx, vz, hx, hz, ox, oz, r, out) {
+  const dx = ox - cx;
+  const dz = oz - cz;
+  const localU = dx * ux + dz * uz;
+  const localV = dx * vx + dz * vz;
+  const clampedU = clamp(localU, -hx, hx);
+  const clampedV = clamp(localV, -hz, hz);
+  const closeX = cx + ux * clampedU + vx * clampedV;
+  const closeZ = cz + uz * clampedU + vz * clampedV;
+  const diffX = closeX - ox;
+  const diffZ = closeZ - oz;
+  const distSq = diffX * diffX + diffZ * diffZ;
+  if (distSq >= r * r) {
+    out.hit = false;
+    return false;
+  }
+  if (distSq > 1e-8) {
+    const dist = Math.sqrt(distSq);
+    out.hit = true;
+    out.pen = r - dist;
+    out.nx = diffX / dist;
+    out.nz = diffZ / dist;
+    out.px = closeX;
+    out.pz = closeZ;
+    return true;
+  }
+  // Circle center is inside OBB: push out along shallowest local axis
+  const penU = hx - Math.abs(localU) + r;
+  const penV = hz - Math.abs(localV) + r;
+  out.hit = true;
+  if (penU < penV) {
+    const s = localU >= 0 ? -1 : 1;
+    out.pen = penU;
+    out.nx = ux * s;
+    out.nz = uz * s;
+  } else {
+    const s = localV >= 0 ? -1 : 1;
+    out.pen = penV;
+    out.nx = vx * s;
+    out.nz = vz * s;
+  }
+  out.px = ox;
+  out.pz = oz;
+  return true;
+}
+
+function testObbVsObb(ax, az, aux, auz, avx, avz, ahx, ahz, bx, bz, bux, buz, bvx, bvz, bhx, bhz, out) {
+  const dx = ax - bx;
+  const dz = az - bz;
+  let minPen = Infinity;
+  let bestNx = 1;
+  let bestNz = 0;
+
+  // Test all 4 separating axes: A.u, A.v, B.u, B.v
+  for (let axisIdx = 0; axisIdx < 4; axisIdx++) {
+    let lx, lz;
+    if (axisIdx === 0) {
+      lx = aux;
+      lz = auz;
+    } else if (axisIdx === 1) {
+      lx = avx;
+      lz = avz;
+    } else if (axisIdx === 2) {
+      lx = bux;
+      lz = buz;
+    } else {
+      lx = bvx;
+      lz = bvz;
+    }
+    const dist = dx * lx + dz * lz;
+    const radA = ahx * Math.abs(aux * lx + auz * lz) + ahz * Math.abs(avx * lx + avz * lz);
+    const radB = bhx * Math.abs(bux * lx + buz * lz) + bhz * Math.abs(bvx * lx + bvz * lz);
+    const pen = radA + radB - Math.abs(dist);
+    if (pen <= 0) {
+      out.hit = false;
+      return false;
+    }
+    if (pen < minPen) {
+      minPen = pen;
+      const s = dist >= 0 ? 1 : -1;
+      bestNx = lx * s;
+      bestNz = lz * s;
+    }
+  }
+
+  out.hit = true;
+  out.pen = minPen;
+  out.nx = bestNx;
+  out.nz = bestNz;
+  // Approximate contact point on A's extreme support along -normal
+  const sU = -(bestNx * aux + bestNz * auz) >= 0 ? 1 : -1;
+  const sV = -(bestNx * avx + bestNz * avz) >= 0 ? 1 : -1;
+  out.px = ax + aux * (sU * ahx) + avx * (sV * ahz);
+  out.pz = az + auz * (sU * ahx) + avz * (sV * ahz);
+  return true;
+}
+
+function resolveStaticImpulse(c, mass, Iz, nx, nz, px, pz, pen, e, mu, cat, kind) {
+  if (cat === COLLIDER_CAT.LIGHTWEIGHT_PROP) {
+    // Knockable lightweight sign/flag: minor speed scrub & rattle, never stops a race car dead
+    c.vx *= 0.985;
+    c.vz *= 0.985;
+    c.collided = Math.max(c.collided || 0, 0.20);
+    c.sparkPower = Math.max(c.sparkPower || 0, 0.25);
+    c._propHitCount = (c._propHitCount || 0) + 1;
+    c.lastContact = { wx: px, wz: pz, nx, nz, cat, kind, impact: 0.20 };
+    c.contactTimer = 0.18;
+    return;
+  }
+
+  // Position correction with 0.004m slop to prevent resting-contact jitter
+  const corr = Math.max(0, pen - 0.004);
+  if (corr > 0) {
+    c.wx += nx * corr;
+    c.wz += nz * corr;
+  }
+
+  const rx = px - c.wx;
+  const rz = pz - c.wz;
+  const omega = c.yawRate || 0;
+  // Contact point velocity in Three.js XZ frame: v_r = (-omega * rz, +omega * rx)
+  const vcx = (c.vx || 0) - omega * rz;
+  const vcz = (c.vz || 0) + omega * rx;
+  const vn = vcx * nx + vcz * nz;
+
+  const rightX = Math.cos(c.psi);
+  const rightZ = Math.sin(c.psi);
+  const sideDot = -(nx * rightX + nz * rightZ);
+  c.sparkSide = sideDot >= 0 ? 1 : -1;
+
+  if (vn < 0) {
+    const closing = -vn;
+    const rCrossN = rx * nz - rz * nx;
+    const invMass = 1 / Math.max(500, mass);
+    const invIz = 1 / Math.max(400, Iz);
+    const denom = invMass + rCrossN * rCrossN * invIz;
+    const restit = closing < 2.2 ? 0 : e;
+    const jn = ((1 + restit) * closing) / Math.max(1e-6, denom);
+
+    c.vx += nx * jn * invMass;
+    c.vz += nz * jn * invMass;
+    const dOmegaN = clamp(rCrossN * jn * invIz, -1.25, 1.25);
+    c.yawRate = clamp((c.yawRate || 0) + dOmegaN, -3.4, 3.4);
+
+    // Tangential Coulomb scraping friction (smooth glancing wall slides!)
+    const tx = -nz;
+    const tz = nx;
+    const vt = vcx * tx + vcz * tz;
+    if (Math.abs(vt) > 0.05) {
+      const rCrossT = rx * tz - rz * tx;
+      const denomT = invMass + rCrossT * rCrossT * invIz;
+      let jt = -vt / Math.max(1e-6, denomT);
+      const maxJt = mu * jn;
+      jt = clamp(jt, -maxJt, maxJt);
+      c.vx += tx * jt * invMass;
+      c.vz += tz * jt * invMass;
+      const dOmegaT = clamp(rCrossT * jt * invIz, -0.45, 0.45);
+      c.yawRate = clamp((c.yawRate || 0) + dOmegaT, -3.4, 3.4);
+    }
+
+    // Damp extreme residual spin on heavy hits so impacts feel weighty & controllable
+    if (closing > 4.0) {
+      c.yawRate *= 0.72;
+    }
+
+    const impact = clamp(closing / 16.0, 0.14, 1.0);
+    if (closing > 1.2) {
+      c.collided = Math.max(c.collided || 0, impact);
+    }
+    if (Math.hypot(vcx, vcz) > 8.0 && closing > 0.9) {
+      c.sparkPower = Math.max(c.sparkPower || 0, clamp(0.32 + closing * 0.06, 0.32, 1.0));
+    }
+    c.lastContact = { wx: px, wz: pz, nx, nz, cat, kind, impact };
+    c.contactTimer = 0.18;
+  } else if (corr > 0.01) {
+    // Resting contact against solid surface
+    c.lastContact = { wx: px, wz: pz, nx, nz, cat, kind, impact: 0.05 };
+    c.contactTimer = 0.12;
+  }
 }
 
 // Hydrate TRACKS object with live compiled spline methods & exact lengths!
@@ -1725,6 +2769,10 @@ export function grid(id, bot = false, liveryOrCfg = id % LIVERIES.length, trackI
     cpMissed: false,
     stuckTimer: 0,
     time: 0,
+    lastContact: null,
+    _broadCandidates: 0,
+    _physStepMs: 0,
+    _propHitCount: 0,
     _worldInit: false,
     _worldTrackId: "",
   };
@@ -2550,43 +3598,164 @@ export function step(cars, inputs, dt, time, trackId = "nurburgring", opts = {})
     }
     nextOmega = clamp(nextOmega, -3.8, 3.8);
 
+    const stepStartMs = typeof performance !== "undefined" && performance.now ? performance.now() : 0;
     c.vx = nextVx;
     c.vz = nextVz;
-    c.wx += nextVx * dt;
-    c.wz += nextVz * dt;
     c.yawRate = nextOmega;
-    c.psi = wrapAngle(c.psi + nextOmega * dt);
+    c.contactTimer = Math.max(0, (c.contactTimer || 0) - dt);
+    if (c.contactTimer <= 0) c.lastContact = null;
 
-    // Project new world (wx, wz) onto 2D road network & resolve smooth barrier collisions
-    const proj = projectWorldToTrack(net, c.wx, c.wz, c.d);
-    const sideSign = Math.sign(proj.x || 1);
-    const walled = !proj.plaza && hasGuardrail(track, proj.d, sideSign);
-    const wallLimit = walled ? Math.max(track.wallHalf, proj.roadHalf + 4.8) - 1.05 : 88.0;
+    // =========================================================================
+    // CONTINUOUS COLLISION DETECTION (ADAPTIVE SUB-SWEEPS <= 0.30m)
+    // Prevents high-speed (115+ m/s) tunnelling through thin barriers, pillars,
+    // rocks, tree trunks, buildings, plaza tire walls, bridges & tunnels!
+    // =========================================================================
+    const hullW = veh.hullHalfW || 0.95;
+    const hullL = veh.hullHalfL || 2.20;
+    const hullRad = Math.hypot(hullW, hullL);
+    const moveDist = Math.hypot(c.vx * dt, c.vz * dt);
+    const subSteps = clamp(Math.ceil(moveDist / 0.30), 1, 6);
+    const dtSub = dt / subSteps;
 
-    if (!proj.plaza && Math.abs(proj.x) > wallLimit) {
-      const sign = Math.sign(proj.x);
-      const sWall = sampleTrackWorld(net, proj.d);
-      const clampedX = sign * wallLimit;
-      c.wx = sWall.wx + sWall.rightX * clampedX;
-      c.wz = sWall.wz + sWall.rightZ * clampedX;
-      // Reflect only normal velocity component into guardrail; keep smooth tangential slide!
-      const vNorm = c.vx * sWall.rightX + c.vz * sWall.rightZ;
-      const intoWall = sign * vNorm;
-      c.sparkSide = sign;
-      if (walled && speedAbs > 12) {
-        c.sparkPower = Math.max(c.sparkPower || 0, clamp(0.4 + Math.abs(intoWall) * 0.08, 0.4, 1));
+    // Pre-query spatial hash grid once over the full swept AABB for O(1) broad phase!
+    const sweepMinX = Math.min(c.wx, c.wx + c.vx * dt) - hullRad - 0.6;
+    const sweepMaxX = Math.max(c.wx, c.wx + c.vx * dt) + hullRad + 0.6;
+    const sweepMinZ = Math.min(c.wz, c.wz + c.vz * dt) - hullRad - 0.6;
+    const sweepMaxZ = Math.max(c.wz, c.wz + c.vz * dt) + hullRad + 0.6;
+    const candCount = queryColliderGrid(net, sweepMinX, sweepMinZ, sweepMaxX, sweepMaxZ, _candBuf);
+    c._broadCandidates = candCount;
+
+    let proj = projPre;
+    for (let ss = 0; ss < subSteps; ss++) {
+      const prevSubX = proj.x;
+      c.wx += c.vx * dtSub;
+      c.wz += c.vz * dtSub;
+      c.psi = wrapAngle(c.psi + (c.yawRate || 0) * dtSub);
+
+      // 1. Two-sided Continuous Spline Guardrail / Bridge / Tunnel / World-Edge Barrier Check
+      proj = projectWorldToTrack(net, c.wx, c.wz, c.d);
+      const sideSign = Math.sign(proj.x || prevSubX || 1);
+      const onBr = onBridge(track, proj.d);
+      const inTun = inTunnel(track, proj.d);
+      const walled = !proj.plaza && hasGuardrail(track, proj.d, sideSign);
+      const barrierFace = onBr
+        ? proj.roadHalf + 0.72
+        : inTun
+          ? proj.roadHalf + 1.20
+          : Math.max(track.wallHalf, proj.roadHalf + 4.8);
+      const innerLimit = barrierFace - hullW;
+      const outerLimit = barrierFace + hullW + 0.65;
+      const worldEdgeLimit = 240.0;
+
+      if (walled) {
+        const absPrev = Math.abs(prevSubX);
+        const absCur = Math.abs(proj.x);
+        if (absPrev <= innerLimit + 0.45 && absCur > innerLimit) {
+          // Hit guardrail from inside the road corridor
+          const sWall = sampleTrackWorld(net, proj.d);
+          const nx = -sideSign * sWall.rightX;
+          const nz = -sideSign * sWall.rightZ;
+          const pen = absCur - innerLimit;
+          const px = c.wx - nx * hullW;
+          const pz = c.wz - nz * hullW;
+          resolveStaticImpulse(
+            c,
+            mass,
+            Iz,
+            nx,
+            nz,
+            px,
+            pz,
+            pen + 0.005,
+            onBr || inTun ? 0.15 : 0.18,
+            0.22,
+            COLLIDER_CAT.SOLID_STATIC,
+            onBr ? "bridge_barrier" : inTun ? "tunnel_wall" : "guardrail",
+          );
+          proj = projectWorldToTrack(net, c.wx, c.wz, c.d);
+        } else if (absPrev >= outerLimit - 0.35 && absCur < outerLimit && Math.sign(prevSubX || sideSign) === sideSign) {
+          // Off-road explorer hitting the back side of a guardrail: push cleanly outward without teleporting onto track!
+          const sWall = sampleTrackWorld(net, proj.d);
+          const nx = sideSign * sWall.rightX;
+          const nz = sideSign * sWall.rightZ;
+          const pen = outerLimit - absCur;
+          const px = c.wx - nx * hullW;
+          const pz = c.wz - nz * hullW;
+          resolveStaticImpulse(c, mass, Iz, nx, nz, px, pz, pen + 0.005, 0.16, 0.24, COLLIDER_CAT.SOLID_STATIC, "guardrail_outer");
+          proj = projectWorldToTrack(net, c.wx, c.wz, c.d);
+        }
+      } else if (!proj.plaza && Math.abs(proj.x) > worldEdgeLimit) {
+        const sWall = sampleTrackWorld(net, proj.d);
+        const nx = -sideSign * sWall.rightX;
+        const nz = -sideSign * sWall.rightZ;
+        const pen = Math.abs(proj.x) - worldEdgeLimit;
+        resolveStaticImpulse(c, mass, Iz, nx, nz, c.wx, c.wz, pen + 0.005, 0.10, 0.35, COLLIDER_CAT.SOLID_STATIC, "world_boundary");
+        proj = projectWorldToTrack(net, c.wx, c.wz, c.d);
       }
-      if (intoWall > 0.8) {
-        const impact = Math.min(1, intoWall / 12);
-        const removeNorm = intoWall * 1.32;
-        c.vx -= sign * sWall.rightX * removeNorm;
-        c.vz -= sign * sWall.rightZ * removeNorm;
-        c.vx *= Math.max(0.86, 1 - intoWall * 0.012);
-        c.vz *= Math.max(0.86, 1 - intoWall * 0.012);
-        c.yawRate *= 0.55;
-        if (walled) c.collided = Math.max(c.collided, impact);
+
+      // 2. Narrow-Phase Static Obstacle & Lightweight Prop Collision (2D SAT OBB-vs-OBB & OBB-vs-Circle)
+      if (candCount > 0) {
+        const cUx = Math.cos(c.psi);
+        const cUz = Math.sin(c.psi);
+        const cVx = Math.sin(c.psi);
+        const cVz = -Math.cos(c.psi);
+        for (let ci = 0; ci < candCount; ci++) {
+          const col = net.colliders[_candBuf[ci]];
+          if (!col) continue;
+          // Fast bounding-circle rejection before SAT
+          const colRad = col.shape === "circle" ? col.r : Math.hypot(col.hx, col.hz);
+          const dcx = c.wx - col.wx;
+          const dcz = c.wz - col.wz;
+          const maxR = hullRad + colRad;
+          if (dcx * dcx + dcz * dcz > maxR * maxR) continue;
+
+          let hit = false;
+          if (col.shape === "circle") {
+            hit = testObbVsCircle(c.wx, c.wz, cUx, cUz, cVx, cVz, hullW, hullL, col.wx, col.wz, col.r, _satRes);
+          } else {
+            hit = testObbVsObb(
+              c.wx,
+              c.wz,
+              cUx,
+              cUz,
+              cVx,
+              cVz,
+              hullW,
+              hullL,
+              col.wx,
+              col.wz,
+              col.cosA,
+              col.sinA,
+              col.sinA,
+              -col.cosA,
+              col.hx,
+              col.hz,
+              _satRes,
+            );
+          }
+          if (hit) {
+            resolveStaticImpulse(
+              c,
+              mass,
+              Iz,
+              _satRes.nx,
+              _satRes.nz,
+              _satRes.px,
+              _satRes.pz,
+              _satRes.pen,
+              col.e,
+              col.mu,
+              col.cat,
+              col.kind,
+            );
+          }
+        }
       }
-      proj.x = clampedX;
+    }
+
+    proj = projectWorldToTrack(net, c.wx, c.wz, c.d);
+    if (stepStartMs > 0) {
+      c._physStepMs = performance.now() - stepStartMs;
     }
 
     // Update unwrapped continuous lap distance c.d cleanly from world projection!
@@ -2732,7 +3901,7 @@ export function step(cars, inputs, dt, time, trackId = "nurburgring", opts = {})
     updateCheckpoints(c, track, time, totalLaps, finish, freeRoam, sprintFinishD);
   }
 
-  // World-Space Car-to-Car Collision, Side-Swipe Sparks & Takedown Wipeout Physics
+  // Symmetric 2D SAT OBB-vs-OBB Car-to-Car Collision, Rigid-Body Impulse & Optional Takedown Physics
   for (let i = 0; i < cars.length; i++) {
     for (let j = i + 1; j < cars.length; j++) {
       const a = cars[i];
@@ -2742,27 +3911,44 @@ export function step(cars, inputs, dt, time, trackId = "nurburgring", opts = {})
       const ddx = b.wx - a.wx;
       const ddz = b.wz - a.wz;
       const distSq = ddx * ddx + ddz * ddz;
-      if (distSq > 24) continue;
+      if (distSq > 28) continue;
 
-      // Local bounding check in car A's heading frame (length 4.5m, width 2.1m)
-      const fXa = Math.sin(a.psi);
-      const fZa = -Math.cos(a.psi);
-      const rXa = Math.cos(a.psi);
-      const rZa = Math.sin(a.psi);
-      const localFwd = ddx * fXa + ddz * fZa;
-      const localLat = ddx * rXa + ddz * rZa;
-      if (Math.abs(localFwd) > 4.55 || Math.abs(localLat) > 2.12) continue;
+      const vehA = getVehicle(a.cfg?.model || 0);
+      const vehB = getVehicle(b.cfg?.model || 0);
+      const ahx = vehA.hullHalfW || 0.95;
+      const ahz = vehA.hullHalfL || 2.20;
+      const bhx = vehB.hullHalfW || 0.95;
+      const bhz = vehB.hullHalfL || 2.20;
+      const aux = Math.cos(a.psi);
+      const auz = Math.sin(a.psi);
+      const avx = Math.sin(a.psi);
+      const avz = -Math.cos(a.psi);
+      const bux = Math.cos(b.psi);
+      const buz = Math.sin(b.psi);
+      const bvx = Math.sin(b.psi);
+      const bvz = -Math.cos(b.psi);
 
-      const overlapX = 2.12 - Math.abs(localLat);
-      const touchSideA = localLat >= 0 ? 1 : -1;
+      if (!testObbVsObb(a.wx, a.wz, aux, auz, avx, avz, ahx, ahz, b.wx, b.wz, bux, buz, bvx, bvz, bhx, bhz, _satRes)) {
+        continue;
+      }
+
+      // _satRes.nx, nz points from B toward A!
+      const nx = _satRes.nx;
+      const nz = _satRes.nz;
+      const pen = _satRes.pen;
+      const px = _satRes.px;
+      const pz = _satRes.pz;
+
+      const touchSideA = -(nx * aux + nz * auz) >= 0 ? 1 : -1;
       a.sparkSide = touchSideA;
       b.sparkSide = -touchSideA;
 
       const relVx = (a.vx || 0) - (b.vx || 0);
       const relVz = (a.vz || 0) - (b.vz || 0);
-      const latClosing = Math.abs(relVx * rXa + relVz * rZa);
-      const relSpeed = Math.abs(relVx * fXa + relVz * fZa);
-      const sparkAmt = clamp((relSpeed + latClosing + overlapX * 8) / 14, 0.38, 1);
+      const closingN = -(relVx * nx + relVz * nz);
+      const latClosing = Math.abs(relVx * aux + relVz * auz);
+      const relSpeed = Math.hypot(relVx, relVz);
+      const sparkAmt = clamp((relSpeed + pen * 8) / 14, 0.35, 1);
       a.sparkPower = Math.max(a.sparkPower || 0, sparkAmt);
       b.sparkPower = Math.max(b.sparkPower || 0, sparkAmt);
 
@@ -2771,8 +3957,8 @@ export function step(cars, inputs, dt, time, trackId = "nurburgring", opts = {})
         !vic.wipeout &&
         (vic.bot || vic.traffic) &&
         atk.v > 24 &&
-        ((atk.boost && overlapX > 0.22) ||
-          (atk.drifting && overlapX > 0.24) ||
+        ((atk.boost && pen > 0.16) ||
+          (atk.drifting && pen > 0.18) ||
           latClosing > 4.6 ||
           atk.v - vic.v > 10.5);
 
@@ -2790,47 +3976,72 @@ export function step(cars, inputs, dt, time, trackId = "nurburgring", opts = {})
         const shuntDir = atk === a ? touchSideA : -touchSideA;
         vic.wipeout = 1.65;
         vic.wipeoutDir = shuntDir;
-        vic.vx += rXa * shuntDir * 9.5;
-        vic.vz += rZa * shuntDir * 9.5;
+        vic.vx += aux * shuntDir * 9.5;
+        vic.vz += auz * shuntDir * 9.5;
         vic.collided = 1.0;
         vic.sparkPower = 1.0;
-        vic.wx += rXa * shuntDir * (overlapX + 0.65);
-        vic.wz += rZa * shuntDir * (overlapX + 0.65);
-
+        vic.wx += aux * shuntDir * (pen + 0.65);
+        vic.wz += auz * shuntDir * (pen + 0.65);
         atk.fuel = clamp((atk.fuel || 0) + 25, 0, 100);
         atk.justTakedown = 0.45;
         atk.takedownDir = shuntDir;
         atk.collided = Math.max(atk.collided || 0, 0.35);
+        atk.lastContact = { wx: px, wz: pz, nx, nz, cat: COLLIDER_CAT.DYNAMIC_VEHICLE, kind: "takedown", impact: 0.7 };
+        atk.contactTimer = 0.22;
         continue;
       }
 
-      // Elastic-frictional impulse separation in world space
-      const dist = Math.max(0.05, Math.sqrt(distSq));
-      const nx = ddx / dist;
-      const nz = ddz / dist;
-      const sep = Math.min(overlapX * 0.55, 0.6);
-      if (!a.traffic) {
-        a.wx -= nx * sep;
-        a.wz -= nz * sep;
+      // Symmetric mass-weighted positional separation + momentum/friction impulse
+      const invMA = a.traffic ? 0 : 1 / Math.max(900, vehA.massKg || 1300);
+      const invMB = b.traffic ? 0 : 1 / Math.max(900, vehB.massKg || 1300);
+      const invSum = invMA + invMB;
+      if (invSum <= 0) continue;
+
+      const corr = Math.max(0, pen - 0.004);
+      if (corr > 0) {
+        const fracA = invMA / invSum;
+        const fracB = invMB / invSum;
+        a.wx += nx * corr * fracA;
+        a.wz += nz * corr * fracA;
+        b.wx -= nx * corr * fracB;
+        b.wz -= nz * corr * fracB;
       }
-      if (!b.traffic) {
-        b.wx += nx * sep;
-        b.wz += nz * sep;
-      }
-      const closingN = relVx * nx + relVz * nz;
-      if (closingN > 0.2) {
-        const jImp = closingN * 0.55;
-        if (!a.traffic) {
-          a.vx -= nx * jImp;
-          a.vz -= nz * jImp;
-        }
-        if (!b.traffic) {
-          b.vx += nx * jImp * 0.85;
-          b.vz += nz * jImp * 0.85;
-        }
-        const hit = clamp((closingN + overlapX * 6) / 14, 0.25, 1);
-        a.collided = Math.max(a.collided, hit);
-        b.collided = Math.max(b.collided, hit);
+
+      if (closingN > 0.1) {
+        const eCar = 0.24;
+        const jn = ((1 + eCar) * closingN) / invSum;
+        a.vx += nx * jn * invMA;
+        a.vz += nz * jn * invMA;
+        b.vx -= nx * jn * invMB;
+        b.vz -= nz * jn * invMB;
+
+        // Tangential rub friction
+        const tx = -nz;
+        const tz = nx;
+        const vt = relVx * tx + relVz * tz;
+        const jt = clamp(-vt / invSum, -0.22 * jn, 0.22 * jn);
+        a.vx += tx * jt * invMA;
+        a.vz += tz * jt * invMA;
+        b.vx -= tx * jt * invMB;
+        b.vz -= tz * jt * invMB;
+
+        // Subtle bounded yaw response on off-center corner taps
+        const rax = px - a.wx;
+        const raz = pz - a.wz;
+        const rbx = px - b.wx;
+        const rbz = pz - b.wz;
+        const invIzA = a.traffic ? 0 : 1 / Math.max(1200, (vehA.massKg || 1300) * 2.2);
+        const invIzB = b.traffic ? 0 : 1 / Math.max(1200, (vehB.massKg || 1300) * 2.2);
+        a.yawRate = clamp((a.yawRate || 0) + clamp((rax * nz - raz * nx) * jn * invIzA * 0.45, -0.85, 0.85), -3.4, 3.4);
+        b.yawRate = clamp((b.yawRate || 0) - clamp((rbx * nz - rbz * nx) * jn * invIzB * 0.45, -0.85, 0.85), -3.4, 3.4);
+
+        const hit = clamp((closingN + pen * 4) / 14, 0.20, 1);
+        a.collided = Math.max(a.collided || 0, hit);
+        b.collided = Math.max(b.collided || 0, hit);
+        a.lastContact = { wx: px, wz: pz, nx, nz, cat: COLLIDER_CAT.DYNAMIC_VEHICLE, kind: "vehicle", impact: hit };
+        a.contactTimer = 0.18;
+        b.lastContact = { wx: px, wz: pz, nx: -nx, nz: -nz, cat: COLLIDER_CAT.DYNAMIC_VEHICLE, kind: "vehicle", impact: hit };
+        b.contactTimer = 0.18;
       }
     }
   }
