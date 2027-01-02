@@ -103,7 +103,7 @@ const importMap = JSON.stringify({
 });
 
 const license = readText("public/vendor/THREE-LICENSE.txt");
-const html = readText("public/index.html")
+let html = readText("public/index.html")
   .replace(
     /<link rel="stylesheet" href="\/style\.css" \/>/,
     () => `<style>${css}</style>`,
@@ -113,6 +113,27 @@ const html = readText("public/index.html")
     () =>
       `<script type="importmap">${importMap}</script>\n    <script type="module">${appJs.replace(/<\/script/gi, "<\\/script")}</script>`,
   );
+
+for (const cardId of [
+  "freeroam",
+  "circuit",
+  "timetrial",
+  "ghost",
+  "sprint",
+  "drift",
+  "checkpoint",
+  "rally",
+  "multiplayer",
+  "custom",
+]) {
+  try {
+    const bytes = readFileSync(`public/assets/cards/${cardId}.webp`);
+    html = html.replaceAll(
+      `/assets/cards/${cardId}.webp`,
+      `data:image/webp;base64,${bytes.toString("base64")}`,
+    );
+  } catch {}
+}
 
 const bundle = `${html}\n<!--\n${license}\n-->\n`;
 writeFileSync("Top-Racing.html", bundle);

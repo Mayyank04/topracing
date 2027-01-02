@@ -1163,8 +1163,24 @@ document.querySelectorAll("[data-mode]").forEach((b) => {
     writeJson("topracing_opts_v4", gameOpts);
     audio.playUiClick();
     updateMenuSpecs();
+    b.scrollIntoView({ behavior: gameOpts.reducedMotion ? "auto" : "smooth", block: "nearest", inline: "nearest" });
   };
 });
+
+// Horizontal wheel scrolling for the photographic mode showcase strip
+const modeStripEl = $("mode-picker");
+if (modeStripEl) {
+  modeStripEl.addEventListener(
+    "wheel",
+    (e) => {
+      if (Math.abs(e.deltaY) > Math.abs(e.deltaX)) {
+        modeStripEl.scrollLeft += e.deltaY;
+        e.preventDefault();
+      }
+    },
+    { passive: false },
+  );
+}
 
 $("quick-freeroam").onclick = () => {
   activeGameMode = "freeroam";
@@ -3346,7 +3362,14 @@ function tickFrame(now) {
       setText("ghost-delta-tag", `GHOST ${deltaSec <= 0 ? "" : "+"}${deltaSec.toFixed(2)}s`);
     }
 
-    const litCount = Math.round((playerCar.rpm || 0.16) * 16);
+    const rpmNorm = Math.max(0.08, Math.min(1, playerCar.rpm || 0.16));
+    const rpmArcEl = $("rpm-arc-fill");
+    if (rpmArcEl) {
+      rpmArcEl.style.strokeDashoffset = String(Math.round(212 * (1 - rpmNorm)));
+      const arcCls = rpmNorm >= 0.88 ? "chrono-arc-fill redline" : rpmNorm >= 0.68 ? "chrono-arc-fill amber" : "chrono-arc-fill";
+      if (rpmArcEl.getAttribute("class") !== arcCls) rpmArcEl.setAttribute("class", arcCls);
+    }
+    const litCount = Math.round(rpmNorm * 16);
     for (let i = 0; i < 16; i++) {
       const cls =
         i < litCount

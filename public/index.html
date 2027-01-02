@@ -10,10 +10,10 @@
     <meta name="site-kind" content="gaming" />
     <meta name="apple-mobile-web-app-capable" content="yes" />
     <meta name="mobile-web-app-capable" content="yes" />
-    <title>Top Racing — Horizon Motorsport</title>
+    <title>Top Racing — Atelier Motorsport</title>
     <meta
       name="description"
-      content="Browser 3D simcade motorsport across 7 original circuits, 10 vehicle classes, 9 weather conditions, 9 dynamic cameras including 540-degree cockpit, 10 game modes, and authoritative Cloudflare multiplayer."
+      content="Browser 3D simcade motorsport across 8 original circuits, 10 vehicle classes, 9 weather conditions, 9 dynamic cameras including 540-degree cockpit, 10 game modes, and authoritative Cloudflare multiplayer."
     />
     <meta name="theme-color" content="#101114" />
     <link rel="manifest" href="/manifest.webmanifest" />
@@ -139,19 +139,99 @@
         </button>
       </div>
 
-      <!-- TAB 1: PLAY — ALL 10 GAME MODES + WEATHER + RULES -->
+      <!-- TAB 1: PLAY — 10 PHOTOGRAPHIC GAME MODE CARDS + WEATHER + RULES -->
       <section id="view-race" class="dock-body" role="tabpanel" aria-labelledby="tab-race">
         <div class="mode-strip" id="mode-picker" role="group" aria-label="Choose game mode">
-          <button type="button" class="mode-chip" data-mode="freeroam" aria-pressed="false">Free Roam</button>
-          <button type="button" class="mode-chip" data-mode="circuit" aria-pressed="true">Circuit Race</button>
-          <button type="button" class="mode-chip" data-mode="timetrial" aria-pressed="false">Time Trial</button>
-          <button type="button" class="mode-chip" data-mode="ghost" aria-pressed="false">Ghost Race</button>
-          <button type="button" class="mode-chip" data-mode="sprint" aria-pressed="false">Sprint Race</button>
-          <button type="button" class="mode-chip" data-mode="drift" aria-pressed="false">Drift Challenge</button>
-          <button type="button" class="mode-chip" data-mode="checkpoint" aria-pressed="false">Checkpoint</button>
-          <button type="button" class="mode-chip" data-mode="rally" aria-pressed="false">Rally Stage</button>
-          <button type="button" class="mode-chip" data-mode="multiplayer" aria-pressed="false">Multiplayer</button>
-          <button type="button" class="mode-chip" data-mode="custom" aria-pressed="false">Custom Race</button>
+          <button type="button" class="mode-card" data-mode="freeroam" aria-pressed="false">
+            <img class="mode-card-img" src="/assets/cards/freeroam.webp" alt="" width="800" height="500" decoding="async" />
+            <span class="mode-card-scrim" aria-hidden="true"></span>
+            <span class="mode-card-meta">
+              <span class="mode-card-rule">Open World</span>
+              <strong class="mode-card-title">Free Roam</strong>
+              <span class="mode-card-desc">Drive roads and off-road terrain</span>
+            </span>
+          </button>
+          <button type="button" class="mode-card" data-mode="circuit" aria-pressed="true">
+            <img class="mode-card-img" src="/assets/cards/circuit.webp" alt="" width="800" height="500" decoding="async" />
+            <span class="mode-card-scrim" aria-hidden="true"></span>
+            <span class="mode-card-meta">
+              <span class="mode-card-rule">3 Laps · Pack</span>
+              <strong class="mode-card-title">Circuit Race</strong>
+              <span class="mode-card-desc">Wheel-to-wheel multi-lap grid</span>
+            </span>
+          </button>
+          <button type="button" class="mode-card" data-mode="timetrial" aria-pressed="false">
+            <img class="mode-card-img" src="/assets/cards/timetrial.webp" alt="" width="800" height="500" decoding="async" />
+            <span class="mode-card-scrim" aria-hidden="true"></span>
+            <span class="mode-card-meta">
+              <span class="mode-card-rule">Pure Lap</span>
+              <strong class="mode-card-title">Time Trial</strong>
+              <span class="mode-card-desc">Solo hotlap pace with boost off</span>
+            </span>
+          </button>
+          <button type="button" class="mode-card" data-mode="ghost" aria-pressed="false">
+            <img class="mode-card-img" src="/assets/cards/ghost.webp" alt="" width="800" height="500" decoding="async" />
+            <span class="mode-card-scrim" aria-hidden="true"></span>
+            <span class="mode-card-meta">
+              <span class="mode-card-rule">PB Ghost</span>
+              <strong class="mode-card-title">Ghost Race</strong>
+              <span class="mode-card-desc">Chase your recorded sector line</span>
+            </span>
+          </button>
+          <button type="button" class="mode-card" data-mode="sprint" aria-pressed="false">
+            <img class="mode-card-img" src="/assets/cards/sprint.webp" alt="" width="800" height="500" decoding="async" />
+            <span class="mode-card-scrim" aria-hidden="true"></span>
+            <span class="mode-card-meta">
+              <span class="mode-card-rule">Point A-B</span>
+              <strong class="mode-card-title">Sprint Race</strong>
+              <span class="mode-card-desc">Single-stage high-speed run</span>
+            </span>
+          </button>
+          <button type="button" class="mode-card" data-mode="drift" aria-pressed="false">
+            <img class="mode-card-img" src="/assets/cards/drift.webp" alt="" width="800" height="500" decoding="async" />
+            <span class="mode-card-scrim" aria-hidden="true"></span>
+            <span class="mode-card-meta">
+              <span class="mode-card-rule">Angle × Chain</span>
+              <strong class="mode-card-title">Drift Challenge</strong>
+              <span class="mode-card-desc">Hold rear slip for combo points</span>
+            </span>
+          </button>
+          <button type="button" class="mode-card" data-mode="checkpoint" aria-pressed="false">
+            <img class="mode-card-img" src="/assets/cards/checkpoint.webp" alt="" width="800" height="500" decoding="async" />
+            <span class="mode-card-scrim" aria-hidden="true"></span>
+            <span class="mode-card-meta">
+              <span class="mode-card-rule">Timed Gates</span>
+              <strong class="mode-card-title">Checkpoint</strong>
+              <span class="mode-card-desc">Clear sectors before time runs out</span>
+            </span>
+          </button>
+          <button type="button" class="mode-card" data-mode="rally" aria-pressed="false">
+            <img class="mode-card-img" src="/assets/cards/rally.webp" alt="" width="800" height="500" decoding="async" />
+            <span class="mode-card-scrim" aria-hidden="true"></span>
+            <span class="mode-card-meta">
+              <span class="mode-card-rule">Pace Notes</span>
+              <strong class="mode-card-title">Rally Stage</strong>
+              <span class="mode-card-desc">Gravel and snow stage sprint</span>
+            </span>
+          </button>
+          <button type="button" class="mode-card" data-mode="multiplayer" aria-pressed="false">
+            <img class="mode-card-img" src="/assets/cards/multiplayer.webp" alt="" width="800" height="500" decoding="async" />
+            <span class="mode-card-scrim" aria-hidden="true"></span>
+            <span class="mode-card-meta">
+              <span class="mode-card-rule">Humans Only</span>
+              <strong class="mode-card-title">Multiplayer</strong>
+              <span class="mode-card-desc">Live Cloudflare rooms, zero bots</span>
+            </span>
+          </button>
+          <button type="button" class="mode-card" data-mode="custom" aria-pressed="false">
+            <img class="mode-card-img" src="/assets/cards/custom.webp" alt="" width="800" height="500" decoding="async" />
+            <span class="mode-card-scrim" aria-hidden="true"></span>
+            <span class="mode-card-meta">
+              <span class="mode-card-rule">Open Rules</span>
+              <strong class="mode-card-title">Custom Race</strong>
+              <span class="mode-card-desc">Configure grid, weather, and laps</span>
+            </span>
+          </button>
         </div>
 
         <div class="ledger-grid ledger-4">
@@ -629,6 +709,7 @@
             <button type="button" data-lobby-track="frozen" aria-pressed="false">Alpine</button>
             <button type="button" data-lobby-track="derwent" aria-pressed="false">Emerald</button>
             <button type="button" data-lobby-track="desert" aria-pressed="false">Desert</button>
+            <button type="button" data-lobby-track="drift_arena" aria-pressed="false">Drift</button>
           </div>
         </div>
 
@@ -887,6 +968,10 @@
       </div>
 
       <div class="hud-telemetry">
+        <svg class="chrono-tach" viewBox="0 0 220 46" aria-hidden="true">
+          <path class="chrono-arc-bg" d="M 14 40 A 136 136 0 0 1 206 40" />
+          <path id="rpm-arc-fill" class="chrono-arc-fill" d="M 14 40 A 136 136 0 0 1 206 40" stroke-dasharray="212" stroke-dashoffset="178" />
+        </svg>
         <div id="rpm-leds" class="rpm-leds" aria-hidden="true"></div>
         <div class="speed-cluster">
           <div class="gear-wrap">
