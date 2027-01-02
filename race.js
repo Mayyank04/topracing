@@ -502,11 +502,177 @@ export const STANCES = [
 ];
 
 export const LEVELS = [
-  { id: 1, name: "Clubman", aiPace: 0.84, cornerAggro: 0.90, boostChance: 0.15, xpMult: 1.0, desc: "Relaxed AI pace with forgiving corner entries" },
-  { id: 2, name: "Pro", aiPace: 0.93, cornerAggro: 0.96, boostChance: 0.45, xpMult: 1.25, desc: "Clean apex lines and disciplined overtaking" },
-  { id: 3, name: "Expert", aiPace: 1.00, cornerAggro: 1.01, boostChance: 0.75, xpMult: 1.6, desc: "Late braking, slipstream drafts and boost attacks" },
-  { id: 4, name: "Legend", aiPace: 1.07, cornerAggro: 1.05, boostChance: 1.0, xpMult: 2.0, desc: "Apex Legend pace across every sector" },
+  {
+    id: 1,
+    name: "Beginner",
+    aiPace: 0.78,
+    cornerAggro: 0.74,
+    cornerGripUse: 0.72,
+    brakeMargin: 1.44,
+    lookHorizon: 156,
+    reactionHz: 6.5,
+    errorAmp: 0.75,
+    errorFreq: 0.22,
+    overtakeConf: 0.35,
+    throttleCap: 0.80,
+    boostChance: 0.05,
+    xpMult: 1.0,
+    desc: "Forgiving rivals with conservative cornering and early braking",
+  },
+  {
+    id: 2,
+    name: "Amateur",
+    aiPace: 0.86,
+    cornerAggro: 0.83,
+    cornerGripUse: 0.80,
+    brakeMargin: 1.28,
+    lookHorizon: 180,
+    reactionHz: 9.0,
+    errorAmp: 0.42,
+    errorFreq: 0.13,
+    overtakeConf: 0.55,
+    throttleCap: 0.88,
+    boostChance: 0.22,
+    xpMult: 1.15,
+    desc: "Moderately competitive rivals with occasional braking and line errors",
+  },
+  {
+    id: 3,
+    name: "Professional",
+    aiPace: 0.93,
+    cornerAggro: 0.91,
+    cornerGripUse: 0.87,
+    brakeMargin: 1.15,
+    lookHorizon: 204,
+    reactionHz: 12.0,
+    errorAmp: 0.18,
+    errorFreq: 0.055,
+    overtakeConf: 0.76,
+    throttleCap: 0.94,
+    boostChance: 0.48,
+    xpMult: 1.35,
+    desc: "Consistent apex lines, clean slipstream overtakes and race awareness",
+  },
+  {
+    id: 4,
+    name: "Expert",
+    aiPace: 0.97,
+    cornerAggro: 0.96,
+    cornerGripUse: 0.93,
+    brakeMargin: 1.06,
+    lookHorizon: 228,
+    reactionHz: 16.0,
+    errorAmp: 0.07,
+    errorFreq: 0.022,
+    overtakeConf: 0.90,
+    throttleCap: 0.98,
+    boostChance: 0.74,
+    xpMult: 1.65,
+    desc: "Late trail-braking, inside-line defense and high race consistency",
+  },
+  {
+    id: 5,
+    name: "Legend",
+    aiPace: 1.00,
+    cornerAggro: 1.00,
+    cornerGripUse: 0.98,
+    brakeMargin: 1.00,
+    lookHorizon: 252,
+    reactionHz: 22.0,
+    errorAmp: 0.02,
+    errorFreq: 0.008,
+    overtakeConf: 1.00,
+    throttleCap: 1.00,
+    boostChance: 0.95,
+    xpMult: 2.0,
+    desc: "Peak precision permitted strictly by the identical vehicle simulation",
+  },
 ];
+
+export const AI_PERSONALITIES = [
+  {
+    id: "technical",
+    name: "Kenji Sato",
+    style: "Technical Specialist",
+    apexShift: 1.14,
+    brakeBias: 0.97,
+    slipTol: 0.14,
+    overtakeBias: 0.86,
+    defendDist: 11,
+    aggro: 0.62,
+    errorScale: 0.72,
+    preferredModels: [0, 3, 9],
+  },
+  {
+    id: "consistent",
+    name: "Elena Vance",
+    style: "Consistent Racer",
+    apexShift: 1.00,
+    brakeBias: 1.02,
+    slipTol: 0.11,
+    overtakeBias: 0.76,
+    defendDist: 10,
+    aggro: 0.50,
+    errorScale: 0.55,
+    preferredModels: [1, 0, 4],
+  },
+  {
+    id: "aggressive",
+    name: "Marcus Thorne",
+    style: "Aggressive Competitor",
+    apexShift: 0.94,
+    brakeBias: 0.93,
+    slipTol: 0.18,
+    overtakeBias: 1.18,
+    defendDist: 15,
+    aggro: 0.92,
+    errorScale: 1.15,
+    preferredModels: [5, 1, 2],
+  },
+  {
+    id: "drift",
+    name: "Sora Takahashi",
+    style: "Drift-Oriented Driver",
+    apexShift: 1.08,
+    brakeBias: 0.96,
+    slipTol: 0.25,
+    overtakeBias: 0.88,
+    defendDist: 9,
+    aggro: 0.74,
+    errorScale: 0.95,
+    preferredModels: [3, 6, 5],
+  },
+  {
+    id: "defensive",
+    name: "Liam O'Connor",
+    style: "Defensive Racer",
+    apexShift: 0.92,
+    brakeBias: 1.04,
+    slipTol: 0.12,
+    overtakeBias: 0.68,
+    defendDist: 18,
+    aggro: 0.66,
+    errorScale: 0.78,
+    preferredModels: [2, 7, 8],
+  },
+  {
+    id: "precision",
+    name: "Aria Lindqvist",
+    style: "Precision Driver",
+    apexShift: 1.18,
+    brakeBias: 0.98,
+    slipTol: 0.10,
+    overtakeBias: 0.96,
+    defendDist: 13,
+    aggro: 0.58,
+    errorScale: 0.50,
+    preferredModels: [4, 9, 0],
+  },
+];
+
+export function getAiPersonality(botId) {
+  return AI_PERSONALITIES[mod(Math.max(0, (Number(botId) || 1) - 1), AI_PERSONALITIES.length)];
+}
 
 export const WRISTBANDS = [
   { name: "Tourist", minXp: 0, hex: "#a7abb3" },
@@ -2235,7 +2401,7 @@ export function getBooster(index) {
 }
 
 export function getLevel(levelId) {
-  const n = Math.max(1, Math.min(LEVELS.length, Math.round(Number(levelId) || 2)));
+  const n = Math.max(1, Math.min(LEVELS.length, Math.round(Number(levelId) || 3)));
   return LEVELS[n - 1];
 }
 
@@ -3102,95 +3268,393 @@ export function step(cars, inputs, dt, time, trackId = "nurburgring", opts = {})
     }
     c.drafting = drafting;
 
-    // Pure-Pursuit World-Space AI Controller (runs on the EXACT SAME 4-wheel Pacejka rigid body!)
+    // =========================================================================
+    // PHASE 02: 10-LAYER INTELLIGENT RACING AI (STAGGERED 20Hz PLANNING + 120Hz CONTROL)
+    // Uses the EXACT SAME 4-wheel Pacejka + Phase 01 collision physics as human players.
+    // ZERO speed/grip cheats, ZERO obstacle pass-through, ZERO forward catch-up teleports!
+    // =========================================================================
     if (c.bot) {
-      const speedNow = Math.max(0, c.vLong || 0);
-      const rHalfNow = projPre.roadHalf || track.roadHalf;
-      const apexBias = -Math.sign(projPre.curv) * Math.min(rHalfNow * 0.40, Math.abs(projPre.curv) * 280);
-      const laneOffset = ((c.id % 3) - 1) * 1.25;
-      let targetX = clamp(apexBias + laneOffset, -(rHalfNow - 3.4), rHalfNow - 3.4);
+      const pers = getAiPersonality(c.id);
+      if (!c._ai) {
+        c._ai = {
+          state: "RACE",
+          personality: pers.id,
+          driverName: pers.name,
+          style: pers.style,
+          passSide: 0,
+          passTimer: 0,
+          defendTimer: 0,
+          defendX: 0,
+          recoverTimer: 0,
+          recoverDir: 1,
+          errorPhase: c.id * 2.17 + 0.4,
+          errorOff: 0,
+          planTargetX: 0,
+          planDesiredV: 50,
+          planBoost: false,
+          planMaxCurv: 0,
+          smoothSteer: 0,
+          smoothThrottle: 0,
+          smoothBrake: 0,
+          stepTick: c.id,
+          totalWedgedSec: 0,
+          recoveryCount: 0,
+          overtakeCount: 0,
+          planMs: 0,
+        };
+      }
+      const ai = c._ai;
+      ai.stepTick = (ai.stepTick + 1) & 0x3fffffff;
 
-      let blockingGap = Infinity;
-      for (let oi = 0; oi < cars.length; oi++) {
-        const other = cars[oi];
-        if (other.id === c.id || other.time) continue;
-        const ahead = other.d - c.d;
-        if (ahead > 2.5 && ahead < 34 && Math.abs(other.x - c.x) < 2.9) {
-          if (other.v < c.v + 6) {
-            blockingGap = Math.min(blockingGap, ahead);
-            const passRight = other.x + 3.6;
-            const passLeft = other.x - 3.6;
-            if (Math.abs(passRight) < rHalfNow - 2.0) targetX = passRight;
-            else if (Math.abs(passLeft) < rHalfNow - 2.0) targetX = passLeft;
-            else targetX = -Math.sign(other.x || 1) * (rHalfNow - 2.6);
+      const fwdXNow = Math.sin(c.psi);
+      const fwdZNow = -Math.cos(c.psi);
+      const rightXNow = Math.cos(c.psi);
+      const rightZNow = Math.sin(c.psi);
+      const vLongNow = (c.vx || 0) * fwdXNow + (c.vz || 0) * fwdZNow;
+      const vLatNow = (c.vx || 0) * rightXNow + (c.vz || 0) * rightZNow;
+      const speedNow = Math.hypot(vLongNow, vLatNow);
+      const headingErrTrack = wrapAngle(c.psi - projPre.yaw);
+      const rHalfNow = projPre.roadHalf || track.roadHalf;
+
+      // Layer 9: Physical Reverse-and-Steer Recovery FSM (no instant catch-up teleports!)
+      if (time > 2.2) {
+        const stalled = speedNow < 2.2 || (Math.abs(headingErrTrack) > 1.88 && speedNow < 11.0);
+        if (stalled && ai.state !== "RECOVER_REV") {
+          c.stuckTimer = (c.stuckTimer || 0) + dt;
+          ai.totalWedgedSec += dt;
+        } else if (ai.state === "RECOVER_REV") {
+          ai.totalWedgedSec += dt;
+        } else {
+          c.stuckTimer = Math.max(0, (c.stuckTimer || 0) - dt * 2);
+          if (speedNow > 6.5 && Math.abs(headingErrTrack) < 0.85) ai.totalWedgedSec = 0;
+        }
+
+        if (c.stuckTimer >= 0.85 && ai.state !== "RECOVER_REV") {
+          ai.state = "RECOVER_REV";
+          ai.recoverTimer = 1.20;
+          ai.recoveryCount += 1;
+          c.stuckTimer = 0;
+          // Choose reverse steer direction away from contact normal or toward road centerline
+          if (c.lastContact) {
+            const sideNorm = c.lastContact.nx * projPre.rightX + c.lastContact.nz * projPre.rightZ;
+            ai.recoverDir = sideNorm >= 0 ? -1 : 1;
+          } else {
+            ai.recoverDir = projPre.x >= 0 ? 1 : -1;
           }
         }
       }
 
-      const packSpread = 0.985 + ((c.id * 37) % 9) * 0.004;
-      const straightCap = Math.min(stats.boostTopSpeed, 106 * levelCfg.aiPace * packSpread);
-      const cornerSkill = 0.82 + levelCfg.id * 0.045;
-      const aLatPhys =
-        (track.grip || 1.08) *
-        Math.max(1.04, stats.gripMult) *
-        18.2 *
-        ((veh.frontWeightBias || 0.48) > 0.54 ? 0.93 : 1.0);
-      const aBrakeEff = stats.brakeForce * 0.64;
-      let allowedV = straightCap;
-      let maxCurvNear = Math.abs(projPre.curv);
-      for (let lk = 0; lk <= 192; lk += 12) {
-        const sLk = lk === 0 ? projPre : sampleTrackWorld(net, projPre.d + lk);
-        const kAbs = Math.abs(sLk.curv);
-        if (lk <= 60 && kAbs > maxCurvNear) maxCurvNear = kAbs;
-        if (kAbs > 0.0012) {
-          const vCorner = Math.sqrt(aLatPhys / kAbs) * cornerSkill * packSpread;
-          const vEntry = Math.sqrt(vCorner * vCorner + 2 * aBrakeEff * Math.max(0, lk - 12));
-          if (vEntry < allowedV) allowedV = vEntry;
-        }
+      // Stationary safety unstuck ONLY if physically wedged > 8.5s after repeated reverse attempts
+      // NEVER advances c.d forward or grants catch-up velocity!
+      if (ai.totalWedgedSec >= 8.5) {
+        ai.totalWedgedSec = 0;
+        ai.state = "RACE";
+        ai.recoverTimer = 0;
+        c.v = 0;
+        c.dx = 0;
+        c.yawRate = 0;
+        const safeX = clamp(projPre.x * 0.35, -(rHalfNow - 2.6), rHalfNow - 2.6);
+        placeCarOnTrack(c, track, c.d, safeX, 0);
+        continue;
       }
-      if (Math.abs(projPre.x) > rHalfNow - 1.4) allowedV = Math.min(allowedV, 42);
-      const desiredV = blockingGap < 12 ? Math.min(allowedV, 52) : allowedV;
 
-      ctrl.throttle = speedNow < desiredV - 0.4 ? 1 : 0;
-      ctrl.brake = speedNow > desiredV + 1.4 ? clamp((speedNow - desiredV) / 9, 0.32, 1) : 0;
-      ctrl.boost =
-        boostAllowed &&
-        maxCurvNear < 0.0085 &&
-        Math.abs(projPre.x) < rHalfNow - 2.0 &&
-        speedNow < desiredV - 1.0 &&
-        speedNow > 30 &&
-        c.fuel > (levelCfg.id >= 3 ? 16 : 42) &&
-        ((c.id + levelCfg.id) % 10) / 10 <= levelCfg.boostChance;
-      ctrl.handbrake = false;
+      if (ai.state === "RECOVER_REV") {
+        ai.recoverTimer -= dt;
+        ctrl.throttle = 0;
+        ctrl.brake = 1.0; // Engages real reverse gear (-1) via shared reverse state machine!
+        ctrl.boost = false;
+        ctrl.handbrake = false;
+        ctrl.steer = clamp(ai.recoverDir * 0.85, -1, 1);
+        if (ai.recoverTimer <= 0 || (vLongNow < -5.5 && Math.abs(projPre.x) < rHalfNow - 2.0 && Math.abs(headingErrTrack) < 1.05)) {
+          ai.state = "RECOVER_FWD";
+          ai.recoverTimer = 0.95;
+        }
+      } else {
+        if (ai.state === "RECOVER_FWD") {
+          ai.recoverTimer -= dt;
+          if (ai.recoverTimer <= 0 || (vLongNow > 10.5 && Math.abs(headingErrTrack) < 0.45)) {
+            ai.state = "RACE";
+          }
+        }
 
-      const lookDist = clamp(14 + speedNow * 0.32, 14, 42);
-      const sLook = sampleTrackWorld(net, projPre.d + lookDist);
-      const aimX = sLook.wx + sLook.rightX * targetX;
-      const aimZ = sLook.wz + sLook.rightZ * targetX;
-      const desiredHeading = Math.atan2(aimX - c.wx, -(aimZ - c.wz));
-      const headingErr = wrapAngle(desiredHeading - c.psi);
-      const botGripLock = Math.max(
-        clamp(
-          Math.atan((veh.wheelbase * 19.5) / Math.max(22, speedNow * speedNow)) +
-            0.017 * clamp(1 - speedNow / 120, 0.2, 1),
-          0.025,
-          veh.steerLockRad || 0.62,
-        ),
-        0.22,
-      );
-      const ackFeedFwd = Math.atan(veh.wheelbase * projPre.curv) * 1.45;
-      const desiredDelta = clamp(headingErr * 0.85 + ackFeedFwd - (c.yawRate || 0) * 0.05, -botGripLock, botGripLock);
-      ctrl.steer = clamp(desiredDelta / botGripLock, -1, 1);
+        // Layer 10: Staggered High-Level Planning (20 Hz near player, 10 Hz distant >260m)
+        let nearHuman = false;
+        for (let hi = 0; hi < cars.length; hi++) {
+          if (!cars[hi].bot && !cars[hi].traffic) {
+            if (Math.hypot(cars[hi].wx - c.wx, cars[hi].wz - c.wz) < 260) {
+              nearHuman = true;
+              break;
+            }
+          }
+        }
+        const planCadence = nearHuman ? 6 : 12;
+        if (ai.stepTick % planCadence === 0 || ai.planStepTick < 0) {
+          const planT0 = typeof performance !== "undefined" && performance.now ? performance.now() : 0;
+          ai.planStepTick = ai.stepTick;
+
+          // Layer 1 & 2: Route Planning & Dynamic Outside-Inside-Outside Racing-Line Solver
+          const sEntry = sampleTrackWorld(net, projPre.d + clamp(36 + speedNow * 0.45, 36, 84));
+          const kNow = projPre.curv;
+          const kEntry = sEntry.curv;
+          const usableHalf = Math.max(3.0, rHalfNow - 2.6);
+          let lineX = 0;
+          if (Math.abs(kNow) > 0.0028) {
+            // Inside apex of turn (right bend curv>0 -> inside is +X; left bend curv<0 -> inside is -X)
+            lineX = Math.sign(kNow) * Math.min(usableHalf * 0.58, Math.abs(kNow) * 240 * pers.apexShift);
+          } else if (Math.abs(kEntry) > 0.0038) {
+            // Swing gently to outside on corner entry before turning into apex
+            lineX = -Math.sign(kEntry) * Math.min(usableHalf * 0.42, Math.abs(kEntry) * 180 * pers.apexShift);
+          } else {
+            lineX = ((c.id % 3) - 1) * 0.85;
+          }
+
+          // Natural organic human micro-variation (Beginner/Amateur wander more; Legend holds razor precision)
+          ai.errorPhase += 0.05 * (1.2 + levelCfg.errorFreq * 4.0);
+          ai.errorOff = Math.sin(ai.errorPhase) * levelCfg.errorAmp * pers.errorScale;
+          lineX = clamp(lineX + ai.errorOff, -usableHalf, usableHalf);
+
+          // Layer 3: Local Static-Obstacle & Rival Spatial Awareness
+          // Check 3 lateral candidate lanes across 0..42m ahead against BOTH net.colliderGrid and nearby cars!
+          const laneCands = [
+            lineX,
+            clamp(lineX - 3.6, -usableHalf, usableHalf),
+            clamp(lineX + 3.6, -usableHalf, usableHalf),
+          ];
+          const sProbe = sampleTrackWorld(net, projPre.d + 22);
+          const pMinX = Math.min(c.wx, sProbe.wx) - rHalfNow - 4;
+          const pMaxX = Math.max(c.wx, sProbe.wx) + rHalfNow + 4;
+          const pMinZ = Math.min(c.wz, sProbe.wz) - rHalfNow - 4;
+          const pMaxZ = Math.max(c.wz, sProbe.wz) + rHalfNow + 4;
+          const nObs = queryColliderGrid(net, pMinX, pMinZ, pMaxX, pMaxZ, _candBuf);
+
+          let closestAheadGap = Infinity;
+          let closestAheadV = 999;
+          let closestAheadX = 0;
+          let challengerBehind = null;
+          let closestBehindGap = Infinity;
+
+          for (let oi = 0; oi < cars.length; oi++) {
+            const other = cars[oi];
+            if (other.id === c.id || other.time) continue;
+            let dDiff = other.d - c.d;
+            if (dDiff < -track.length * 0.5) dDiff += track.length;
+            if (dDiff > track.length * 0.5) dDiff -= track.length;
+            if (dDiff > 2.0 && dDiff < 44.0) {
+              if (Math.abs(other.x - c.x) < 3.4 && dDiff < closestAheadGap) {
+                closestAheadGap = dDiff;
+                closestAheadV = Math.max(0, other.vLong || other.v || 0);
+                closestAheadX = other.x;
+              }
+            } else if (dDiff < -5.2 && dDiff > -(pers.defendDist + 4)) {
+              if (-dDiff < closestBehindGap && (other.vLong || 0) > vLongNow - 1.5) {
+                closestBehindGap = -dDiff;
+                challengerBehind = other;
+              }
+            }
+          }
+
+          // Score each candidate lane for static obstacle & rival clearance
+          let bestLaneX = lineX;
+          let bestScore = -1e9;
+          for (let li = 0; li < laneCands.length; li++) {
+            const candX = laneCands[li];
+            let score = -Math.abs(candX - lineX) * 0.35;
+            // Static obstacle corridor check along 6..40m ahead
+            for (let oi = 0; oi < nObs; oi++) {
+              const col = net.colliders[_candBuf[oi]];
+              if (!col || col.cat !== COLLIDER_CAT.SOLID_STATIC) continue;
+              const colR = col.shape === "circle" ? col.r : Math.max(col.hx, col.hz);
+              const dOx = col.wx - c.wx;
+              const dOz = col.wz - c.wz;
+              const along = dOx * projPre.fwdX + dOz * projPre.fwdZ;
+              if (along > 1.5 && along < 42.0) {
+                const latCol = (col.wx - projPre.wx) * projPre.rightX + (col.wz - projPre.wz) * projPre.rightZ;
+                const clearLat = Math.abs(candX - latCol) - (colR + 1.45);
+                if (clearLat < 0) score -= 240 / Math.max(3, along);
+              }
+            }
+            // Nearby car clearance check
+            for (let oi = 0; oi < cars.length; oi++) {
+              const other = cars[oi];
+              if (other.id === c.id || other.time) continue;
+              let dDiff = other.d - c.d;
+              if (dDiff < -track.length * 0.5) dDiff += track.length;
+              if (dDiff > track.length * 0.5) dDiff -= track.length;
+              if (dDiff > -2.5 && dDiff < 36.0) {
+                const latSep = Math.abs(candX - other.x);
+                if (latSep < 2.65) {
+                  const closing = Math.max(0, vLongNow - (other.vLong || 0));
+                  score -= (65 + closing * 4.5) / Math.max(4, Math.abs(dDiff) + 2);
+                }
+              }
+            }
+            if (score > bestScore) {
+              bestScore = score;
+              bestLaneX = candX;
+            }
+          }
+
+          // Layer 7: Clean Overtaking State Machine (non-ramming!)
+          if (ai.passTimer > 0) ai.passTimer = Math.max(0, ai.passTimer - 0.05);
+          if (closestAheadGap < 34.0 && closestAheadV < vLongNow + 4.0) {
+            if (ai.passTimer <= 0 && levelCfg.overtakeConf * pers.overtakeBias > 0.25) {
+              const roomR = usableHalf - closestAheadX;
+              const roomL = closestAheadX + usableHalf;
+              ai.passSide = roomR >= roomL ? 1 : -1;
+              ai.passTimer = 1.4;
+              ai.state = "OVERTAKE";
+              ai.overtakeCount += 1;
+            }
+            const passX = clamp(closestAheadX + ai.passSide * 3.55, -usableHalf, usableHalf);
+            if (Math.abs(passX - bestLaneX) < 5.0 || bestScore > -10) {
+              bestLaneX = passX;
+            }
+          } else if (ai.state === "OVERTAKE" && ai.passTimer <= 0) {
+            ai.state = "RACE";
+          }
+
+          // Layer 8: Fair Single-Move Inside Defensive Positioning (Pro/Expert/Legend)
+          if (ai.defendTimer > 0) ai.defendTimer = Math.max(0, ai.defendTimer - 0.05);
+          if (
+            ai.state === "RACE" &&
+            levelCfg.id >= 3 &&
+            challengerBehind &&
+            Math.abs(kEntry) > 0.0050 &&
+            closestAheadGap > 24
+          ) {
+            if (ai.defendTimer <= 0) {
+              ai.defendX = clamp(Math.sign(kEntry) * usableHalf * 0.58, -usableHalf, usableHalf);
+              ai.defendTimer = 1.6;
+            }
+            bestLaneX = ai.defendX;
+          }
+
+          // Layer 4: Surface, Weather & Slope-Aware Physics Speed Planning (ZERO grip/speed cheats!)
+          const surfAiName = surfaceAtWorld(track, c.wx, c.wz, weather, projPre);
+          const surfAi = SURFACE_PHYSICS[surfAiName] || SURFACE_PHYSICS.asphalt;
+          const aiSurfGrip =
+            surfAiName === "wet"
+              ? clamp(surfAi.grip * tyre.wetGrip, 0.66, 1.02)
+              : surfAiName === "snow"
+                ? clamp(surfAi.grip * Math.min(1.05, tyre.offroadGrip), 0.56, 0.80)
+                : surfAi.grip;
+
+          const baseLatConst = surfAiName === "snow" ? 13.8 : surfAiName === "wet" ? 15.8 : 16.8;
+          const physLatG =
+            (track.grip || 1.08) *
+            aiSurfGrip *
+            Math.max(1.0, stats.gripMult) *
+            baseLatConst *
+            ((veh.frontWeightBias || 0.48) > 0.54 ? 0.91 : 1.0);
+          const aBrakePhys = (stats.brakeForce * 0.58 * clamp(aiSurfGrip, 0.54, 1.0)) / (levelCfg.brakeMargin * pers.brakeBias);
+          const maxStraightV = Math.min(
+            boostAllowed ? stats.boostTopSpeed : stats.topSpeed,
+            stats.topSpeed * (0.82 + 0.18 * levelCfg.throttleCap) + (boostAllowed && levelCfg.id >= 4 ? 8 : 0),
+          );
+
+          let allowedV = maxStraightV;
+          let maxCurvNear = Math.abs(kNow);
+          const boostLookM = Math.max(84, vLongNow * 1.45);
+          const horizon = levelCfg.lookHorizon || 204;
+          for (let lk = 0; lk <= horizon; lk += 12) {
+            const sLk = lk === 0 ? projPre : sampleTrackWorld(net, projPre.d + lk);
+            const kAbs = Math.abs(sLk.curv);
+            if (lk <= boostLookM && kAbs > maxCurvNear) maxCurvNear = kAbs;
+            if (kAbs > 0.0012) {
+              const sLkNext = sampleTrackWorld(net, projPre.d + lk + 6);
+              const gradeDown = Math.max(0, (sLk.elev - sLkNext.elev) / 6.0);
+              const vCorner = Math.sqrt(physLatG / kAbs) * levelCfg.cornerGripUse * (1 - gradeDown * 0.40);
+              const effBrake = Math.max(10, aBrakePhys - gradeDown * 8.5);
+              const vEntry = Math.sqrt(vCorner * vCorner + 2 * effBrake * Math.max(0, lk - 12));
+              if (vEntry < allowedV) allowedV = vEntry;
+            }
+          }
+          if (Math.abs(projPre.x) > rHalfNow - 1.2) {
+            allowedV = Math.min(allowedV, 34 * aiSurfGrip + 6);
+          }
+
+          // TTC Rear-End Safety Braking (bots NEVER intentionally ram the player from behind!)
+          if (closestAheadGap < 18.0 && Math.abs(closestAheadX - bestLaneX) < 2.35) {
+            const safeV = Math.max(closestAheadV - 2.0, (closestAheadGap - 5.5) * 1.9 + closestAheadV * 0.65);
+            allowedV = Math.min(allowedV, Math.max(6.0, safeV));
+          }
+          if (ai.state === "RECOVER_FWD") {
+            allowedV = Math.min(allowedV, 26);
+          }
+
+          ai.planTargetX = bestLaneX;
+          ai.planDesiredV = allowedV;
+          ai.planMaxCurv = maxCurvNear;
+          ai.planBoost =
+            boostAllowed &&
+            ai.state !== "RECOVER_FWD" &&
+            maxCurvNear < 0.0072 &&
+            closestAheadGap > 20 &&
+            Math.abs(projPre.x) < rHalfNow - 1.8 &&
+            vLongNow < allowedV - 0.8 &&
+            vLongNow > 32 &&
+            c.fuel > (levelCfg.id >= 4 ? 14 : 38) &&
+            ((c.id * 3 + levelCfg.id) % 10) / 10 <= levelCfg.boostChance;
+
+          if (planT0 > 0) ai.planMs = performance.now() - planT0;
+        }
+
+        // Layers 5 & 6: 120 Hz Steering, Slip Counter-Steer, Throttle & Trail-Braking Control
+        const lookDist = clamp(13 + Math.max(0, vLongNow) * 0.30, 13, 40);
+        const sLook = sampleTrackWorld(net, projPre.d + lookDist);
+        const aimX = sLook.wx + sLook.rightX * ai.planTargetX;
+        const aimZ = sLook.wz + sLook.rightZ * ai.planTargetX;
+        const desiredHeading = Math.atan2(aimX - c.wx, -(aimZ - c.wz));
+        const headingErr = wrapAngle(desiredHeading - c.psi);
+        const botGripLock = Math.max(
+          clamp(
+            Math.atan((veh.wheelbase * 19.5) / Math.max(22, speedNow * speedNow)) +
+              0.017 * clamp(1 - speedNow / 120, 0.2, 1),
+            0.025,
+            veh.steerLockRad || 0.62,
+          ),
+          0.22,
+        );
+        const botBeta = speedNow > 4.0 ? -Math.atan2(vLatNow, Math.max(1.0, Math.abs(vLongNow))) : 0;
+        const ackFeedFwd = Math.atan(veh.wheelbase * projPre.curv) * 1.42;
+        const counterSteer = Math.abs(botBeta) > pers.slipTol ? -botBeta * 0.55 : 0;
+        const rawDelta = clamp(headingErr * 0.88 + ackFeedFwd + counterSteer - (c.yawRate || 0) * 0.06, -botGripLock, botGripLock);
+        const rawSteer = clamp(rawDelta / botGripLock, -1, 1);
+
+        const slipThrottleScale = Math.abs(botBeta) > pers.slipTol + 0.08 ? 0.68 : 1.0;
+        const rawThrottle =
+          vLongNow < ai.planDesiredV - 0.4
+            ? clamp(levelCfg.throttleCap * slipThrottleScale, 0.45, 1.0)
+            : 0;
+        const rawBrake =
+          vLongNow > ai.planDesiredV + 1.2
+            ? clamp((vLongNow - ai.planDesiredV) / 8.5, 0.28, 1.0)
+            : 0;
+
+        // Reaction-time filter (slower response on Beginner/Amateur, crisp on Expert/Legend)
+        const alphaReact = Math.min(1, dt * (levelCfg.reactionHz || 12));
+        ai.smoothSteer += (rawSteer - ai.smoothSteer) * alphaReact;
+        ai.smoothThrottle += (rawThrottle - ai.smoothThrottle) * Math.min(1, dt * 16);
+        ai.smoothBrake += (rawBrake - ai.smoothBrake) * Math.min(1, dt * 18);
+
+        ctrl.steer = clamp(ai.smoothSteer, -1, 1);
+        ctrl.throttle = clamp(ai.smoothThrottle, 0, 1);
+        ctrl.brake = clamp(ai.smoothBrake, 0, 1);
+        ctrl.boost = !!ai.planBoost && ctrl.brake < 0.05;
+        ctrl.handbrake = false;
+      }
     }
 
-    // Manual recovery ([R]) for human driver; automatic 2s stuck recovery for AI ONLY
+    // Manual recovery ([R]) for human driver ONLY (bots recover physically via Layer 9 Reverse-and-Steer!)
     const speedMag0 = Math.hypot(c.vx || 0, c.vz || 0);
-    if (time > 2.2 && speedMag0 < 2.2) {
-      c.stuckTimer = (c.stuckTimer || 0) + dt;
-    } else {
-      c.stuckTimer = 0;
+    if (!c.bot) {
+      if (time > 2.2 && speedMag0 < 2.2) {
+        c.stuckTimer = (c.stuckTimer || 0) + dt;
+      } else {
+        c.stuckTimer = 0;
+      }
     }
-    if (ctrl.reset) {
+    if (ctrl.reset && !c.bot) {
       c.v = Math.max(0, Math.min(c.v || 0, 10));
       c.dx = 0;
       c.yawRate = 0;
@@ -3200,13 +3664,6 @@ export function step(cars, inputs, dt, time, trackId = "nurburgring", opts = {})
       c.reversing = false;
       c.stuckTimer = 0;
       placeCarOnTrack(c, track, c.d, 0, 0);
-      continue;
-    } else if (c.bot && c.stuckTimer >= 2.0) {
-      c.v = Math.max(c.v || 0, 16);
-      c.dx = 0;
-      c.yawRate = 0;
-      c.stuckTimer = 0;
-      placeCarOnTrack(c, track, c.d + 2, 0, 0);
       continue;
     }
 
@@ -3260,11 +3717,11 @@ export function step(cars, inputs, dt, time, trackId = "nurburgring", opts = {})
     }
     c.prevThrottle = ctrl.throttle;
 
-    // Reverse Gear & ABS Braking State Machine
+    // Reverse Gear & ABS Braking State Machine (shared by human drivers AND AI physical reverse recovery!)
     let wantReverse = false;
     let activeBrake = ctrl.brake;
     let activeThrottle = ctrl.throttle;
-    if (!c.bot) {
+    if (!c.bot || (c._ai && c._ai.state === "RECOVER_REV")) {
       if (ctrl.brake > 0.15 && ctrl.throttle < 0.1) {
         if (vLong <= 0.65) {
           c.reverseHold = (c.reverseHold || 0) + dt;

@@ -1,4 +1,5 @@
 import {
+  AI_PERSONALITIES,
   BOOSTERS,
   CALIPER_COLORS,
   CHECKPOINTS_PER_LAP,
@@ -20,6 +21,7 @@ import {
   computeCarStats,
   driftZoneAt,
   encodeCarConfig,
+  getAiPersonality,
   getBooster,
   getHandlingProfile,
   getLevel,
@@ -127,10 +129,10 @@ export const CAREER_EVENTS = [
   { id: "c06", tier: "Clubman", name: "Desert Mirage Rally", mode: "rally", track: "desert", weather: "golden", laps: 2, rivals: 3, level: 2, rewardCr: 3400, rewardXp: 500, req: "c04" },
   { id: "c07", tier: "Pro", name: "Alpine Snow Trial", mode: "timetrial", track: "frozen", weather: "snow", laps: 2, rivals: 0, level: 2, rewardCr: 3800, rewardXp: 560, req: "c05" },
   { id: "c08", tier: "Pro", name: "Rain Masters GP", mode: "circuit", track: "nurburgring", weather: "rain", laps: 3, rivals: 5, level: 3, rewardCr: 4400, rewardXp: 640, req: "c06" },
-  { id: "c09", tier: "Apex", name: "Ghost of Sakura", mode: "ghost", track: "hakone", weather: "sunrise", laps: 2, rivals: 0, level: 3, rewardCr: 4800, rewardXp: 700, req: "c07" },
-  { id: "c10", tier: "Apex", name: "Canyon Drift Masters", mode: "drift", track: "desert", weather: "sunset", laps: 2, rivals: 0, level: 3, rewardCr: 5200, rewardXp: 760, targetPts: 11000, req: "c08" },
-  { id: "c11", tier: "Legend", name: "Fog Summit Sprint", mode: "sprint", track: "derwent", weather: "fog", laps: 1, rivals: 5, level: 4, rewardCr: 6500, rewardXp: 900, req: "c09" },
-  { id: "c12", tier: "Legend", name: "Horizon Finale GP", mode: "circuit", track: "nurburgring", weather: "golden", laps: 3, rivals: 5, level: 4, rewardCr: 9000, rewardXp: 1200, req: "c10" },
+  { id: "c09", tier: "Apex", name: "Ghost of Sakura", mode: "ghost", track: "hakone", weather: "sunrise", laps: 2, rivals: 0, level: 4, rewardCr: 4800, rewardXp: 700, req: "c07" },
+  { id: "c10", tier: "Apex", name: "Canyon Drift Masters", mode: "drift", track: "desert", weather: "sunset", laps: 2, rivals: 0, level: 4, rewardCr: 5200, rewardXp: 760, targetPts: 11000, req: "c08" },
+  { id: "c11", tier: "Legend", name: "Fog Summit Sprint", mode: "sprint", track: "derwent", weather: "fog", laps: 1, rivals: 5, level: 5, rewardCr: 6500, rewardXp: 900, req: "c09" },
+  { id: "c12", tier: "Legend", name: "Horizon Finale GP", mode: "circuit", track: "nurburgring", weather: "golden", laps: 3, rivals: 5, level: 5, rewardCr: 9000, rewardXp: 1200, req: "c10" },
 ];
 
 export const ACHIEVEMENTS = [
@@ -333,7 +335,7 @@ let activeCareerEvent = null;
 let selectedTrack = TRACKS[gameOpts.track] ? gameOpts.track : "nurburgring";
 let selectedWeather = normalizeWeather(gameOpts.weather);
 let selectedRivals = String(gameOpts.rivals ?? "3");
-let selectedLevel = clampNum(gameOpts.level, 1, 4, 2);
+let selectedLevel = clampNum(gameOpts.level, 1, 5, 3);
 let selectedLaps = clampNum(gameOpts.laps, 1, 10, 3);
 let trafficEnabled = !!gameOpts.traffic;
 let boostRuleEnabled = gameOpts.boostAllowed !== false;
@@ -1997,7 +1999,7 @@ function renderPanel(isResults) {
       entry.id === me
         ? `${numStr} ${profile.name} (You)`
         : entry.bot
-          ? `${numStr} AI Driver ${entry.id}`
+          ? `${numStr} ${getAiPersonality(entry.id).name} · ${getAiPersonality(entry.id).style}`
           : `${numStr} ${playerNames[entry.id] || `Driver ${entry.id + 1}`}`;
     name.textContent = isResults ? `P${idx + 1}  ${label}` : label;
 
@@ -2122,19 +2124,21 @@ function startSolo() {
   const otherPaints = LIVERIES.map((_, i) => i).filter((i) => i !== savedGarageCfg.paint);
   cars = [grid(0, false, savedGarageCfg)];
   for (let id = 1; id <= aiCount; id++) {
+    const pers = getAiPersonality(id);
+    const modelPick = pers.preferredModels[(id + selectedLevel) % pers.preferredModels.length] % VEHICLES.length;
     cars.push(
       grid(id, true, {
-        model: id % VEHICLES.length,
+        model: modelPick,
         paint: otherPaints[(id - 1) % otherPaints.length],
         finish: id % 3 === 0 ? 1 : 0,
         rim: id % RIM_COLORS.length,
         caliper: id % CALIPER_COLORS.length,
         wing: id % WINGS.length,
-        tune: 0,
+        tune: pers.id === "technical" || pers.id === "precision" ? 1 : pers.id === "aggressive" ? 2 : 0,
         stance: activeGameMode === "rally" ? 2 : 1,
         wheel: id % WHEEL_STYLES.length,
         booster: id % BOOSTERS.length,
-        tyre: activeGameMode === "rally" ? 3 : 0,
+        tyre: activeGameMode === "rally" ? 3 : selectedWeather === "rain" ? 2 : 0,
       }),
     );
   }

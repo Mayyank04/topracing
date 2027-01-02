@@ -327,12 +327,12 @@ test("all 8 circuits (7 worlds + Apex Drift Complex) close cleanly (<5cm gap, >1
   }
 });
 
-test("AI opponents complete 3 laps cleanly across all 7 circuits and Legend beats Clubman", () => {
+test("AI opponents complete 3 laps cleanly across all 8 circuits and 5 difficulty levels scale monotonically", () => {
   for (const trackId of Object.keys(TRACKS)) {
     const finish = finishDistance(trackId);
     const cars = Array.from({ length: GRID_SIZE }, (_, i) => grid(i, true, { model: i % 10, paint: i }));
-    for (let i = 1; i <= 60 * 175; i++) {
-      step(cars, {}, 1 / 60, i / 60, trackId, { level: 2 });
+    for (let i = 1; i <= 60 * 190; i++) {
+      step(cars, {}, 1 / 60, i / 60, trackId, { level: 3 });
     }
     assert.ok(
       cars.every((c) => c.time > 0 && c.d >= finish && c.bestLap > 0),
@@ -342,14 +342,19 @@ test("AI opponents complete 3 laps cleanly across all 7 circuits and Legend beat
 
   const runLevel = (lvl) => {
     const cars = [grid(0, true, 0)];
-    for (let i = 1; i <= 60 * 175; i++) {
+    for (let i = 1; i <= 60 * 210; i++) {
       step(cars, {}, 1 / 60, i / 60, "nurburgring", { level: lvl });
       if (cars[0].time) return cars[0].time;
     }
     return 999;
   };
-  assert.ok(runLevel(4) < runLevel(1) - 15, "Legend AI should beat Clubman AI by >15s");
-  assert.equal(LEVELS.length, 4);
+  const tBeg = runLevel(1);
+  const tPro = runLevel(3);
+  const tLeg = runLevel(5);
+  assert.ok(tLeg < tPro, `Legend (${tLeg.toFixed(1)}s) must beat Professional (${tPro.toFixed(1)}s)`);
+  assert.ok(tPro < tBeg, `Professional (${tPro.toFixed(1)}s) must beat Beginner (${tBeg.toFixed(1)}s)`);
+  assert.ok(tLeg < tBeg - 12, `Legend (${tLeg.toFixed(1)}s) must beat Beginner (${tBeg.toFixed(1)}s) by >12s`);
+  assert.equal(LEVELS.length, 5);
 });
 
 test("side-swipe takedown triggers rival wipeout spin, awards +25% boost fuel, and victim recovers cleanly", () => {

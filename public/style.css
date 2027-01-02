@@ -742,6 +742,7 @@ select:focus-visible {
 .segmented-3 { grid-template-columns: repeat(3, minmax(0, 1fr)); }
 .segmented-4 { grid-template-columns: repeat(4, minmax(0, 1fr)); }
 .segmented-5 { grid-template-columns: repeat(5, minmax(0, 1fr)); }
+.segmented-6 { grid-template-columns: repeat(6, minmax(0, 1fr)); }
 
 .segmented button,
 .toggle-chip,
