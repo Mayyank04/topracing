@@ -731,6 +731,15 @@ select:focus-visible {
   flex: 2.35;
 }
 
+#lobby-weather-picker {
+  flex: 2.2;
+}
+
+#lobby-seats-picker,
+#lobby-mode-picker {
+  flex: 1;
+}
+
 #rivals-picker button {
   font-size: 12px;
   padding: 0 3px;
@@ -1984,6 +1993,18 @@ body.reduced-motion *::after {
 }
 
 /* RESPONSIVE BREAKPOINTS (1280x800, 768x1024, 390x844 Portrait, 844x390 Landscape) */
+@media (max-width: 1360px) {
+  .hud-timing {
+    left: 43%;
+    gap: 12px;
+    padding: 6px 12px;
+  }
+  .hud-top-right .btn-utility {
+    padding: 0 9px;
+    font-size: 12px;
+  }
+}
+
 @media (max-width: 1180px) {
   .ledger-4 {
     grid-template-columns: repeat(2, minmax(0, 1fr));
@@ -3122,6 +3143,10 @@ body.reduced-motion *::after {
               <button type="button" data-lobby-seats="4" aria-pressed="true">4P</button>
               <button type="button" data-lobby-seats="6" aria-pressed="false">6P</button>
             </div>
+            <div class="segmented segmented-2" id="lobby-mode-picker" role="group" aria-label="Online session mode">
+              <button type="button" data-lobby-mode="race" aria-pressed="true">Race</button>
+              <button type="button" data-lobby-mode="freeroam" aria-pressed="false">Convoy</button>
+            </div>
           </div>
         </div>
       </div>
@@ -3747,9 +3772,15 @@ let trafficEnabled = !!gameOpts.traffic;
 let boostRuleEnabled = gameOpts.boostAllowed !== false;
 
 let roomTrack = selectedTrack;
+let roomMode = "race";
 let roomWeather = selectedWeather;
 let roomLevel = selectedLevel;
 let roomMaxPlayers = 4;
+let remoteJitterMs = 68;
+let ewmaOneWayMs = 35;
+let lastTickWallAt = 0;
+let lastAckSentAt = 0;
+let lastSentCtrl = { throttle: 0, brake: 0, steer: 0, boost: false, handbrake: false };
 let roomReady = {};
 let seatLiveries = {};
 let seatConfigs = {};
@@ -5164,7 +5195,7 @@ function renderPanel(isResults) {
   $("panel-title").textContent = isResults ? "CLASSIFICATION" : `ROOM ${roomCode}`;
   $("panel-sub").textContent = isResults
     ? `${track.name} · ${WEATHER_LABELS[activeWeather] || "Clear"} · ${MODE_LABELS[activeGameMode]}`
-    : `${track.name} · ${ids.length} of ${roomMaxPlayers} human drivers · Zero AI bots`;
+    : `${track.name} · ${roomMode === "freeroam" ? "Convoy Free Roam" : "Circuit Race"} · ${ids.length} of ${roomMaxPlayers} human drivers · Zero AI bots`;
 
   $("copy").hidden = !online;
   $("copy").textContent = "Copy Invite Link";
@@ -5204,6 +5235,10 @@ function renderPanel(isResults) {
       btn.setAttribute("aria-pressed", String(Number(btn.dataset.lobbySeats) === roomMaxPlayers));
       btn.disabled = !isHost;
     });
+    document.querySelectorAll("[data-lobby-mode]").forEach((btn) => {
+      btn.setAttribute("aria-pressed", String(btn.dataset.lobbyMode === roomMode));
+      btn.disabled = !isHost;
+    });
   }
 
   const canStart = !online || (isHost && ids.length >= 1);
@@ -5214,7 +5249,9 @@ function renderPanel(isResults) {
       ? "Waiting for Host"
       : isResults
         ? "Rematch"
-        : "Launch Race";
+        : roomMode === "freeroam"
+          ? "Launch Convoy"
+          : "Launch Race";
 
   $("list").replaceChildren();
   const rows = isResults
@@ -5410,12 +5447,17 @@ function startSolo() {
 
 function applyCompactTick(data) {
   const srvTime = data.t;
-  if (Math.abs(srvTime - clock) > 0.35 || srvTime <= 0) {
-    clock = srvTime;
-  } else {
-    clock += (srvTime - clock) * 0.25;
-  }
   const nowMs = performance.now();
+  // Adaptive EWMA jitter tracker (clamped 55..110 ms) for smooth Hermite remote playback
+  if (lastTickWallAt > 0) {
+    const gap = Math.abs((nowMs - lastTickWallAt) - 50);
+    remoteJitterMs = Math.max(55, Math.min(110, remoteJitterMs * 0.85 + (55 + gap * 1.45) * 0.15));
+  }
+  lastTickWallAt = nowMs;
+
+  if (srvTime <= 0 || Math.abs(srvTime - clock) > 0.55) {
+    clock = srvTime;
+  }
   const acks = data.ack || {};
 
   for (const row of data.c || []) {
@@ -5452,16 +5494,27 @@ function applyCompactTick(data) {
     }
 
     if (id === me && clock > 0) {
-      // Server reconciliation: filter acked inputs and replay unacked inputHistory forward
+      // Phase 09 Sub-Meter Server Reconciliation:
+      // Replay unacked inputs from authoritative server state using exact 120 Hz stepFixed substeps,
+      // snap physics cleanly so errors never compound, and decay visual delta smoothly via _netOffD/_netOffX!
       const ackSeq = Number(acks[id] || 0);
       if (ackSeq > 0) {
+        const acked = inputHistory.find((item) => item.seq === ackSeq);
+        if (acked) lastAckSentAt = acked.ts;
         inputHistory = inputHistory.filter((item) => item.seq > ackSeq);
       }
+      const oldVisualD = car.d + (car._netOffD || 0);
+      const oldVisualX = car.x + (car._netOffX || 0);
+
       let targetD = d;
       let targetX = x;
       let targetV = v;
       let targetDx = dx;
-      if (inputHistory.length > 0 && !finTime) {
+      let targetGear = gear;
+      let targetRpm = rpm;
+      let targetSlipBeta = driftAngle;
+
+      if (!finTime) {
         const predSnap = {
           ...car,
           d,
@@ -5473,48 +5526,82 @@ function applyCompactTick(data) {
           fuel,
           yawOffset: driftAngle,
           driftAngle,
+          slipBeta: driftAngle,
           nextCp,
         };
-        let simClk = srvTime;
-        for (let k = 0; k < inputHistory.length; k++) {
-          const cur = inputHistory[k];
-          const nextTs = k + 1 < inputHistory.length ? inputHistory[k + 1].ts : nowMs;
-          const dtSlice = Math.max(0.005, Math.min(0.05, (nextTs - cur.ts) / 1000));
-          simClk += dtSlice;
-          step([predSnap], { [me]: cur.ctrl }, dtSlice, simClk, roomTrack, {
-            level: roomLevel,
-            laps: getTrack(roomTrack).laps,
-            tcs: gameOpts.tcs,
-            abs: gameOpts.abs,
-            driftAssist: gameOpts.driftAssist,
-            steerAssist: gameOpts.steerAssist,
-            manualGear: gameOpts.trans === "manual",
-            boostAllowed: true,
-            weather: roomWeather,
-          });
+        const predState = { clock: srvTime, accum: 0 };
+        const stepOpts = {
+          level: roomLevel,
+          laps: getTrack(roomTrack).laps,
+          tcs: gameOpts.tcs,
+          abs: gameOpts.abs,
+          driftAssist: gameOpts.driftAssist,
+          steerAssist: gameOpts.steerAssist,
+          manualGear: gameOpts.trans === "manual",
+          boostAllowed: true,
+          freeRoam: roomMode === "freeroam",
+          weather: roomWeather,
+        };
+        // Smooth EWMA one-way latency estimate (eliminates ±30 ms jitter spikes during reconciliation!)
+        if (lastAckSentAt > 0) {
+          const sampleOneWay = Math.max(8, Math.min(200, (nowMs - lastAckSentAt) * 0.5));
+          ewmaOneWayMs = ewmaOneWayMs * 0.85 + sampleOneWay * 0.15;
+        }
+        const replaySec = Math.max(0, Math.min(0.22, ewmaOneWayMs / 1000));
+        if (replaySec > 0.002) {
+          const unacked = inputHistory.length > 0 ? inputHistory : [{ ts: nowMs, ctrl: lastSentCtrl }];
+          const windowStart = nowMs - replaySec * 1000;
+          let accSec = 0;
+          for (let k = 0; k < unacked.length && accSec < replaySec; k++) {
+            const cur = unacked[k];
+            const t0 = Math.max(windowStart, cur.ts);
+            const t1 = k + 1 < unacked.length ? Math.min(nowMs, unacked[k + 1].ts) : nowMs;
+            const dtSlice = Math.max(0, Math.min(replaySec - accSec, (t1 - t0) / 1000));
+            if (dtSlice > 0.0005) {
+              stepFixed([predSnap], { [me]: cur.ctrl }, dtSlice, predState, roomTrack, stepOpts);
+              accSec += dtSlice;
+            }
+          }
+          if (replaySec - accSec > 0.001) {
+            stepFixed([predSnap], { [me]: unacked[0].ctrl }, replaySec - accSec, predState, roomTrack, stepOpts);
+          }
         }
         targetD = predSnap.d;
         targetX = predSnap.x;
         targetV = predSnap.v;
         targetDx = predSnap.dx;
+        targetGear = predSnap.gear;
+        targetRpm = predSnap.rpm;
+        targetSlipBeta = predSnap.slipBeta ?? predSnap.driftAngle ?? driftAngle;
+        clock = predState.clock;
+        physicsState.clock = predState.clock;
+        physicsState.accum = predState.accum;
       }
-      const errD = targetD - car.d;
-      const errX = targetX - car.x;
-      if (Math.abs(errD) > 14 || Math.abs(errX) > 4.5) {
-        car.d = targetD;
-        car.x = targetX;
-        car.v = targetV;
-        car.dx = targetDx;
-      } else {
-        car.d += errD * 0.25;
-        car.x += errX * 0.25;
-        car.v += (targetV - car.v) * 0.26;
-      }
+
+      const deltaD = oldVisualD - targetD;
+      const deltaX = oldVisualX - targetX;
+      car.d = targetD;
+      car.x = targetX;
+      car.v = targetV;
+      car.dx = targetDx;
+      car.gear = targetGear;
+      car.rpm = targetRpm;
+      car.slipBeta = targetSlipBeta;
       car.fuel = fuel;
       car.lap = lap;
       car.nextCp = nextCp;
       car.bestLap = bestLap;
       car.time = finTime;
+
+      // Absorb minor reconciliation differences into exponential visual smoothing (zero physics rubber-banding!)
+      if (Math.abs(deltaD) > 12 || Math.abs(deltaX) > 4.5) {
+        car._netOffD = 0;
+        car._netOffX = 0;
+      } else {
+        car._netOffD = Math.max(-5.5, Math.min(5.5, deltaD));
+        car._netOffX = Math.max(-2.2, Math.min(2.2, deltaX));
+      }
+
       if (finTime > 0 && spectateId === null) {
         const stillRacing = cars.find((o) => o.id !== me && !o.time);
         if (stillRacing) spectateId = stillRacing.id;
@@ -5529,6 +5616,7 @@ function applyCompactTick(data) {
       }
       buf.push({
         at: nowMs,
+        srvT: srvTime,
         d,
         x,
         v,
@@ -5551,13 +5639,22 @@ function applyCompactTick(data) {
         bestLap,
         time: finTime,
       });
-      if (buf.length > 8) buf.shift();
+      if (buf.length > 10) buf.shift();
     }
   }
 }
 
 function interpolateRemotes(nowMs, frameDt) {
-  const renderTime = nowMs - 70; // 70 ms jitter buffer for butter-smooth remote motion!
+  // Exponentially decay local reconciliation visual offset (tau = 110 ms)
+  const decay = Math.exp(-frameDt / 0.11);
+  const myCar = cars.find((c) => c.id === me);
+  if (myCar) {
+    if (myCar._netOffD) myCar._netOffD = Math.abs(myCar._netOffD) < 0.002 ? 0 : myCar._netOffD * decay;
+    if (myCar._netOffX) myCar._netOffX = Math.abs(myCar._netOffX) < 0.002 ? 0 : myCar._netOffX * decay;
+  }
+
+  // Adaptive EWMA jitter-buffered (55..110 ms) cubic Hermite spline remote playback!
+  const renderTime = nowMs - remoteJitterMs;
   for (const c of cars) {
     if (c.id === me) continue;
     const buf = remoteBuffers.get(c.id);
@@ -5574,13 +5671,30 @@ function interpolateRemotes(nowMs, frameDt) {
         }
       }
     }
-    const span = Math.max(1, b.at - a.at);
-    const t = a === b ? 1 : Math.max(0, Math.min(1.25, (renderTime - a.at) / span));
-    const extrapSec = renderTime > b.at ? Math.min(0.12, (renderTime - b.at) / 1000) : 0;
-    const tgtD = (a.d + (b.d - a.d) * Math.min(1, t)) + (b.time ? 0 : b.v * extrapSec);
-    const tgtX = (a.x + (b.x - a.x) * Math.min(1, t)) + (b.time ? 0 : b.dx * extrapSec);
-    const k = 1 - Math.exp(-frameDt * 18);
+    const spanMs = Math.max(10, b.at - a.at);
+    const dtSec = Math.min(0.25, spanMs / 1000);
+    let tgtD, tgtX;
+    if (a === b || renderTime > b.at) {
+      const extrapSec = renderTime > b.at ? Math.min(0.095, (renderTime - b.at) / 1000) : 0;
+      tgtD = b.d + (b.time ? 0 : b.v * extrapSec);
+      tgtX = b.x + (b.time ? 0 : b.dx * extrapSec);
+    } else {
+      const u = Math.max(0, Math.min(1, (renderTime - a.at) / spanMs));
+      const u2 = u * u;
+      const u3 = u2 * u;
+      const h00 = 2 * u3 - 3 * u2 + 1;
+      const h10 = u3 - 2 * u2 + u;
+      const h01 = -2 * u3 + 3 * u2;
+      const h11 = u3 - u2;
+      tgtD = h00 * a.d + h10 * dtSec * a.v + h01 * b.d + h11 * dtSec * b.v;
+      tgtX = h00 * a.x + h10 * dtSec * a.dx + h01 * b.x + h11 * dtSec * b.dx;
+    }
+    const k = 1 - Math.exp(-frameDt * 22);
 
+    c.prevD = c.d;
+    c.prevX = c.x;
+    c.prevYaw = c.yawOffset || 0;
+    c.renderAlpha = 1;
     c.d += (tgtD - c.d) * k;
     c.x += (tgtX - c.x) * k;
     c.v += (b.v - c.v) * k;
@@ -5684,6 +5798,7 @@ function connectRoom(isCreate, codeOverride = "", isPublic = false, tryReconnect
     playerNums = data.playerNums || {};
     roomReady = data.ready || {};
     roomTrack = data.trackId || "nurburgring";
+    roomMode = data.roomMode === "freeroam" ? "freeroam" : "race";
     roomWeather = normalizeWeather(data.weather || "clear");
     roomLevel = Number(data.level) || 2;
     roomMaxPlayers = Number(data.maxPlayers) || 4;
@@ -5692,15 +5807,18 @@ function connectRoom(isCreate, codeOverride = "", isPublic = false, tryReconnect
     cars = data.cars || [];
     remoteBuffers.clear();
     inputHistory = [];
+    lastAckSentAt = 0;
+    lastTickWallAt = 0;
     spectateId = null;
     setWeather(roomWeather);
 
     if (data.phase === "race") {
+      activeGameMode = roomMode === "freeroam" ? "freeroam" : "circuit";
       if (mode !== "race") {
         clearSkidMarks();
         resetRaceTriggers();
         showView("race");
-        audio.playVoice("grid");
+        if (roomMode !== "freeroam") audio.playVoice("grid");
       }
     } else {
       renderPanel(data.phase === "results");
@@ -5757,6 +5875,12 @@ document.querySelectorAll("[data-lobby-weather]").forEach((b) => {
 document.querySelectorAll("[data-lobby-seats]").forEach((b) => {
   b.onclick = () => {
     if (ws?.readyState === 1) ws.send(`seats:${b.dataset.lobbySeats}`);
+  };
+});
+
+document.querySelectorAll("[data-lobby-mode]").forEach((b) => {
+  b.onclick = () => {
+    if (ws?.readyState === 1) ws.send(`mode:${b.dataset.lobbyMode}`);
   };
 });
 
@@ -6122,8 +6246,9 @@ function sendNetworkInput(ctrl) {
   inputSeq += 1;
   lastSentKey = stateSig;
   lastInputSentAt = now;
+  lastSentCtrl = { ...ctrl };
   const ts = Math.round(now);
-  inputHistory.push({ seq: inputSeq, ts, ctrl: { ...ctrl } });
+  inputHistory.push({ seq: inputSeq, ts, clk: clock, ctrl: { ...ctrl } });
   if (inputHistory.length > 64) inputHistory.shift();
   ws.send(`i:${inputSeq},${ts},${stateSig}`);
 }
@@ -6615,6 +6740,7 @@ function tickFrame(now) {
           manualGear: gameOpts.trans === "manual",
           autoNitro: !!gameOpts.autoNitro,
           boostAllowed: true,
+          freeRoam: roomMode === "freeroam",
           weather: activeWeather,
         });
         clock = physicsState.clock;

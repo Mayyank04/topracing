@@ -90,7 +90,7 @@ function createImpairedClient(url, { rttMs = 50, jitterMs = 0, lossRate = 0, inp
       if (this.closed || ws.readyState !== 1) return;
       this.inputSeq += 1;
       const now = performance.now();
-      this.inputHistory.push({ seq: this.inputSeq, ts: now, ctrl: { ...ctrl } });
+      this.inputHistory.push({ seq: this.inputSeq, ts: now, clk: this.clock, ctrl: { ...ctrl } });
       if (this.inputHistory.length > 64) this.inputHistory.shift();
       const flags = (ctrl.boost ? 16 : 0) | (ctrl.handbrake ? 32 : 0);
       this.sendRaw(
@@ -135,6 +135,8 @@ function createImpairedClient(url, { rttMs = 50, jitterMs = 0, lossRate = 0, inp
       const nowMs = performance.now();
       const ackSeq = Number((data.ack && data.ack[client.id]) || 0);
       if (ackSeq > 0) {
+        const acked = client.inputHistory.find((it) => it.seq === ackSeq);
+        if (acked) client.lastAckTs = acked.ts;
         client.inputHistory = client.inputHistory.filter((it) => it.seq > ackSeq);
       }
       const row = (data.c || []).find((r) => r[0] === client.id);
@@ -143,36 +145,78 @@ function createImpairedClient(url, { rttMs = 50, jitterMs = 0, lossRate = 0, inp
         const [, d, x, v, dx, , gear, rpm, fuel, , , , finTime, driftAngle = 0, nextCp = 0] = row;
         let targetD = d;
         let targetX = x;
-        if (client.inputHistory.length > 0 && !finTime) {
-          const snap = { ...localCar, d, x, v, dx, gear, rpm, fuel, yawOffset: driftAngle, driftAngle, nextCp };
-          let simClk = data.t;
-          for (let k = 0; k < client.inputHistory.length; k++) {
-            const cur = client.inputHistory[k];
-            const nextTs = k + 1 < client.inputHistory.length ? client.inputHistory[k + 1].ts : nowMs;
-            const dtSlice = Math.max(0.005, Math.min(0.05, (nextTs - cur.ts) / 1000));
-            simClk += dtSlice;
-            step([snap], { [client.id]: cur.ctrl }, dtSlice, simClk, client.trackId, {
-              laps: TRACKS[client.trackId].laps,
-              weather: client.weather,
-              boostAllowed: true,
-            });
+        let targetV = v;
+        let targetDx = dx;
+        let nextClock = data.t;
+        let nextAccum = 0;
+        if (!finTime) {
+          const snap = {
+            ...localCar,
+            d,
+            x,
+            v,
+            dx,
+            gear,
+            rpm,
+            fuel,
+            yawOffset: driftAngle,
+            driftAngle,
+            slipBeta: driftAngle,
+            nextCp,
+          };
+          const predState = { clock: data.t, accum: 0 };
+          const stepOpts = {
+            laps: TRACKS[client.trackId].laps,
+            weather: client.weather,
+            boostAllowed: true,
+          };
+          if (client.lastAckTs > 0) {
+            const sampleOneWay = Math.max(8, Math.min(200, (nowMs - client.lastAckTs) * 0.5));
+            client.ewmaOneWayMs =
+              client.ewmaOneWayMs === undefined
+                ? sampleOneWay
+                : client.ewmaOneWayMs * 0.85 + sampleOneWay * 0.15;
+          }
+          const replaySec = Math.max(0, Math.min(0.22, (client.ewmaOneWayMs || 25) / 1000));
+          const lastCtrl = { throttle: 0.9, brake: 0, steer: 0, boost: false, handbrake: false };
+          if (replaySec > 0.002) {
+            const unacked = client.inputHistory.length > 0 ? client.inputHistory : [{ ts: nowMs, ctrl: lastCtrl }];
+            const windowStart = nowMs - replaySec * 1000;
+            let accSec = 0;
+            for (let k = 0; k < unacked.length && accSec < replaySec; k++) {
+              const cur = unacked[k];
+              const t0 = Math.max(windowStart, cur.ts);
+              const t1 = k + 1 < unacked.length ? Math.min(nowMs, unacked[k + 1].ts) : nowMs;
+              const dtSlice = Math.max(0, Math.min(replaySec - accSec, (t1 - t0) / 1000));
+              if (dtSlice > 0.0005) {
+                stepFixed([snap], { [client.id]: cur.ctrl }, dtSlice, predState, client.trackId, stepOpts);
+                accSec += dtSlice;
+              }
+            }
+            if (replaySec - accSec > 0.001) {
+              stepFixed([snap], { [client.id]: unacked[0].ctrl }, replaySec - accSec, predState, client.trackId, stepOpts);
+            }
           }
           targetD = snap.d;
           targetX = snap.x;
+          targetV = snap.v;
+          targetDx = snap.dx;
+          nextClock = predState.clock;
+          nextAccum = predState.accum;
         }
         const err = Math.hypot(targetD - localCar.d, targetX - localCar.x);
         client.reconErrorsM.push(err);
-        if (Math.abs(targetD - localCar.d) > 14) {
-          localCar.d = targetD;
-          localCar.x = targetX;
-          localCar.v = v;
-        } else {
-          localCar.d += (targetD - localCar.d) * 0.25;
-          localCar.x += (targetX - localCar.x) * 0.25;
-          localCar.v += (v - localCar.v) * 0.26;
-        }
+        // Authoritative physics snap (visual offset decays smoothly in world.js)
+        localCar.d = targetD;
+        localCar.x = targetX;
+        localCar.v = targetV;
+        localCar.dx = targetDx;
+        client.clock = nextClock;
+        client.physState.clock = nextClock;
+        client.physState.accum = nextAccum;
+      } else if (data.t <= 0.25) {
+        client.clock = data.t;
       }
-      client.clock = data.t;
     }
   };
 

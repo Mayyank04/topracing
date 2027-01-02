@@ -499,3 +499,32 @@ test("Phase 07 modes: Sprint point-to-point finish, Free Roam endless off-road, 
   assert.ok(appSrc.includes("Photo Mode is disabled in online multiplayer"), "Photo Mode must stay locked in online multiplayer");
   assert.ok(appSrc.includes("sampleGhostAt("), "Ghost Race must use interpolated Ghost sampling");
 });
+
+test("Phase 09 Convoy Free-Roam multiplayer room skips 260s timeout and keeps 0 AI bots", () => {
+  const r = new Room({ code: "CNV01" });
+  const s0 = mockSocket();
+  const s1 = mockSocket();
+  assert.equal(r.join(s0, true), undefined);
+  assert.equal(r.join(s1, false), undefined);
+  r.receive(s0, "mode:freeroam");
+  assert.equal(r.roomMode, "freeroam");
+  assert.equal(s0.last.roomMode, "freeroam");
+  r.receive(s0, "start");
+  try {
+    assert.equal(r.phase, "race");
+    assert.equal(r.cars.length, 2);
+    assert.equal(r.cars.every((c) => !c.bot), true);
+    assert.ok(r.time > 0, "Convoy Free-Roam starts immediately without 3s countdown");
+    // Advance past 260s race timeout — convoy room must keep running!
+    r.time = 290;
+    r.physState.clock = 290;
+    r.last = Date.now() - 50;
+    r.tick();
+    assert.equal(r.phase, "race", "Convoy Free-Roam must not force-end at 260s");
+    // Host can cleanly end convoy session
+    r.receive(s0, "end");
+    assert.equal(r.phase, "results");
+  } finally {
+    r.destroy();
+  }
+});

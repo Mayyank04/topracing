@@ -712,6 +712,15 @@ select:focus-visible {
   flex: 2.35;
 }
 
+#lobby-weather-picker {
+  flex: 2.2;
+}
+
+#lobby-seats-picker,
+#lobby-mode-picker {
+  flex: 1;
+}
+
 #rivals-picker button {
   font-size: 12px;
   padding: 0 3px;
@@ -1965,6 +1974,18 @@ body.reduced-motion *::after {
 }
 
 /* RESPONSIVE BREAKPOINTS (1280x800, 768x1024, 390x844 Portrait, 844x390 Landscape) */
+@media (max-width: 1360px) {
+  .hud-timing {
+    left: 43%;
+    gap: 12px;
+    padding: 6px 12px;
+  }
+  .hud-top-right .btn-utility {
+    padding: 0 9px;
+    font-size: 12px;
+  }
+}
+
 @media (max-width: 1180px) {
   .ledger-4 {
     grid-template-columns: repeat(2, minmax(0, 1fr));
