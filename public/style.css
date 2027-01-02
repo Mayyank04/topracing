@@ -1138,6 +1138,72 @@ button:disabled {
   color: var(--accent-amber);
 }
 
+/* CINEMA SLOW-MO LETTERBOX BARS & TAKEDOWN CALLOUT */
+.cine-bars {
+  position: fixed;
+  inset: 0;
+  pointer-events: none;
+  z-index: 0;
+}
+
+.cine-bar {
+  position: absolute;
+  left: 0;
+  right: 0;
+  height: 16px;
+  background: #070a0ff0;
+  transform: scaleY(0);
+  transition: transform 180ms ease;
+  will-change: transform;
+}
+
+.cine-bar-top {
+  top: 0;
+  transform-origin: top center;
+  border-bottom: 1px solid #ff8c1a80;
+}
+
+.cine-bar-bot {
+  bottom: 0;
+  transform-origin: bottom center;
+  border-top: 1px solid #ff8c1a80;
+}
+
+.cine-bars.active .cine-bar {
+  transform: scaleY(1);
+}
+
+.hud-takedown-toast {
+  position: absolute;
+  top: 126px;
+  left: 50%;
+  transform: translateX(-50%);
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 8px 18px;
+  border-radius: 0;
+  background: #0b0f16f2;
+  border: 1px solid var(--border-line);
+  border-left: 3px solid var(--accent-amber);
+  font-family: var(--font-display);
+  pointer-events: none;
+}
+
+.td-title {
+  font-size: 16px;
+  font-weight: 700;
+  letter-spacing: 0.12em;
+  color: var(--accent-amber);
+}
+
+.td-sub {
+  font-family: var(--font-mono);
+  font-size: 12px;
+  font-weight: 700;
+  color: var(--ink-primary);
+}
+
 .hud-top-right {
   position: absolute;
   top: 18px;
@@ -1294,6 +1360,23 @@ button:disabled {
   font-size: 12px;
   font-weight: 700;
   color: var(--accent-sky);
+}
+
+.telemetry-tag.drift-tag {
+  background: #2f1a06;
+  border-color: var(--accent-amber);
+  color: var(--accent-amber);
+}
+
+.reflex-bar div {
+  height: 100%;
+  width: 100%;
+  background: var(--accent-amber);
+  transition: background-color 100ms ease;
+}
+
+.reflex-lbl-on {
+  color: var(--accent-amber);
 }
 
 .boost-row {

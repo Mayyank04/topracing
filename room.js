@@ -87,10 +87,14 @@ export class Room {
           (v.braking ? 2 : 0) |
           (v.drafting ? 4 : 0) |
           (v.onCurb ? 8 : 0) |
-          (v.collided > 0.18 ? 16 : 0),
+          (v.collided > 0.18 ? 16 : 0) |
+          (v.drifting ? 32 : 0) |
+          (v.wipeout > 0.05 ? 64 : 0) |
+          (v.sparkPower > 0.25 ? 128 : 0),
         v.lap || 1,
         r2(v.bestLap),
         r2(v.time),
+        r2(v.driftAngle || 0),
       ]),
     });
   }

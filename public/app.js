@@ -106,6 +106,7 @@ const gameOpts = readJson("topracing_opts_v3", {
   laps: 3,
   traffic: false,
   autoNitro: false,
+  cineSlowMo: true,
   tiltSteer: false,
   graphics: "ultra",
   tcs: "on",
@@ -178,6 +179,28 @@ let announcedRecord = false;
 let prevPlayerPos = 6;
 let raceAwarded = false;
 let lastRumbleAt = 0;
+
+// Cinematic Slow-Mo, Reflex Focus & Takedown state (Solo / Open Drive only)
+let timeScale = 1.0;
+let reflexEnergy = 100;
+let reflexKeyHeld = false;
+let touchSloMoHeld = false;
+let takedownCineTimer = 0;
+let takedownCooldown = 0;
+let takedownDirActive = 1;
+let takedownToastTimer = 0;
+
+// Dirty-checked DOM text cache & 30 Hz minimap throttle to eliminate HUD GC / layout lag
+const domTextCache = new Map();
+function setText(id, val) {
+  const s = String(val);
+  if (domTextCache.get(id) === s) return;
+  domTextCache.set(id, s);
+  const el = $(id);
+  if (el) el.textContent = s;
+}
+let lastMinimapDrawAt = 0;
+const menuHeroCar = { ...grid(0, false, garageCfg), d: 3, x: 0.2, v: 0 };
 
 // Skill Streak state
 let skillPoints = 0;
@@ -429,6 +452,7 @@ function syncOptionsUi() {
   setBrakingLineVisible(gameOpts.brakingLine);
   $("opt-braking-line").checked = !!gameOpts.brakingLine;
   $("opt-auto-nitro").checked = !!gameOpts.autoNitro;
+  $("opt-slowmo").checked = gameOpts.cineSlowMo !== false;
   $("opt-tilt").checked = !!gameOpts.tiltSteer;
   document.querySelectorAll("[data-gfx]").forEach((btn) => {
     btn.setAttribute("aria-pressed", String(btn.dataset.gfx === gameOpts.graphics));
@@ -877,6 +901,11 @@ $("opt-auto-nitro").onchange = (e) => {
   audio.playUiClick();
   syncOptionsUi();
 };
+$("opt-slowmo").onchange = (e) => {
+  gameOpts.cineSlowMo = e.target.checked;
+  writeJson("topracing_opts_v3", gameOpts);
+  audio.playUiClick();
+};
 $("opt-tilt").onchange = async (e) => {
   gameOpts.tiltSteer = e.target.checked;
   writeJson("topracing_opts_v3", gameOpts);
@@ -1131,7 +1160,16 @@ function resetRaceTriggers() {
   skillLabel = "";
   skillIdleTimer = 0;
   sessionSkillXp = 0;
+  timeScale = 1.0;
+  reflexEnergy = 100;
+  reflexKeyHeld = false;
+  touchSloMoHeld = false;
+  takedownCineTimer = 0;
+  takedownCooldown = 0;
+  takedownToastTimer = 0;
   $("skill-feed").hidden = true;
+  $("takedown-toast").hidden = true;
+  $("cine-bars").classList.remove("active");
 }
 
 function startSolo() {
@@ -1187,12 +1225,30 @@ function applyCompactTick(data) {
 
   const nowMs = performance.now();
   for (const row of data.c || []) {
-    const [id, d, x, v, dx, steerAngle, gear, rpm, fuel, flags, lap, bestLap, finTime] = row;
+    const [
+      id,
+      d,
+      x,
+      v,
+      dx,
+      steerAngle,
+      gear,
+      rpm,
+      fuel,
+      flags,
+      lap,
+      bestLap,
+      finTime,
+      driftAngle = 0,
+    ] = row;
     const boost = !!(flags & 1);
     const braking = !!(flags & 2);
     const drafting = !!(flags & 4);
     const onCurb = !!(flags & 8);
     const collided = flags & 16 ? 0.5 : 0;
+    const drifting = !!(flags & 32);
+    const wipeout = flags & 64 ? 0.9 : 0;
+    const sparkPower = flags & 128 ? 0.8 : 0;
 
     let car = cars.find((c) => c.id === id);
     if (!car) {
@@ -1201,24 +1257,20 @@ function applyCompactTick(data) {
     }
 
     if (id === me && clock > 0) {
-      // Smooth client-side prediction reconciliation (0 ms local lag, zero 20 Hz snapping!)
-      const errD = d - car.d;
-      const errX = x - car.x;
-      if (Math.abs(errD) > 14 || Math.abs(errX) > 4.5) {
-        car.d = d;
-        car.x = x;
-        car.v = v;
-        car.dx = dx;
-      } else {
-        car.d += errD * 0.22;
-        car.x += errX * 0.25;
-        car.v += (v - car.v) * 0.25;
-      }
-      car.fuel = fuel;
-      car.lap = lap;
-      car.bestLap = bestLap;
-      car.time = finTime;
-      if (collided > car.collided) car.collided = collided;
+      // Smooth velocity-compensated prediction target (zero harsh snapping!)
+      remoteTargets.set(id, {
+        d,
+        x,
+        v,
+        dx,
+        fuel,
+        lap,
+        bestLap,
+        time: finTime,
+        collided,
+        sparkPower,
+        at: nowMs,
+      });
     } else {
       // Store smooth velocity-assisted target for remote human/AI cars
       remoteTargets.set(id, {
@@ -1227,6 +1279,10 @@ function applyCompactTick(data) {
         v,
         dx,
         steerAngle,
+        driftAngle,
+        drifting,
+        wipeout,
+        sparkPower,
         gear,
         rpm,
         fuel,
@@ -1417,6 +1473,7 @@ const keyMap = {
   ShiftLeft: 16,
   ShiftRight: 16,
   Space: 32,
+  KeyZ: 32,
   KeyR: 64,
 };
 
@@ -1440,8 +1497,13 @@ onkeydown = (e) => {
     return;
   }
   if (optionsOpen) return;
-  if (e.code === "KeyC" && mode === "race" && !e.repeat) {
+  if ((e.code === "KeyC" || e.code === "KeyV") && mode === "race" && !e.repeat) {
     cycleCamera();
+    return;
+  }
+  if (e.code === "KeyF" && mode === "race") {
+    e.preventDefault();
+    reflexKeyHeld = true;
     return;
   }
   if (mode === "race" && !e.repeat && gameOpts.trans === "manual") {
@@ -1462,11 +1524,14 @@ onkeydown = (e) => {
 };
 
 onkeyup = (e) => {
+  if (e.code === "KeyF") reflexKeyHeld = false;
   if (heldCodes.delete(e.code)) rebuildKeys();
 };
 
 onblur = () => {
   heldCodes.clear();
+  reflexKeyHeld = false;
+  touchSloMoHeld = false;
   touchBits = 0;
   touchAnalogSteer = 0;
   rebuildKeys();
@@ -1512,6 +1577,17 @@ document.querySelectorAll("[data-k]").forEach((btn) => {
     rebuildKeys();
   };
 });
+
+const sloMoBtn = $("touch-slomo");
+if (sloMoBtn) {
+  sloMoBtn.onpointerdown = (e) => {
+    sloMoBtn.setPointerCapture(e.pointerId);
+    touchSloMoHeld = true;
+  };
+  sloMoBtn.onlostpointercapture = () => {
+    touchSloMoHeld = false;
+  };
+}
 
 // Live Xbox / PlayStation DualSense Controller Detection & Haptic Rumble
 function updatePadIndicator(pad) {
@@ -1576,6 +1652,7 @@ function pollControls(playerCar) {
   let reset = !!(keys & 64);
   let shiftUp = pendingShiftUp;
   let shiftDown = pendingShiftDown;
+  let slowMoHold = reflexKeyHeld || touchSloMoHeld;
   pendingShiftUp = false;
   pendingShiftDown = false;
 
@@ -1594,10 +1671,11 @@ function pollControls(playerCar) {
     if (rt > throttle) throttle = rt;
     if (lt > brake) brake = lt;
     if (Math.abs(curvedSteer) > Math.abs(steer)) steer = curvedSteer;
-    // A/Cross (0) or X/Square (2) -> Booster, B/Circle (1) -> Drift, Y/Triangle (3) -> Camera
+    // A/Cross (0) or X/Square (2) -> Booster, B/Circle (1) -> Drift, Y/Triangle (3) -> Camera, L3 (10) -> Reflex Slo-Mo
     if (pad.buttons[0]?.pressed || pad.buttons[2]?.pressed) boost = true;
     if (pad.buttons[1]?.pressed) handbrake = true;
     if (pad.buttons[8]?.pressed) reset = true;
+    if (pad.buttons[10]?.pressed) slowMoHold = true;
     const camPressed = !!pad.buttons[3]?.pressed;
     if (camPressed && !prevGamepadCamBtn && mode === "race") cycleCamera();
     prevGamepadCamBtn = camPressed;
@@ -1610,13 +1688,15 @@ function pollControls(playerCar) {
     prevGamepadRb = rb;
 
     if (mode === "race" && playerCar && clock > 0) {
-      if (playerCar.collided > 0.25) triggerHaptics(pad, 0.8, 0.9, 140);
+      if (playerCar.justTakedown > 0.25) triggerHaptics(pad, 1.0, 1.0, 220);
+      else if (playerCar.collided > 0.25) triggerHaptics(pad, 0.8, 0.9, 140);
+      else if (playerCar.drifting) triggerHaptics(pad, 0.34, 0.14, 65);
       else if (playerCar.boost) triggerHaptics(pad, 0.35, 0.22, 70);
       else if (playerCar.onCurb && playerCar.v > 18) triggerHaptics(pad, 0.28, 0.16, 60);
     }
   }
 
-  return { throttle, brake, steer, boost, handbrake, reset, shiftUp, shiftDown };
+  return { throttle, brake, steer, boost, handbrake, reset, shiftUp, shiftDown, slowMoHold };
 }
 
 // =========================================================================
@@ -1624,9 +1704,11 @@ function pollControls(playerCar) {
 // =========================================================================
 let qaAutoDrive = false;
 let qaAutoBoost = false;
+let qaModeTag = "";
 if (location.hostname === "127.0.0.1" || location.hostname === "localhost") {
   const params = new URLSearchParams(location.search);
   const qa = params.get("qa");
+  qaModeTag = qa || "";
   const qaTrack = params.get("track");
   const qaWeather = params.get("weather");
   const qaModel = params.get("model");
@@ -1671,7 +1753,42 @@ if (location.hostname === "127.0.0.1" || location.hostname === "localhost") {
     triggerBoosterPreview();
   } else if (qa === "multi") setHubTab("multi");
   else if (qa === "options") setOptionsOpen(true);
-  else if (["chase", "far", "hood", "bumper", "nitro", "wide", "results"].includes(qa)) {
+  else if (qa === "drift") {
+    selectedRivals = "0";
+    startSolo();
+    clock = 1.2;
+    qaAutoDrive = true;
+    const c0 = cars[0];
+    c0.d = 120;
+    c0.x = -2.2;
+    c0.v = 68;
+  } else if (qa === "takedown") {
+    selectedRivals = "3";
+    startSolo();
+    clock = 4.2;
+    qaAutoDrive = true;
+    const c0 = cars[0];
+    const c1 = cars[1];
+    c0.d = 185;
+    c0.x = -0.5;
+    c0.v = 84;
+    c1.d = 189.5;
+    c1.x = 1.8;
+    c1.v = 68;
+    c1.wipeout = 1.35;
+    c1.wipeoutDir = 1;
+    c1.sparkPower = 1.0;
+    c0.sparkPower = 0.85;
+    c0.sparkSide = 1;
+    takedownCineTimer = 0.72;
+    takedownToastTimer = 4.0;
+    takedownDirActive = 1;
+    timeScale = 0.28;
+    $("takedown-title").textContent = "TAKEDOWN";
+    $("takedown-sub").textContent = "SIDE SLAM · +500 XP · +25% BOOST";
+    $("takedown-toast").hidden = false;
+    $("cine-bars").classList.add("active");
+  } else if (["chase", "far", "hood", "bumper", "nitro", "wide", "results"].includes(qa)) {
     selectedRivals = qa === "wide" ? "0" : "3";
     startSolo();
     clock = 0;
@@ -1720,7 +1837,8 @@ let lastPlayerLap = 1;
 
 function updateSkillChain(playerCar, dt) {
   if (!playerCar || playerCar.time || clock <= 0.5) return;
-  if (playerCar.collided > 0.48) {
+  // Never wipe the player's streak on an offensive Takedown!
+  if (playerCar.collided > 0.52 && !(playerCar.justTakedown > 0) && takedownCineTimer <= 0) {
     skillPoints = 0;
     skillMult = 1;
     skillLabel = "";
@@ -1731,12 +1849,16 @@ function updateSkillChain(playerCar, dt) {
 
   let gain = 0;
   let nextLabel = "";
-  if (playerCar.boost && playerCar.v > 68) {
+  if (playerCar.drifting) {
+    const deg = Math.round(Math.abs(playerCar.driftAngle || 0) * 57.3);
+    gain = (320 + deg * 6) * dt;
+    nextLabel = `DRIFT ${deg}°`;
+  } else if (playerCar.boost && playerCar.v > 68) {
     gain = 260 * dt;
     nextLabel = `${getBooster(playerCar.cfg?.booster || 0).name.toUpperCase()} SURGE`;
-  } else if (playerCar.slip > 0.5 && playerCar.v > 24) {
-    gain = 290 * dt;
-    nextLabel = "DRIFT";
+  } else if (playerCar.sparkPower > 0.35 && playerCar.v > 32) {
+    gain = 240 * dt;
+    nextLabel = "SIDE GRIND";
   } else if (playerCar.drafting) {
     gain = 240 * dt;
     nextLabel = "SLIPSTREAM";
@@ -1750,8 +1872,8 @@ function updateSkillChain(playerCar, dt) {
     skillLabel = nextLabel;
     skillIdleTimer = 0;
     skillMult = Math.min(5, 1 + Math.floor(skillPoints / 600));
-    $("skill-label").textContent = skillLabel;
-    $("skill-score").textContent = `+${Math.round(skillPoints)} ×${skillMult}`;
+    setText("skill-label", skillLabel);
+    setText("skill-score", `+${Math.round(skillPoints)} ×${skillMult}`);
     $("skill-feed").hidden = false;
   } else if (skillPoints > 0) {
     skillIdleTimer += dt;
@@ -1760,8 +1882,7 @@ function updateSkillChain(playerCar, dt) {
 }
 
 function tickFrame(now) {
-  let dt = Math.min(0.06, (now - prevFrame) / 1000);
-  const frameDt = dt;
+  const frameDt = Math.min(0.055, Math.max(0.001, (now - prevFrame) / 1000));
   prevFrame = now;
   const activeTrackId = online ? roomTrack : selectedTrack;
   const activeWeather = online ? roomWeather : selectedWeather;
@@ -1774,18 +1895,100 @@ function tickFrame(now) {
 
   if (qaAutoDrive && mode === "race" && !online && cars[0]) {
     const c0 = cars[0];
-    const curve = track.bend(c0.d);
-    const force = curve * (c0.v / 62) ** 2 * 4.55;
-    const latGain = Math.max(9.5, Math.min(17.5, c0.v * 0.94));
-    const targetX = new URLSearchParams(location.search).get("qa") === "wide" ? track.roadHalf + 2.4 : 0.2;
-    playerCtrl.throttle = c0.v < (qaAutoBoost ? 106 : 86) ? 1 : 0;
-    playerCtrl.brake = c0.v > (qaAutoBoost ? 110 : 90) ? 0.35 : 0;
-    playerCtrl.steer = Math.max(-1, Math.min(1, (targetX - c0.x) * 0.72 + force / latGain));
-    playerCtrl.boost = qaAutoBoost;
+    if (qaModeTag === "drift") {
+      // Continuously hold a clean high-speed sideways drift around the bend for visual QA!
+      playerCtrl.throttle = 1;
+      playerCtrl.brake = 0;
+      playerCtrl.steer = 0.88;
+      playerCtrl.handbrake = true;
+      playerCtrl.boost = false;
+      if (c0.x > 4.2) c0.x = -2.2;
+    } else if (qaModeTag === "takedown") {
+      // Keep the takedown Slow-Mo action frame live so visual QA inspects the spinning rival + titanium sparks!
+      playerCtrl.throttle = 1;
+      playerCtrl.steer = 0.08;
+      playerCtrl.boost = true;
+      takedownCineTimer = 0.58;
+      takedownToastTimer = 2.0;
+      const c1 = cars[1];
+      if (c1) {
+        c1.d = c0.d + 5.8;
+        c1.x = c0.x + 2.55;
+        c1.wipeout = 1.02;
+        c1.wipeoutDir = 1;
+        c1.sparkPower = 1.0;
+      }
+      c0.sparkPower = 0.92;
+      c0.sparkSide = 1;
+    } else {
+      const curve = track.bend(c0.d);
+      const force = curve * (c0.v / 62) ** 2 * 4.55;
+      const latGain = Math.max(9.5, Math.min(17.5, c0.v * 0.94));
+      const targetX = qaModeTag === "wide" ? track.roadHalf + 2.4 : 0.2;
+      playerCtrl.throttle = c0.v < (qaAutoBoost ? 106 : 86) ? 1 : 0;
+      playerCtrl.brake = c0.v > (qaAutoBoost ? 110 : 90) ? 0.35 : 0;
+      playerCtrl.steer = Math.max(-1, Math.min(1, (targetX - c0.x) * 0.72 + force / latGain));
+      playerCtrl.boost = qaAutoBoost;
+    }
+  }
+
+  // Cinematic Slow-Mo & Reflex Focus Controller (Solo / Open Drive only so MP clock stays exact!)
+  let reflexActive = false;
+  if (mode === "race" && !optionsOpen && !online && clock > 0 && myCarNow && !myCarNow.time) {
+    takedownCooldown = Math.max(0, takedownCooldown - frameDt);
+    takedownToastTimer = Math.max(0, takedownToastTimer - frameDt);
+
+    if (myCarNow.justTakedown > 0.3 && takedownToastTimer <= 0.2) {
+      skillPoints += 500;
+      skillMult = Math.min(5, 1 + Math.floor(skillPoints / 600));
+      setText("skill-label", "TAKEDOWN");
+      setText("skill-score", `+${Math.round(skillPoints)} ×${skillMult}`);
+      $("skill-feed").hidden = false;
+      setText("takedown-title", "TAKEDOWN");
+      setText("takedown-sub", "SIDE SLAM · +500 XP · +25% BOOST");
+      $("takedown-toast").hidden = false;
+      takedownToastTimer = 1.85;
+      takedownDirActive = myCarNow.takedownDir || 1;
+      audio.playTakedownImpact();
+      if (gameOpts.cineSlowMo !== false && takedownCooldown <= 0) {
+        takedownCineTimer = 0.85;
+        takedownCooldown = 5.5;
+      }
+    }
+
+    if (takedownCineTimer > 0) {
+      takedownCineTimer = Math.max(0, takedownCineTimer - frameDt);
+    }
+    if (takedownToastTimer <= 0) {
+      $("takedown-toast").hidden = true;
+    }
+
+    reflexActive = !!(playerCtrl.slowMoHold && reflexEnergy > 4 && takedownCineTimer <= 0);
+    if (reflexActive) {
+      reflexEnergy = Math.max(0, reflexEnergy - frameDt * 30);
+      // Sharper steering precision during Reflex Focus Slow-Mo
+      playerCtrl.steer = Math.max(-1, Math.min(1, playerCtrl.steer * 1.24));
+    } else {
+      reflexEnergy = Math.min(100, reflexEnergy + frameDt * (myCarNow.drifting ? 26 : 13));
+    }
+
+    const targetScale =
+      takedownCineTimer > 0.22
+        ? 0.28
+        : takedownCineTimer > 0
+          ? 0.28 + (1 - takedownCineTimer / 0.22) * 0.72
+          : reflexActive
+            ? 0.38
+            : 1.0;
+    timeScale += (targetScale - timeScale) * Math.min(1, frameDt * 12);
+  } else {
+    takedownCineTimer = 0;
+    timeScale = 1.0;
   }
 
   if (mode === "race" && !optionsOpen) {
     if (!online) {
+      let dt = frameDt * (clock < 0 ? 1.0 : timeScale);
       while (dt > 0) {
         const h = Math.min(1 / 90, dt);
         dt -= h;
@@ -1803,7 +2006,7 @@ function tickFrame(now) {
       }
       if (cars[0]?.time || clock >= 260) renderPanel(true);
     } else {
-      // LAG-FREE ONLINE MODE: Stream analog controls + predict local player locally at 60-120 FPS!
+      // LAG-FREE ONLINE MODE: Stream analog controls + smooth exponential reconciliation!
       sendNetworkInput(playerCtrl);
       clock += frameDt;
       if (clock > 0 && myCarNow && !myCarNow.time) {
@@ -1820,9 +2023,33 @@ function tickFrame(now) {
             weather: activeWeather,
           });
         }
+        const localTgt = remoteTargets.get(me);
+        if (localTgt) {
+          const age = Math.min(0.09, (now - localTgt.at) / 1000);
+          const predD = localTgt.time ? localTgt.d : localTgt.d + localTgt.v * age;
+          const predX = localTgt.time ? localTgt.x : localTgt.x + localTgt.dx * age;
+          const errD = predD - myCarNow.d;
+          const errX = predX - myCarNow.x;
+          if (Math.abs(errD) > 15 || Math.abs(errX) > 4.8) {
+            myCarNow.d = predD;
+            myCarNow.x = predX;
+            myCarNow.v = localTgt.v;
+          } else {
+            const kPos = 1 - Math.exp(-frameDt * 8.5);
+            myCarNow.d += errD * kPos;
+            myCarNow.x += errX * kPos;
+            myCarNow.v += (localTgt.v - myCarNow.v) * kPos;
+          }
+          myCarNow.fuel = localTgt.fuel;
+          myCarNow.lap = localTgt.lap;
+          myCarNow.bestLap = localTgt.bestLap;
+          myCarNow.time = localTgt.time;
+          if (localTgt.collided > myCarNow.collided) myCarNow.collided = localTgt.collided;
+          if (localTgt.sparkPower > myCarNow.sparkPower) myCarNow.sparkPower = localTgt.sparkPower;
+        }
       }
       // Smooth velocity-extrapolated interpolation for all remote drivers
-      const blend = Math.min(1, frameDt * 16);
+      const blend = 1 - Math.exp(-frameDt * 14);
       for (const c of cars) {
         if (c.id === me) continue;
         const tgt = remoteTargets.get(c.id);
@@ -1835,6 +2062,10 @@ function tickFrame(now) {
         c.v += (tgt.v - c.v) * blend;
         c.dx = tgt.dx;
         c.steerAngle += (tgt.steerAngle - (c.steerAngle || 0)) * blend;
+        c.driftAngle = (c.driftAngle || 0) + ((tgt.driftAngle || 0) - (c.driftAngle || 0)) * blend;
+        c.drifting = !!tgt.drifting;
+        c.wipeout = tgt.wipeout ? Math.max(c.wipeout || 0, tgt.wipeout) : Math.max(0, (c.wipeout || 0) - frameDt);
+        c.sparkPower = tgt.sparkPower || 0;
         c.gear = tgt.gear;
         c.rpm = tgt.rpm;
         c.fuel = tgt.fuel;
@@ -1850,13 +2081,9 @@ function tickFrame(now) {
   }
 
   const inRace = mode === "race";
-  const heroCar = {
-    ...grid(0, false, garageCfg),
-    d: 3,
-    x: 0.2,
-    v: 0,
-  };
-  const playerCar = inRace ? myCarNow || cars[0] : heroCar;
+  menuHeroCar.cfg = garageCfg;
+  menuHeroCar.livery = garageCfg.paint;
+  const playerCar = inRace ? myCarNow || cars[0] : menuHeroCar;
 
   if (inRace && playerCar) {
     if (clock < 0) {
@@ -1895,53 +2122,89 @@ function tickFrame(now) {
 
     if (!optionsOpen) updateSkillChain(playerCar, frameDt);
 
-    $("hud-driver-tag").textContent = `#${profile.num} ${profile.name.toUpperCase()}`;
-    $("position").textContent = standings.length <= 1 ? "SOLO" : `P${curPos}`;
-    $("grid-total").textContent = standings.length <= 1 ? "" : `/ ${standings.length}`;
-    $("lap").textContent = `LAP ${Math.min(totalLaps, playerCar.lap || 1)} / ${totalLaps}`;
-    $("hud-track").textContent = `${track.name}${activeWeather === "wet" ? " · WET" : ""}`;
-    $("minimap-label").textContent = track.name.split(" ")[0].toUpperCase();
-    $("timer").textContent = fmtTime(playerCar.time || clock);
-    $("lap-timer").textContent = fmtTime(Math.max(0, (playerCar.time || clock) - (playerCar.lapStart || 0)));
-    $("best-lap").textContent = playerCar.bestLap ? fmtTime(playerCar.bestLap) : "--:--.--";
+    // Smooth cinema letterbox bars during countdown, takedown slow-mo, or reflex focus!
+    const letterboxOn = clock < -0.1 || takedownCineTimer > 0.05 || reflexActive || playerCar.time > 0;
+    $("cine-bars").classList.toggle("active", letterboxOn);
+
+    setText("hud-driver-tag", `#${profile.num} ${profile.name.toUpperCase()}`);
+    setText("position", standings.length <= 1 ? "SOLO" : `P${curPos}`);
+    setText("grid-total", standings.length <= 1 ? "" : `/ ${standings.length}`);
+    setText("lap", `LAP ${Math.min(totalLaps, playerCar.lap || 1)} / ${totalLaps}`);
+    setText("hud-track", `${track.name}${activeWeather === "wet" ? " · WET" : ""}`);
+    setText("minimap-label", track.name.split(" ")[0].toUpperCase());
+    setText("timer", fmtTime(playerCar.time || clock));
+    setText("lap-timer", fmtTime(Math.max(0, (playerCar.time || clock) - (playerCar.lapStart || 0))));
+    setText("best-lap", playerCar.bestLap ? fmtTime(playerCar.bestLap) : "--:--.--");
 
     const speedVal =
       gameOpts.units === "mph"
         ? Math.round(playerCar.v * 2.23694)
         : Math.round(playerCar.v * 3.6);
-    $("speed").textContent = String(speedVal);
-    $("gear").textContent = playerCar.v < 0.5 && clock <= 0 ? "N" : String(playerCar.gear || 1);
+    setText("speed", speedVal);
+    setText("gear", playerCar.v < 0.5 && clock <= 0 ? "N" : playerCar.gear || 1);
 
     const bInfo = getBooster(playerCar.cfg?.booster || 0);
-    $("boost-lbl").textContent = `[X] ${bInfo.name.toUpperCase()}`;
+    setText("boost-lbl", `[X] ${bInfo.name.toUpperCase()}`);
     $("boost").firstElementChild.style.width = `${Math.round(playerCar.fuel)}%`;
     $("boost").firstElementChild.style.background = playerCar.boost ? bInfo.hex : "#14d8b4";
     $("boost-lbl").classList.toggle("nitro-on", !!playerCar.boost);
+
+    // Reflex Slow-Mo bar (Solo only) + Live Drift Angle Tag
+    $("reflex-row").hidden = online;
+    if (!online) {
+      $("reflex").firstElementChild.style.width = `${Math.round(reflexEnergy)}%`;
+      $("reflex-lbl").classList.toggle("reflex-lbl-on", reflexActive || takedownCineTimer > 0);
+    }
+    const showDrift = !!playerCar.drifting;
+    $("drift-tag").hidden = !showDrift;
+    if (showDrift) {
+      setText("drift-tag", `DRIFT ${Math.round(Math.abs(playerCar.driftAngle || 0) * 57.3)}°`);
+    }
     $("draft-tag").hidden = !playerCar.drafting;
 
     const litCount = Math.round((playerCar.rpm || 0.16) * 16);
     for (let i = 0; i < 16; i++) {
-      if (i < litCount) {
-        rpmLedEls[i].className =
-          i >= 13 ? "rpm-led on-red" : i >= 9 ? "rpm-led on-amber" : "rpm-led on-green";
-      } else {
-        rpmLedEls[i].className = "rpm-led";
-      }
+      const cls =
+        i < litCount
+          ? i >= 13
+            ? "rpm-led on-red"
+            : i >= 9
+              ? "rpm-led on-amber"
+              : "rpm-led on-green"
+          : "rpm-led";
+      if (rpmLedEls[i].className !== cls) rpmLedEls[i].className = cls;
     }
 
     // ZERO off-track banner! Only 3, 2, 1, GO, FINISH.
-    const banner = $("count");
     let text = "";
     if (clock < 0) text = String(Math.ceil(-clock));
     else if (clock < 0.85) text = "GO";
     else if (playerCar.time) text = "FINISH";
-    banner.textContent = text;
+    setText("count", text);
 
-    drawRotatingMinimap($("minimap"), activeTrackId, cars, me);
+    // Throttle 2D GPS minimap canvas redraws cleanly to 30 Hz
+    if (now - lastMinimapDrawAt >= 32) {
+      lastMinimapDrawAt = now;
+      drawRotatingMinimap($("minimap"), activeTrackId, cars, me);
+    }
   }
 
-  audio.update(playerCar, inRace && clock > 0 && !optionsOpen, cars, track.length, activeWeather);
-  draw(inRace ? cars : [heroCar], inRace ? me : 0, !inRace, now / 1000, activeTrackId, cameraMode);
+  const tdCamStrength =
+    takedownCineTimer > 0.2
+      ? Math.min(1, (0.85 - takedownCineTimer) * 7 + 0.35)
+      : takedownCineTimer > 0
+        ? takedownCineTimer / 0.2
+        : 0;
+  const cineState = {
+    timeScale,
+    takedownCam: tdCamStrength,
+    takedownDir: takedownDirActive,
+    clock,
+    revving: playerCtrl.throttle > 0.2,
+  };
+
+  audio.update(playerCar, inRace && clock > 0 && !optionsOpen, cars, track.length, activeWeather, timeScale);
+  draw(inRace ? cars : [menuHeroCar], inRace ? me : 0, !inRace, now / 1000, activeTrackId, cameraMode, cineState);
   requestAnimationFrame(tickFrame);
 }
 

@@ -480,6 +480,16 @@ export function grid(id, bot = false, liveryOrCfg = id % LIVERIES.length) {
     dx: 0,
     steerSmooth: 0,
     steerAngle: 0,
+    driftAngle: 0,
+    drifting: false,
+    driftDuration: 0,
+    brakeTapTimer: 0,
+    sparkSide: 0,
+    sparkPower: 0,
+    wipeout: 0,
+    wipeoutDir: 1,
+    justTakedown: 0,
+    takedownDir: 1,
     pitch: 0,
     roll: 0,
     slip: 0,
@@ -566,6 +576,57 @@ export function step(cars, inputs, dt, time, trackId = "nurburgring", opts = {})
   for (const c of cars) {
     c.collided = Math.max(0, (c.collided || 0) - dt * 4);
     c.overrun = Math.max(0, (c.overrun || 0) - dt);
+    c.sparkPower = Math.max(0, (c.sparkPower || 0) - dt * 4.2);
+    c.justTakedown = Math.max(0, (c.justTakedown || 0) - dt);
+
+    if (c.time) {
+      c.v = Math.max(0, c.v - 18 * dt);
+      c.d += c.v * dt;
+      c.braking = false;
+      c.boost = false;
+      c.drafting = false;
+      c.drifting = false;
+      c.driftAngle = (c.driftAngle || 0) * Math.max(0, 1 - dt * 6);
+      c.onCurb = false;
+      c.offTrack = false;
+      c.slip = 0;
+      c.brakeHeat = Math.max(0, (c.brakeHeat || 0) - dt * 0.5);
+      continue;
+    }
+
+    // Taken-out / side-swiped wipeout spin-out animation state (recovers cleanly after 1.55s!)
+    if (c.wipeout > 0) {
+      c.wipeout = Math.max(0, c.wipeout - dt);
+      c.v = Math.max(18, c.v - 28 * dt);
+      const wDir = c.wipeoutDir || 1;
+      c.dx = (c.dx || 0) + (wDir * 6.5 - (c.dx || 0)) * Math.min(1, dt * 5);
+      const wLim = track.wallHalf - 1.05;
+      c.x = clamp(c.x + c.dx * dt, -wLim, wLim);
+      c.d += c.v * dt;
+      c.drifting = false;
+      c.driftAngle = 0;
+      c.boost = false;
+      c.braking = true;
+      c.slip = 1.2;
+      c.sparkPower = Math.max(c.sparkPower, c.wipeout > 0.55 ? 0.8 : 0.28);
+      if (!c.traffic) {
+        if (c.d >= c.lap * track.length && c.lap < totalLaps) {
+          const lapDuration = time - (c.lapStart || 0);
+          c.lastLap = lapDuration;
+          c.bestLap = c.bestLap ? Math.min(c.bestLap, lapDuration) : lapDuration;
+          c.lapStart = time;
+          c.lap += 1;
+        }
+        if (c.d >= finish) {
+          const finalLap = time - (c.lapStart || 0);
+          c.lastLap = finalLap;
+          c.bestLap = c.bestLap ? Math.min(c.bestLap, finalLap) : finalLap;
+          c.d = finish;
+          c.time = time;
+        }
+      }
+      continue;
+    }
 
     // Street traffic cruisers glide smoothly in their lane around the circuit
     if (c.traffic) {
@@ -575,21 +636,10 @@ export function step(cars, inputs, dt, time, trackId = "nurburgring", opts = {})
       c.dx = 0;
       c.braking = false;
       c.boost = false;
+      c.drifting = false;
+      c.driftAngle = 0;
       c.slip = 0;
       c.offTrack = false;
-      continue;
-    }
-
-    if (c.time) {
-      c.v = Math.max(0, c.v - 18 * dt);
-      c.d += c.v * dt;
-      c.braking = false;
-      c.boost = false;
-      c.drafting = false;
-      c.onCurb = false;
-      c.offTrack = false;
-      c.slip = 0;
-      c.brakeHeat = Math.max(0, (c.brakeHeat || 0) - dt * 0.5);
       continue;
     }
 
@@ -702,6 +752,54 @@ export function step(cars, inputs, dt, time, trackId = "nurburgring", opts = {})
     }
     c.prevThrottle = ctrl.throttle;
 
+    // Smooth Forza steering filter with fast self-centering
+    const steerRate = Math.abs(ctrl.steer) > Math.abs(c.steerSmooth || 0) ? 11.8 : 19.0;
+    c.steerSmooth = (c.steerSmooth || 0) + (ctrl.steer - (c.steerSmooth || 0)) * Math.min(1, dt * steerRate);
+    const steerInput = c.bot ? ctrl.steer : c.steerSmooth;
+
+    // Authentic Forza Horizon Drift System: Space/B E-Brake OR Brake-Tap-to-Drift!
+    let driftExitSurge = false;
+    if (!c.bot) {
+      c.brakeTapTimer = ctrl.brake > 0.25 && c.v > 26 ? 0.38 : Math.max(0, (c.brakeTapTimer || 0) - dt);
+      const ebrakeInit = ctrl.handbrake && Math.abs(steerInput) > 0.14 && c.v > 15;
+      const brakeToDriftInit =
+        c.brakeTapTimer > 0 && ctrl.throttle > 0.55 && Math.abs(steerInput) > 0.58 && c.v > 28;
+      const sustainingDrift =
+        Math.abs(c.driftAngle || 0) > 0.12 &&
+        c.v > 15 &&
+        ctrl.throttle > 0.2 &&
+        (Math.abs(steerInput) > 0.1 || ctrl.handbrake);
+
+      let targetDrift = 0;
+      if (ebrakeInit || brakeToDriftInit) {
+        targetDrift = Math.sign(steerInput) * (0.42 + 0.26 * Math.abs(steerInput));
+      } else if (sustainingDrift) {
+        const dSign = Math.sign(c.driftAngle || steerInput || 1);
+        if (Math.sign(steerInput) === -dSign && Math.abs(steerInput) > 0.15) {
+          targetDrift = (c.driftAngle || 0) * 0.35;
+        } else if (Math.abs(steerInput) > 0.1) {
+          targetDrift = dSign * (0.34 + 0.3 * Math.abs(steerInput));
+        } else {
+          targetDrift = dSign * 0.32;
+        }
+      }
+      c.driftAngle =
+        (c.driftAngle || 0) +
+        (targetDrift - (c.driftAngle || 0)) * Math.min(1, dt * (targetDrift === 0 ? 6.8 : 8.4));
+      const wasDrifting = !!c.drifting;
+      const prevDriftDur = c.driftDuration || 0;
+      c.drifting = Math.abs(c.driftAngle) > 0.15 && c.v > 14;
+      c.driftDuration = c.drifting ? prevDriftDur + dt : 0;
+      if (wasDrifting && !c.drifting && prevDriftDur > 0.7 && ctrl.throttle > 0.5) {
+        driftExitSurge = true;
+        c.overrun = 0.34;
+      }
+    } else {
+      c.driftAngle = (c.driftAngle || 0) * Math.max(0, 1 - dt * 8);
+      c.drifting = false;
+      c.driftDuration = 0;
+    }
+
     c.braking = ctrl.brake > 0.08 && c.v > 2.5;
     c.brakeHeat = clamp(
       (c.brakeHeat || 0) + (c.braking && c.v > 32 ? dt * 1.45 * ctrl.brake : -dt * 0.42),
@@ -710,7 +808,7 @@ export function step(cars, inputs, dt, time, trackId = "nurburgring", opts = {})
     );
 
     c.boost = ctrl.boost && c.fuel > 0 && c.v > 6 && !c.braking;
-    const regenRate = c.braking ? booster.brakeRegen : booster.regen;
+    const regenRate = (c.braking ? booster.brakeRegen : booster.regen) + (c.drifting ? 22 : 0);
     c.fuel = clamp(c.fuel + dt * (c.boost ? -booster.drain : ctrl.boost ? 0 : regenRate), 0, 100);
 
     c.shiftTimer = Math.max(0, (c.shiftTimer || 0) - dt);
@@ -720,14 +818,15 @@ export function step(cars, inputs, dt, time, trackId = "nurburgring", opts = {})
     const slope = track.elev ? (track.elev(c.d + 2) - track.elev(c.d - 2)) * 0.25 : 0;
     const gradeForce = clamp(-slope * 6.5, -2.5, 2.5);
 
-    // Punchy single-key W acceleration + Booster-specific [X] Nitro thrust (ZERO off-track drag!)
+    // Punchy single-key W acceleration + Booster [X] thrust + Fast Drift Scrub (ZERO off-track drag!)
     const speedRatio = c.v / stats.topSpeed;
     const torqueCurve = 1.32 - 0.26 * speedRatio;
     const draftFactor = drafting ? 0.72 : 1.0;
     const aeroDrag = c.v * c.v * 0.00285 * draftFactor;
     const rollingDrag = 1.6;
-    const slipScrub = Math.max(0, c.slip - 0.62) * 7.2;
-    const handbrakeDrag = ctrl.handbrake && c.v > 3 ? 24 : 0;
+    const slipScrub = c.drifting ? 0 : Math.max(0, c.slip - 0.62) * 7.2;
+    const driftScrub = Math.abs(c.driftAngle || 0) * 2.4;
+    const handbrakeDrag = ctrl.handbrake && c.v > 3 ? 3.5 : 0;
 
     let gearEff = 1;
     if (!c.bot && manualGear) {
@@ -743,11 +842,12 @@ export function step(cars, inputs, dt, time, trackId = "nurburgring", opts = {})
       gradeForce -
       ctrl.brake * stats.brakeForce -
       handbrakeDrag -
+      driftScrub -
       aeroDrag -
       rollingDrag -
       slipScrub;
 
-    const rawV = clamp(c.v + dv * dt, 0, stats.boostTopSpeed);
+    const rawV = clamp(c.v + dv * dt + (driftExitSurge ? 3.6 : 0), 0, stats.boostTopSpeed);
     if (!c.boost && rawV > stats.topSpeed) {
       c.v =
         c.v > stats.topSpeed
@@ -757,11 +857,6 @@ export function step(cars, inputs, dt, time, trackId = "nurburgring", opts = {})
       c.v = rawV;
     }
     const aLong = (c.v - prevV) / Math.max(0.001, dt);
-
-    // Smooth Forza steering filter with fast self-centering
-    const steerRate = Math.abs(ctrl.steer) > Math.abs(c.steerSmooth || 0) ? 11.2 : 18.5;
-    c.steerSmooth = (c.steerSmooth || 0) + (ctrl.steer - (c.steerSmooth || 0)) * Math.min(1, dt * steerRate);
-    const steerInput = c.bot ? ctrl.steer : c.steerSmooth;
 
     const wetGrip = isWet ? 0.93 : 1.0;
     const baseTrackGrip = (track.grip || 1.08) * wetGrip;
@@ -781,7 +876,8 @@ export function step(cars, inputs, dt, time, trackId = "nurburgring", opts = {})
         : 0;
     const wetSlipBonus = isWet && Math.abs(steerInput) > 0.5 && c.v > 38 ? 0.14 : 0;
 
-    const maxLatAuthority = Math.min(18.4, c.v * 0.96) * surfaceGrip * frontLoadBonus;
+    const driftLatBonus = 1 + Math.abs(c.driftAngle || 0) * 0.36;
+    const maxLatAuthority = Math.min(19.2, c.v * 0.98) * surfaceGrip * frontLoadBonus * driftLatBonus;
     const desiredDx = steerInput * maxLatAuthority - force;
     const lateralDemand =
       Math.abs(force) +
@@ -793,35 +889,46 @@ export function step(cars, inputs, dt, time, trackId = "nurburgring", opts = {})
     );
     const targetSlip =
       c.v > 12
-        ? clamp(lateralDemand / gripCapacity - 0.62 + tcsSlipBonus + wetSlipBonus, 0, 1.45)
+        ? clamp(
+            Math.max(
+              lateralDemand / gripCapacity - 0.62 + tcsSlipBonus + wetSlipBonus,
+              Math.abs(c.driftAngle || 0) * 1.45,
+            ),
+            0,
+            1.45,
+          )
         : 0;
     c.slip += (targetSlip - c.slip) * Math.min(1, dt * 10);
 
     const lateralStiffness =
-      (ctrl.handbrake ? 3.5 : 7.8) *
-      (1 - Math.min(0.4, c.slip * 0.3));
+      (c.drifting ? 5.4 : ctrl.handbrake ? 4.4 : 7.8) *
+      (1 - Math.min(0.35, c.slip * 0.25));
     c.dx += (desiredDx - c.dx) * Math.min(1, dt * lateralStiffness);
-    if (!c.bot && Math.abs(ctrl.steer) < 0.05 && !ctrl.handbrake) {
+    if (!c.bot && Math.abs(ctrl.steer) < 0.05 && !ctrl.handbrake && !c.drifting) {
       c.dx *= Math.max(0, 1 - dt * 1.5);
     }
     c.x += c.dx * dt;
 
-    // Weight transfer pitch & roll
+    // Weight transfer pitch & roll (accentuated during sideways drift!)
     const targetPitch = clamp(-aLong * 0.00125, -0.05, 0.032);
     const targetRoll = clamp(
-      -force * 0.0038 + steerInput * (c.v / 98) * 0.038,
-      -0.064,
-      0.064,
+      -force * 0.0038 + steerInput * (c.v / 98) * 0.038 + (c.driftAngle || 0) * 0.085,
+      -0.082,
+      0.082,
     );
     c.pitch += (targetPitch - c.pitch) * Math.min(1, dt * 11);
     c.roll += (targetRoll - c.roll) * Math.min(1, dt * 9);
 
-    // Wide outer perimeter guardrail boundary (generous verge width so casual wide runs never clip)
+    // Wide outer perimeter guardrail boundary + metallic grind sparks!
     const wallLimit = track.wallHalf - 1.05;
     if (Math.abs(c.x) > wallLimit) {
       const sign = Math.sign(c.x);
       const intoWall = sign * c.dx;
       c.x = sign * wallLimit;
+      c.sparkSide = sign;
+      if (c.v > 14) {
+        c.sparkPower = Math.max(c.sparkPower || 0, clamp(0.4 + Math.abs(intoWall) * 0.08, 0.4, 1));
+      }
       if (intoWall > 1.2) {
         const impact = Math.min(1, intoWall / 12);
         c.v *= Math.max(0.84, 1 - intoWall * 0.016);
@@ -870,7 +977,8 @@ export function step(cars, inputs, dt, time, trackId = "nurburgring", opts = {})
     }
   }
 
-  // Car-to-car & traffic collisions
+  // Car-to-car, side-swipe sparks & Takedown wipeout physics
+  const wLimCol = track.wallHalf - 1.05;
   for (let i = 0; i < cars.length; i++) {
     for (let j = i + 1; j < cars.length; j++) {
       const a = cars[i];
@@ -878,12 +986,65 @@ export function step(cars, inputs, dt, time, trackId = "nurburgring", opts = {})
       if (
         a.time ||
         b.time ||
+        a.wipeout > 0.25 ||
+        b.wipeout > 0.25 ||
         Math.abs(a.d - b.d) > 4.65 ||
-        Math.abs(a.x - b.x) > 2.05
+        Math.abs(a.x - b.x) > 2.1
       ) {
         continue;
       }
-      const overlapX = 2.05 - Math.abs(a.x - b.x);
+      const overlapX = 2.1 - Math.abs(a.x - b.x);
+      const touchSideA = a.x <= b.x ? 1 : -1;
+      a.sparkSide = touchSideA;
+      b.sparkSide = -touchSideA;
+
+      const latClosing = Math.abs((a.dx || 0) - (b.dx || 0));
+      const relSpeed = Math.abs(a.v - b.v);
+      const sparkAmt = clamp((relSpeed + latClosing + overlapX * 8) / 14, 0.38, 1);
+      a.sparkPower = Math.max(a.sparkPower || 0, sparkAmt);
+      b.sparkPower = Math.max(b.sparkPower || 0, sparkAmt);
+
+      const canTakedown = (atk, vic) =>
+        !atk.traffic &&
+        !vic.wipeout &&
+        (vic.bot || vic.traffic) &&
+        atk.v > 24 &&
+        ((atk.boost && overlapX > 0.22) ||
+          (atk.drifting && overlapX > 0.24) ||
+          latClosing > 4.6 ||
+          atk.v - vic.v > 10.5 ||
+          Math.abs(vic.x) > wLimCol - 0.9);
+
+      let atk = null;
+      let vic = null;
+      if (!a.bot && canTakedown(a, b)) {
+        atk = a;
+        vic = b;
+      } else if (!b.bot && canTakedown(b, a)) {
+        atk = b;
+        vic = a;
+      }
+
+      if (atk && vic) {
+        const shuntDir = atk.x <= vic.x ? 1 : -1;
+        vic.wipeout = 1.65;
+        vic.wipeoutDir = shuntDir;
+        vic.dx = shuntDir * 10.5;
+        // Launch taken-out rival slightly ahead & outward so you watch them spin in front of you during Slow-Mo!
+        vic.d = Math.max(vic.d, atk.d + 2.8);
+        vic.v = Math.max(24, Math.max(atk.v * 0.74, vic.v * 0.85));
+        vic.collided = 1.0;
+        vic.sparkPower = 1.0;
+        vic.x = clamp(vic.x + shuntDir * (overlapX + 0.65), -wLimCol, wLimCol);
+
+        atk.v = Math.max(atk.v * 0.97, atk.v - 1.2);
+        atk.fuel = clamp((atk.fuel || 0) + 25, 0, 100);
+        atk.justTakedown = 0.45;
+        atk.takedownDir = shuntDir;
+        atk.collided = Math.max(atk.collided || 0, 0.35);
+        continue;
+      }
+
       const dir = a.x < b.x ? -1 : 1;
       if (!a.traffic) a.x += dir * overlapX * 0.55;
       if (!b.traffic) b.x -= dir * overlapX * 0.55;

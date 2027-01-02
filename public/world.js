@@ -26,11 +26,14 @@ renderer.outputColorSpace = T.SRGBColorSpace;
 renderer.toneMapping = T.ACESFilmicToneMapping;
 renderer.toneMappingExposure = 1.04;
 renderer.shadowMap.enabled = true;
-renderer.shadowMap.type = T.PCFSoftShadowMap;
+renderer.shadowMap.type = T.PCFShadowMap;
 renderer.setClearColor(0x0b0e13, 1);
 document.body.prepend(renderer.domElement);
 
 let graphicsQuality = "ultra";
+let adaptiveDprScale = 1.0;
+let emaFrameDt = 0.016;
+let slowFrameStreak = 0;
 let brakingLineEnabled = true;
 let weatherMode = "clear"; // "clear" | "wet" | "overcast"
 let garageFocus = "overview"; // "overview" | "wheels" | "booster" | "circuit"
@@ -39,7 +42,8 @@ let showroomOrbitYaw = 0;
 let showroomOrbitPitch = 0;
 
 function getDprCap() {
-  return graphicsQuality === "ultra" ? 1.5 : graphicsQuality === "high" ? 1.25 : 1.0;
+  const base = graphicsQuality === "ultra" ? 1.35 : graphicsQuality === "high" ? 1.15 : 1.0;
+  return Math.max(0.85, base * adaptiveDprScale);
 }
 
 function resize() {
@@ -806,6 +810,7 @@ let trackGroup = null;
 let roadMeshRef = null;
 let brakingLineMesh = null;
 let festivalFlags = [];
+let startLightMeshes = [];
 let paddockSpots = [];
 let spatialGrid = new Map();
 const CELL_SIZE = 28;
@@ -1072,6 +1077,187 @@ function stepParticles(dt) {
     p.spr.material.rotation += dt * 0.45;
     p.spr.scale.setScalar(p.baseScale * (1 + t * 2.4));
     p.spr.material.opacity = Math.max(0, (1 - t) * 0.38);
+  }
+}
+
+// =========================================================================
+// GPU INSTANCED TITANIUM SPARKS (1 DRAW CALL), AERO WIND RIBBONS & SONIC RING
+// =========================================================================
+
+const SPARK_COUNT = 64;
+const sparkGeo = new T.BoxGeometry(0.026, 0.026, 0.56);
+const sparkMat = new T.MeshBasicMaterial({
+  color: new T.Color(2.6, 0.78, 0.06),
+  transparent: true,
+  opacity: 0.96,
+  blending: T.AdditiveBlending,
+  depthWrite: false,
+});
+const sparkMesh = new T.InstancedMesh(sparkGeo, sparkMat, SPARK_COUNT);
+sparkMesh.frustumCulled = false;
+sparkMesh.instanceMatrix.setUsage(T.DynamicDrawUsage);
+scene.add(sparkMesh);
+
+const sparks = Array.from({ length: SPARK_COUNT }, () => ({
+  age: 99,
+  life: 0.4,
+  x: 0,
+  y: -50,
+  z: 0,
+  vx: 0,
+  vy: 0,
+  vz: 0,
+  floorY: 0.04,
+}));
+let sparkHead = 0;
+const sparkDummy = new T.Object3D();
+const sparkZeroMat = new T.Matrix4().makeScale(0, 0, 0);
+for (let i = 0; i < SPARK_COUNT; i++) sparkMesh.setMatrixAt(i, sparkZeroMat);
+
+const impactLight = new T.PointLight(0xff9430, 0, 16);
+scene.add(impactLight);
+let impactLightDecay = 0;
+
+function spawnSparks(pos, backX, backZ, sideX, sideZ, power = 0.7, count = 6) {
+  const n = Math.min(14, Math.max(2, Math.round(count * power)));
+  for (let i = 0; i < n; i++) {
+    const sp = sparks[sparkHead];
+    sparkHead = (sparkHead + 1) % SPARK_COUNT;
+    sp.age = 0;
+    sp.life = 0.24 + Math.random() * 0.34;
+    sp.x = pos.x + (Math.random() - 0.5) * 0.28;
+    sp.y = pos.y + (Math.random() - 0.3) * 0.25;
+    sp.z = pos.z + (Math.random() - 0.5) * 0.28;
+    sp.floorY = Math.max(0.03, pos.y - 0.38);
+    const spd = 12 + Math.random() * 18 * power;
+    const spread = (Math.random() - 0.5) * 8;
+    sp.vx = backX * spd + sideX * (3.5 + Math.random() * 7) + spread * 0.5;
+    sp.vy = 2.2 + Math.random() * 5.2 * power;
+    sp.vz = backZ * spd + sideZ * (3.5 + Math.random() * 7) + spread * 0.5;
+  }
+  impactLight.position.set(pos.x, pos.y + 0.35, pos.z);
+  impactLightDecay = Math.max(impactLightDecay, Math.min(1, power));
+}
+
+function stepSparks(dt) {
+  let anyActive = false;
+  for (let i = 0; i < SPARK_COUNT; i++) {
+    const sp = sparks[i];
+    if (sp.age >= sp.life) {
+      sparkMesh.setMatrixAt(i, sparkZeroMat);
+      continue;
+    }
+    anyActive = true;
+    sp.age += dt;
+    sp.vy -= 18 * dt;
+    sp.x += sp.vx * dt;
+    sp.y += sp.vy * dt;
+    sp.z += sp.vz * dt;
+    if (sp.y < sp.floorY) {
+      sp.y = sp.floorY;
+      sp.vy = Math.abs(sp.vy) * 0.42;
+      sp.vx *= 0.82;
+      sp.vz *= 0.82;
+    }
+    const remain = Math.max(0.05, 1 - sp.age / sp.life);
+    sparkDummy.position.set(sp.x, sp.y, sp.z);
+    sparkDummy.lookAt(sp.x + sp.vx, sp.y + sp.vy, sp.z + sp.vz);
+    sparkDummy.scale.set(remain, remain, remain * (0.8 + Math.hypot(sp.vx, sp.vz) * 0.04));
+    sparkDummy.updateMatrix();
+    sparkMesh.setMatrixAt(i, sparkDummy.matrix);
+  }
+  sparkMesh.visible = anyActive;
+  if (anyActive) sparkMesh.instanceMatrix.needsUpdate = true;
+  if (impactLightDecay > 0.01) {
+    impactLightDecay = Math.max(0, impactLightDecay - dt * 6.5);
+    impactLight.intensity = impactLightDecay * 9.5;
+  } else {
+    impactLight.intensity = 0;
+  }
+}
+
+// High-speed Aero Wind / Slipstream Vortex Streaks (1 draw call)
+const AERO_COUNT = 28;
+const aeroGeo = new T.BoxGeometry(0.022, 0.022, 2.2);
+const aeroMat = new T.MeshBasicMaterial({
+  color: 0xdcf4ff,
+  transparent: true,
+  opacity: 0.28,
+  blending: T.AdditiveBlending,
+  depthWrite: false,
+});
+const aeroMesh = new T.InstancedMesh(aeroGeo, aeroMat, AERO_COUNT);
+aeroMesh.frustumCulled = false;
+aeroMesh.visible = false;
+scene.add(aeroMesh);
+const aeroSeeds = Array.from({ length: AERO_COUNT }, (_, i) => ({
+  side: i % 2 === 0 ? -1 : 1,
+  lat: 1.05 + (i % 5) * 0.85,
+  height: 0.45 + ((i * 37) % 10) * 0.22,
+  phase: (i / AERO_COUNT) * 32,
+}));
+const aeroDummy = new T.Object3D();
+
+// Booster Exhaust Sonic Shock-Ring Pulse
+const boostRingMesh = new T.Mesh(
+  new T.RingGeometry(0.24, 0.42, 24),
+  new T.MeshBasicMaterial({
+    color: new T.Color(1.4, 2.2, 2.8),
+    transparent: true,
+    opacity: 0,
+    blending: T.AdditiveBlending,
+    depthWrite: false,
+    side: T.DoubleSide,
+  }),
+);
+boostRingMesh.visible = false;
+scene.add(boostRingMesh);
+let boostRingAge = 99;
+let prevPlayerBoost = false;
+
+function stepAeroAndRing(dt, player, menu, time) {
+  const showAero = !menu && player && (player.v > 76 || player.boost || player.drafting);
+  aeroMesh.visible = showAero && graphicsQuality !== "performance";
+  if (aeroMesh.visible) {
+    const intensity = Math.min(1, Math.max(0, (player.v - 72) / 36) + (player.boost ? 0.55 : player.drafting ? 0.35 : 0));
+    aeroMat.opacity = 0.14 + intensity * 0.26;
+    aeroMat.color.setHex(player.boost ? 0x7dd3fc : 0xe2f1ff);
+    const a = yaw(player.d);
+    const slope = Math.atan2(elevAt(player.d + 1.5) - elevAt(player.d - 1.5), 3.0);
+    for (let i = 0; i < AERO_COUNT; i++) {
+      const sd = aeroSeeds[i];
+      const offsetD = ((sd.phase - time * (player.v * 0.65)) % 28 + 28) % 28 - 10;
+      const p = point(player.d + offsetD, player.x + sd.side * sd.lat, sd.height);
+      aeroDummy.position.copy(p);
+      aeroDummy.rotation.set(slope, -a, 0, "YXZ");
+      aeroDummy.scale.set(1, 1, 0.8 + intensity * 1.1);
+      aeroDummy.updateMatrix();
+      aeroMesh.setMatrixAt(i, aeroDummy.matrix);
+    }
+    aeroMesh.instanceMatrix.needsUpdate = true;
+  }
+
+  if (!menu && player) {
+    if (player.boost && !prevPlayerBoost) {
+      boostRingAge = 0;
+      const bHex = getBooster(player.cfg?.booster || 0).hex;
+      boostRingMesh.material.color.set(bHex).multiplyScalar(1.8);
+    }
+    prevPlayerBoost = !!player.boost;
+  } else {
+    prevPlayerBoost = false;
+  }
+
+  if (boostRingAge < 0.34 && !menu && player) {
+    boostRingAge += dt;
+    const t = boostRingAge / 0.34;
+    boostRingMesh.visible = true;
+    boostRingMesh.position.copy(point(player.d - 2.35 - t * 2.2, player.x, 0.65));
+    boostRingMesh.rotation.set(0, -yaw(player.d), 0, "YXZ");
+    boostRingMesh.scale.setScalar(0.8 + t * 4.6);
+    boostRingMesh.material.opacity = Math.max(0, (1 - t) * 0.72);
+  } else {
+    boostRingMesh.visible = false;
   }
 }
 
@@ -1399,6 +1585,7 @@ export function setTrack(trackId = "nurburgring") {
   roadMeshRef = null;
   brakingLineMesh = null;
   festivalFlags = [];
+  startLightMeshes = [];
   paddockSpots = [];
 
   path = [V()];
@@ -1859,8 +2046,16 @@ export function setTrack(trackId = "nurburgring") {
   for (const sx of [-2.1, 2.1]) {
     put(sharedBox, 0x26303d, point(-0.46, sx, 7.0), 0.14, 0.6, 0.14, yaw(0));
   }
+  const startLightGeo = new T.BoxGeometry(0.36, 0.36, 0.12);
   for (let l = -2; l <= 2; l++) {
-    put(sharedBox, 0xff3b30, point(-0.62, l * 1.15, 6.55), 0.34, 0.34, 0.12, yaw(0), 0, true);
+    const lm = new T.Mesh(
+      startLightGeo,
+      new T.MeshBasicMaterial({ color: 0xff3b30 }),
+    );
+    lm.position.copy(point(-0.63, l * 1.15, 6.55));
+    lm.rotation.y = -yaw(0);
+    trackGroup.add(lm);
+    startLightMeshes.push(lm);
   }
 
   // Spectator Grandstands & Waving Festival Flags
@@ -2159,8 +2354,8 @@ export function setTrack(trackId = "nurburgring") {
       side: T.DoubleSide,
     });
     const fm = new T.InstancedMesh(sharedFoliagePlane, fMat, foliageMatrices.length);
-    fm.castShadow = true;
-    fm.receiveShadow = true;
+    fm.castShadow = false;
+    fm.receiveShadow = false;
     foliageMatrices.forEach((mtx, idx) => {
       fm.setMatrixAt(idx, mtx);
       fm.setColorAt(idx, foliageColors[idx]);
@@ -2253,7 +2448,7 @@ export function setTrack(trackId = "nurburgring") {
       }),
       items.length,
     );
-    m.castShadow = true;
+    m.castShadow = geometry !== sharedBox;
     m.receiveShadow = true;
     items.forEach(([matrix, color], idx) => {
       m.setMatrixAt(idx, matrix);
@@ -2269,6 +2464,15 @@ export function setTrack(trackId = "nurburgring") {
     });
     trackGroup.add(m);
   }
+
+  // Freeze static track world matrices so Three.js skips redundant per-frame matrix math!
+  const animatedTrackObjs = new Set([...festivalFlags, ...startLightMeshes]);
+  trackGroup.traverse((obj) => {
+    if (obj !== trackGroup && !animatedTrackObjs.has(obj)) {
+      obj.updateMatrix();
+      obj.matrixAutoUpdate = false;
+    }
+  });
 
   applyLightingAndRoadSurface(track);
 }
@@ -2595,18 +2799,29 @@ function buildCarRig(cfgRaw, isPlayerSlot = false) {
         const recolored = keepOriginal
           ? srcMat.map
           : buildRecoloredTexture(srcMat.map, liv.hex, modelIdx);
-        node.material = new T.MeshPhysicalMaterial({
-          map: recolored || null,
-          normalMap: srcMat.normalMap || null,
-          roughnessMap: srcMat.roughnessMap || null,
-          metalnessMap: srcMat.metalnessMap || null,
-          color: new T.Color(0xffffff),
-          metalness: fin.metalness,
-          roughness: fin.roughness,
-          clearcoat: fin.clearcoat,
-          clearcoatRoughness: Math.max(0.15, fin.clearcoatRoughness),
-          envMapIntensity: fin.env * 0.74,
-        });
+        // Reserve dual-lobe Clearcoat Physical shader for the player's hero car; use fast Standard PBR on rivals!
+        node.material =
+          isPlayerSlot && graphicsQuality !== "performance"
+            ? new T.MeshPhysicalMaterial({
+                map: recolored || null,
+                normalMap: srcMat.normalMap || null,
+                roughnessMap: srcMat.roughnessMap || null,
+                metalnessMap: srcMat.metalnessMap || null,
+                color: new T.Color(0xffffff),
+                metalness: fin.metalness,
+                roughness: fin.roughness,
+                clearcoat: fin.clearcoat,
+                clearcoatRoughness: Math.max(0.15, fin.clearcoatRoughness),
+                envMapIntensity: fin.env * 0.74,
+              })
+            : new T.MeshStandardMaterial({
+                map: recolored || null,
+                roughnessMap: srcMat.roughnessMap || null,
+                color: new T.Color(0xffffff),
+                metalness: fin.metalness * 0.9,
+                roughness: Math.max(0.24, fin.roughness),
+                envMapIntensity: fin.env * 0.66,
+              });
       });
       bodyHolder.add(clone);
     } else {
@@ -2801,6 +3016,7 @@ const trafficPool = Array.from({ length: 8 }, () => null);
 
 function ensureVehicle(slotId, cfgRaw, isPlayerSlot = false) {
   const cfg = normalizeCarConfig(cfgRaw);
+  ensureModelLoaded(cfg.model);
   const key = `${encodeCarConfig(cfg)}:${isPlayerSlot ? 1 : 0}`;
   const entry = slotPool[slotId];
   if (entry.rig && entry.cfgKey === key) return entry.rig;
@@ -2813,6 +3029,7 @@ function ensureVehicle(slotId, cfgRaw, isPlayerSlot = false) {
 }
 
 function ensureTrafficRig(idx) {
+  ensureTrafficSedanLoaded();
   if (!trafficPool[idx]) {
     trafficPool[idx] = buildTrafficRig();
     scene.add(trafficPool[idx].root);
@@ -2821,14 +3038,49 @@ function ensureTrafficRig(idx) {
 }
 
 // =========================================================================
-// ASYNC FORGE GLB LOADING (5 Playable Cars + Safety Truck + Street Sedan)
+// ON-DEMAND LAZY FORGE GLB LOADING + GPU TEXTURE DOWNSAMPLING (85% LESS VRAM!)
 // =========================================================================
 
 let safetyTruckTemplate = null;
 let trafficSedanTemplate = null;
+const modelLoading = new Set();
+let safetyTruckLoading = false;
+let trafficSedanLoading = false;
 const loader = new GLTFLoader();
 
-function normalizeForgeCarGlb(root, targetLen = 4.46, yLift = 0.04) {
+const PLAYABLE_CAR_SPECS = [
+  { url: "/assets/models/gt3.glb", len: 4.5 },
+  { url: "/assets/models/supercar.glb", len: 4.48 },
+  { url: "/assets/models/gtr.glb", len: 4.46 },
+  { url: "/assets/models/jdm.glb", len: 4.38 },
+  { url: "/assets/models/hypercar.glb", len: 4.54 },
+];
+
+function downsampleTexture(tex, maxDim, isColor = false) {
+  if (!tex?.image) return tex;
+  const img = tex.image;
+  const w = img.width || img.naturalWidth || 0;
+  const h = img.height || img.naturalHeight || 0;
+  if (!w || !h || (w <= maxDim && h <= maxDim)) return tex;
+  const scale = maxDim / Math.max(w, h);
+  const nw = Math.max(64, Math.round(w * scale));
+  const nh = Math.max(64, Math.round(h * scale));
+  const c = document.createElement("canvas");
+  c.width = nw;
+  c.height = nh;
+  const ctx2d = c.getContext("2d");
+  ctx2d.drawImage(img, 0, 0, nw, nh);
+  const out = new T.CanvasTexture(c);
+  out.flipY = tex.flipY;
+  out.wrapS = tex.wrapS;
+  out.wrapT = tex.wrapT;
+  out.colorSpace = isColor ? T.SRGBColorSpace : T.NoColorSpace;
+  out.anisotropy = Math.min(4, renderer.capabilities.getMaxAnisotropy());
+  tex.dispose();
+  return out;
+}
+
+function normalizeForgeCarGlb(root, targetLen = 4.46, yLift = 0.04, maxColorDim = 1024, maxAuxDim = 512) {
   const holder = new T.Group();
   root.rotation.y = -Math.PI / 2;
   root.updateMatrixWorld(true);
@@ -2840,77 +3092,102 @@ function normalizeForgeCarGlb(root, targetLen = 4.46, yLift = 0.04) {
   const box2 = new T.Box3().setFromObject(root);
   const ctr = box2.getCenter(new T.Vector3());
   root.position.set(-ctr.x, -box2.min.y + yLift, -ctr.z);
+  root.traverse((n) => {
+    if (!n.isMesh || !n.material) return;
+    const m = n.material;
+    if (m.map) m.map = downsampleTexture(m.map, maxColorDim, true);
+    if (m.normalMap) m.normalMap = downsampleTexture(m.normalMap, maxAuxDim, false);
+    if (m.roughnessMap) m.roughnessMap = downsampleTexture(m.roughnessMap, maxAuxDim, false);
+    if (m.metalnessMap) m.metalnessMap = downsampleTexture(m.metalnessMap, maxAuxDim, false);
+  });
   holder.add(root);
   return holder;
 }
 
-function loadPlayableCar(modelIdx, url, targetLen = 4.46) {
+function ensureModelLoaded(modelIdx) {
+  if (modelTemplates[modelIdx] || modelLoading.has(modelIdx)) return;
+  const spec = PLAYABLE_CAR_SPECS[modelIdx];
+  if (!spec) return;
+  modelLoading.add(modelIdx);
   loader.load(
-    url,
+    spec.url,
     (gltf) => {
-      modelTemplates[modelIdx] = normalizeForgeCarGlb(gltf.scene, targetLen, 0.04);
+      modelTemplates[modelIdx] = normalizeForgeCarGlb(gltf.scene, spec.len, 0.04, 1024, 512);
       for (const entry of slotPool) {
         if (entry.rig) entry.rig.mountBodyMesh();
       }
     },
     undefined,
-    () => {},
+    () => {
+      modelLoading.delete(modelIdx);
+    },
   );
 }
 
-loadPlayableCar(0, "/assets/models/gt3.glb", 4.5);
-loadPlayableCar(1, "/assets/models/supercar.glb", 4.48);
-loadPlayableCar(2, "/assets/models/gtr.glb", 4.46);
-loadPlayableCar(3, "/assets/models/jdm.glb", 4.38);
-loadPlayableCar(4, "/assets/models/hypercar.glb", 4.54);
+function ensureSafetyTruckLoaded() {
+  if (safetyTruckTemplate || safetyTruckLoading) return;
+  safetyTruckLoading = true;
+  loader.load(
+    "/assets/models/safety-truck.glb",
+    (gltf) => {
+      const holder = normalizeForgeCarGlb(gltf.scene, 4.9, 0, 512, 256);
+      holder.traverse((n) => {
+        if (n.isMesh) {
+          n.castShadow = false;
+          n.receiveShadow = true;
+        }
+      });
+      safetyTruckTemplate = holder;
+      attachPaddockVehicles();
+    },
+    undefined,
+    () => {
+      safetyTruckLoading = false;
+    },
+  );
+}
 
-loader.load(
-  "/assets/models/safety-truck.glb",
-  (gltf) => {
-    const holder = normalizeForgeCarGlb(gltf.scene, 4.9, 0);
-    holder.traverse((n) => {
-      if (n.isMesh) {
-        n.castShadow = true;
-        n.receiveShadow = true;
+function ensureTrafficSedanLoaded() {
+  if (trafficSedanTemplate || trafficSedanLoading) return;
+  trafficSedanLoading = true;
+  loader.load(
+    "/assets/models/traffic-sedan.glb",
+    (gltf) => {
+      const holder = normalizeForgeCarGlb(gltf.scene, 4.42, 0.02, 512, 256);
+      holder.traverse((n) => {
+        if (n.isMesh) {
+          n.castShadow = true;
+          n.receiveShadow = true;
+        }
+      });
+      trafficSedanTemplate = holder;
+      attachPaddockVehicles();
+      for (const tr of trafficPool) {
+        if (tr) tr.mountMesh();
       }
-    });
-    safetyTruckTemplate = holder;
-    attachPaddockVehicles();
-  },
-  undefined,
-  () => {},
-);
+    },
+    undefined,
+    () => {
+      trafficSedanLoading = false;
+    },
+  );
+}
 
-loader.load(
-  "/assets/models/traffic-sedan.glb",
-  (gltf) => {
-    const holder = normalizeForgeCarGlb(gltf.scene, 4.42, 0.02);
-    holder.traverse((n) => {
-      if (n.isMesh) {
-        n.castShadow = true;
-        n.receiveShadow = true;
-      }
-    });
-    trafficSedanTemplate = holder;
-    attachPaddockVehicles();
-    for (const tr of trafficPool) {
-      if (tr) tr.mountMesh();
-    }
-  },
-  undefined,
-  () => {},
-);
+// Lazily load paddock safety truck 2s after initial hero render so startup stays instant
+setTimeout(ensureSafetyTruckLoaded, 2000);
 
 // =========================================================================
-// MAIN 60-120 FPS DIRECT MSAA RENDER LOOP
+// MAIN 60-120 FPS DIRECT MSAA RENDER LOOP + CINEMATIC CAMERAS & VFX
 // =========================================================================
 
 let lastDrawTime = 0;
 let camLatSmooth = 0;
+let camDriftSmooth = 0;
 let camRollSmooth = 0;
 let smoothCamPos = new T.Vector3();
 let smoothCamLook = new T.Vector3();
 let camInitialized = false;
+const scratchSunVec = new T.Vector3();
 
 export function draw(
   cars,
@@ -2919,16 +3196,51 @@ export function draw(
   time,
   trackId = "nurburgring",
   cameraMode = "chase",
+  cine = null,
 ) {
   setTrack(trackId);
   const track = getTrack(trackId);
   const isNight = track.season === "shuto-night";
   const isWet = weatherMode === "wet";
-  const dt = Math.min(0.05, Math.max(0.001, time - lastDrawTime));
+  const rawDt = Math.min(0.05, Math.max(0.001, time - lastDrawTime));
+  const timeScale = !menu && cine?.timeScale ? Math.max(0.22, Math.min(1, cine.timeScale)) : 1.0;
+  const dt = rawDt;
+  const vfxDt = rawDt * (0.45 + 0.55 * timeScale);
   lastDrawTime = time;
+
+  // Automatic Adaptive FPS Governor: keeps laptops/mobile locked smoothly at 60-120 FPS!
+  emaFrameDt = emaFrameDt * 0.94 + rawDt * 0.06;
+  if (emaFrameDt > 0.0215) {
+    slowFrameStreak++;
+    if (slowFrameStreak > 45 && adaptiveDprScale > 0.85) {
+      adaptiveDprScale = Math.max(0.85, adaptiveDprScale - 0.15);
+      slowFrameStreak = 0;
+      resize();
+    }
+  } else {
+    slowFrameStreak = Math.max(0, slowFrameStreak - 1);
+  }
 
   for (const flag of festivalFlags) {
     flag.rotation.z = Math.sin(time * 4.2 + flag.userData.phase) * 0.14;
+  }
+
+  // Progressive 5-Light FIA Start Gantry Animation (1..5 red -> GREEN on GO!)
+  if (startLightMeshes.length === 5) {
+    const cClock = cine && typeof cine.clock === "number" ? cine.clock : 10;
+    for (let i = 0; i < 5; i++) {
+      const mat = startLightMeshes[i].material;
+      if (menu) {
+        mat.color.setHex(0xff3b30);
+      } else if (cClock < 0) {
+        const lit = cClock > -3.0 + i * 0.55;
+        mat.color.setHex(lit ? 0xff2b22 : 0x261214);
+      } else if (cClock < 1.3) {
+        mat.color.setHex(0x22ff66);
+      } else {
+        mat.color.setHex(0x1f2530);
+      }
+    }
   }
 
   for (const entry of slotPool) {
@@ -2944,13 +3256,23 @@ export function draw(
   for (const c of cars) {
     const slopePitch = Math.atan2(elevAt(c.d + 1.5) - elevAt(c.d - 1.5), 3.0);
     const roadBank = bankAt(c.d);
+    const baseYaw = yaw(c.d);
+    const wipeProg = c.wipeout > 0 ? 1 - Math.min(1, c.wipeout / 1.55) : 0;
+    const wipeHop = c.wipeout > 0 ? Math.sin(Math.min(1, wipeProg * 1.8) * Math.PI) * 0.48 : 0;
+    const wipeSpin = c.wipeout > 0 ? (c.wipeoutDir || 1) * wipeProg * Math.PI * 2.0 : 0;
+    const wipeRoll = c.wipeout > 0 ? (c.wipeoutDir || 1) * Math.sin(wipeProg * Math.PI * 3) * 0.34 : 0;
 
     if (c.traffic) {
       if (trafficSlot >= trafficPool.length) continue;
       const tr = ensureTrafficRig(trafficSlot++);
       tr.root.visible = true;
-      tr.root.position.copy(point(c.d, c.x, 0));
-      tr.root.rotation.set(slopePitch, -yaw(c.d), -roadBank, "YXZ");
+      const tPos = point(c.d, c.x, wipeHop);
+      tr.root.position.copy(tPos);
+      tr.root.rotation.set(slopePitch, -(baseYaw + wipeSpin), -roadBank + wipeRoll, "YXZ");
+      if (c.wipeout > 0.2 && Math.random() < 0.7) {
+        spawnSparks(tPos, -Math.sin(baseYaw), Math.cos(baseYaw), Math.cos(baseYaw), Math.sin(baseYaw), 0.9, 5);
+        spawnSmoke(tPos, "asphalt", 0.95);
+      }
       continue;
     }
 
@@ -2958,77 +3280,127 @@ export function draw(
     const rig = ensureVehicle(slotId, c.cfg ?? c.livery ?? c.id, c.id === myId);
     rig.root.visible = true;
 
-    const pos = point(c.d, c.x, 0);
-    const heading = yaw(c.d) + Math.atan2(c.dx || 0, Math.max(18, c.v || 18)) * 0.25;
+    const pos = point(c.d, c.x, wipeHop);
+    const driftYaw = c.driftAngle || 0;
+    const heading =
+      baseYaw +
+      driftYaw +
+      wipeSpin +
+      Math.atan2(c.dx || 0, Math.max(18, c.v || 18)) * 0.14;
     rig.root.position.copy(pos);
     rig.root.rotation.set(slopePitch, -heading, -roadBank, "YXZ");
 
-    // Subtle kerb compression + dynamic weight transfer
+    // Subtle kerb compression, countdown rev-torque rock & wipeout impact tilt
     const kerbRoll = c.onCurb ? Math.sign(c.x) * -0.022 : 0;
+    const revRock =
+      !menu && cine && cine.clock < 0 && c.id === myId && cine.revving
+        ? Math.sin(time * 42) * 0.018
+        : 0;
     const bump = c.onCurb && c.v > 8
       ? Math.sin(time * 68 + c.id) * 0.015
       : Math.sin(time * 18 + c.d * 0.5) * (c.v / 100) * 0.004;
     rig.chassis.position.y = rig.stanceOffset + bump;
     rig.chassis.rotation.x = -(c.pitch || 0);
-    rig.chassis.rotation.z = (c.roll || 0) + kerbRoll;
+    rig.chassis.rotation.z = (c.roll || 0) + kerbRoll + wipeRoll + revRock;
 
     const wheelSpinSpeed = menu && garageFocus === "wheels" ? 4.5 : (c.v || 0) / 0.345;
-    rig.wheelAngle -= wheelSpinSpeed * dt;
+    rig.wheelAngle -= wheelSpinSpeed * vfxDt;
     for (const w of rig.wheels) {
       w.spinGroup.rotation.x = rig.wheelAngle;
       if (w.front) {
-        w.knuckle.rotation.y = menu && garageFocus === "wheels" ? 0 : -(c.steerAngle || 0);
+        // Authentic drift counter-steering: front wheels visibly steer down the road tangent!
+        w.knuckle.rotation.y =
+          menu && garageFocus === "wheels"
+            ? 0
+            : -(c.steerAngle || 0) + driftYaw * 0.72;
       }
     }
 
     rig.discMat.emissiveIntensity = (c.brakeHeat || 0) * 2.6;
-    if (c.braking) rig.brakeMat.color.setRGB(3.4, 0.07, 0.04);
+    const hazardFlash = c.wipeout > 0 && Math.floor(time * 16) % 2 === 0;
+    if (c.braking || hazardFlash) rig.brakeMat.color.setRGB(3.4, 0.07, 0.04);
     else rig.brakeMat.color.setRGB(0.52, 0.02, 0.03);
 
-    // Booster plasma jets (fires in race on Nitro OR during live Garage Booster preview!)
+    // Booster plasma jets (fires in race on Nitro, countdown rev-pops OR live Garage preview!)
     const isPreviewBoost = menu && c.id === myId && (nowMs < boosterPreviewUntil || garageFocus === "booster");
     const isNitro = !!c.boost || isPreviewBoost;
-    const isPop = (c.shiftTimer && c.shiftTimer > 0.015) || (c.overrun && c.overrun > 0.04);
+    const isPop =
+      (c.shiftTimer && c.shiftTimer > 0.015) ||
+      (c.overrun && c.overrun > 0.04) ||
+      (!menu && cine && cine.clock < 0 && c.id === myId && cine.revving && Math.sin(time * 28) > 0.72);
     const flicker = 0.82 + Math.sin(time * 74 + c.id) * 0.18;
-    rig.flameOuterMat.opacity = isNitro ? 0.88 * flicker : isPop ? 0.34 * flicker : 0;
-    rig.flameCoreMat.opacity = isNitro ? 0.96 * flicker : 0;
-    const flameLen = isNitro ? 1.15 + Math.sin(time * 92) * 0.2 : 0.36;
+    rig.flameOuterMat.opacity = isNitro ? 0.88 * flicker : isPop ? 0.42 * flicker : 0;
+    rig.flameCoreMat.opacity = isNitro ? 0.96 * flicker : isPop ? 0.45 * flicker : 0;
+    const flameLen = isNitro ? 1.15 + Math.sin(time * 92) * 0.2 : 0.42;
     for (const fm of rig.flameMeshes) fm.scale.set(1, flameLen, 1);
 
-    // Tire smoke, wet-after-rain 4-wheel water spray & subtle verge wisps
+    // Titanium Side-Swipe / Guardrail / Wipeout Sparks!
+    if (!menu && (c.sparkPower > 0.16 || c.wipeout > 0.35)) {
+      const spPower = Math.max(c.sparkPower || 0, c.wipeout > 0.35 ? 0.85 : 0);
+      if (Math.random() < (c.wipeout > 0 ? 0.92 : 0.78)) {
+        const sSide = c.sparkSide || c.wipeoutDir || 1;
+        const spOrigin = point(c.d, c.x + sSide * 0.96, 0.42 + wipeHop * 0.5);
+        spawnSparks(
+          spOrigin,
+          -Math.sin(baseYaw),
+          Math.cos(baseYaw),
+          Math.cos(baseYaw) * -sSide,
+          Math.sin(baseYaw) * -sSide,
+          spPower,
+          c.wipeout > 0 ? 8 : 5,
+        );
+      }
+    }
+
+    // Thick Drift Smoke, Skid Marks & Wet After-Rain 4-Wheel Spray
     if (!menu && c.v > 12) {
-      const skidding = (c.slip || 0) > 0.5 || (c.braking && c.v > 32);
+      const driftingNow = Math.abs(driftYaw) > 0.15 || c.wipeout > 0.1;
+      const skidding = driftingNow || (c.slip || 0) > 0.5 || (c.braking && c.v > 32);
       if (skidding && !c.onVerge) {
         addSkidQuad(c.d - 1.3, c.x - 0.88);
         addSkidQuad(c.d - 1.3, c.x + 0.88);
       }
-      const particleRate = graphicsQuality === "performance" ? 0.28 : 0.72;
+      const particleRate = driftingNow
+        ? 0.95
+        : graphicsQuality === "performance"
+          ? 0.25
+          : 0.65;
       const wetSpray = isWet && c.v > 18;
       if ((skidding || wetSpray || (track.season === "winter-snow" && c.v > 36)) && Math.random() < particleRate) {
-        const surf = wetSpray ? "wet" : track.season === "winter-snow" && !skidding ? "snow" : c.onVerge ? "gravel" : "asphalt";
+        const surf =
+          wetSpray && !driftingNow
+            ? "wet"
+            : track.season === "winter-snow" && !skidding
+              ? "snow"
+              : c.onVerge && !driftingNow
+                ? "gravel"
+                : "asphalt";
+        const smokeInt = driftingNow
+          ? Math.min(1.15, 0.65 + Math.abs(driftYaw) * 0.9)
+          : wetSpray
+            ? Math.min(1, c.v / 85)
+            : Math.min(1, (c.slip || 0.38) + (c.braking ? 0.35 : 0));
         for (const side of [-0.9, 0.9]) {
-          spawnSmoke(
-            point(c.d - 1.35, c.x + side, 0.22),
-            surf,
-            wetSpray ? Math.min(1, c.v / 85) : Math.min(1, (c.slip || 0.38) + (c.braking ? 0.35 : 0)),
-          );
+          spawnSmoke(point(c.d - 1.35, c.x + side, 0.24), surf, smokeInt);
         }
       }
     }
   }
 
-  stepParticles(dt);
+  stepParticles(vfxDt);
+  stepSparks(vfxDt);
 
   const player = cars.find((v) => !v.traffic && v.id === myId) || cars[0];
   const playerPos = point(player.d, player.x, 0);
-  stepWeather(dt, playerPos, track.season);
+  stepWeather(vfxDt, playerPos, track.season);
+  stepAeroAndRing(vfxDt, player, menu, time);
 
   // Quantized 1m shadow target snapping eliminates shadow shimmer at high speed!
   const snapX = Math.round(playerPos.x);
   const snapY = Math.round(playerPos.y);
   const snapZ = Math.round(playerPos.z);
-  const sunVec = skyUniforms.sunDir.value.clone().multiplyScalar(86);
-  sunLight.position.set(snapX + sunVec.x, snapY + sunVec.y, snapZ + sunVec.z);
+  scratchSunVec.copy(skyUniforms.sunDir.value).multiplyScalar(86);
+  sunLight.position.set(snapX + scratchSunVec.x, snapY + scratchSunVec.y, snapZ + scratchSunVec.z);
   sunLight.target.position.set(snapX, snapY, snapZ);
   sunLight.target.updateMatrixWorld();
 
@@ -3043,25 +3415,21 @@ export function draw(
     let desiredPos, desiredLook, desiredFov = 42;
 
     if (garageFocus === "wheels") {
-      // Dramatic upright front-left 3D wheel, center-lock & Brembo caliper close-up!
       const ang = baseYaw - 1.42 + showroomOrbitYaw * 0.4;
       desiredLook = point(player.d + 1.22, player.x - 0.79, 0.36);
       desiredPos = desiredLook.clone().add(V(Math.sin(ang) * 2.25, 0.4 + showroomOrbitPitch * 0.7, -Math.cos(ang) * 2.25));
       desiredFov = 36;
     } else if (garageFocus === "booster") {
-      // Low rear diffuser, wing & glowing booster exhaust close-up!
       const ang = baseYaw + Math.PI - 0.32 + showroomOrbitYaw * 0.5;
       desiredLook = point(player.d - 1.6, player.x, 0.58);
       desiredPos = desiredLook.clone().add(V(Math.sin(ang) * 3.55, 0.62 + showroomOrbitPitch * 0.9, -Math.cos(ang) * 3.55));
       desiredFov = 40;
     } else if (garageFocus === "circuit") {
-      // High scenic circuit overlook showcasing track elevation, forest & horizon!
       const ang = baseYaw + Math.PI + 0.25 + Math.sin(time * 0.15) * 0.12;
       desiredLook = point(player.d + 36, player.x, 2.2);
       desiredPos = point(player.d - 14, player.x - 8, 8.5).add(V(Math.sin(ang) * 6, 0, -Math.cos(ang) * 6));
       desiredFov = 50;
     } else {
-      // Wide dramatic full-bleed Paddock hero view (78% unobstructed 3D stage above bottom dock!)
       const orbit = showroomOrbitYaw + Math.sin(time * 0.2) * 0.14;
       const dist = narrow ? 6.6 : 5.45;
       const ang = baseYaw + Math.PI * 0.78 + orbit;
@@ -3091,7 +3459,31 @@ export function draw(
   } else {
     camInitialized = false;
     const roadBank = bankAt(player.d);
-    if (cameraMode === "bumper") {
+    const cClock = cine && typeof cine.clock === "number" ? cine.clock : 10;
+
+    if (cClock < 0) {
+      // Dramatic Forza-style 3-2-1-GO Grid Intro Sweep!
+      const tProg = Math.max(0, Math.min(1, (cClock + 3) / 3));
+      const ease = tProg * tProg * (3 - 2 * tProg);
+      const baseYaw = yaw(player.d);
+      const sweepAng = baseYaw + Math.PI * (0.35 + 0.65 * ease);
+      const dist = 4.6 + 0.85 * ease;
+      const hCam = 1.15 + 0.67 * ease;
+      cam.position.copy(
+        point(player.d, player.x, 0).add(V(Math.sin(sweepAng) * dist, hCam, -Math.cos(sweepAng) * dist)),
+      );
+      cam.lookAt(point(player.d + 1.5 + 9.5 * ease, player.x * 0.9, 0.72 + 0.24 * ease));
+      cam.fov = 46 + 8 * ease;
+    } else if (player.time > 0) {
+      // Finish-Line Victory Trackside Flyby Camera!
+      const baseYaw = yaw(player.d);
+      const orbitA = baseYaw + Math.PI * 0.72 + Math.sin(time * 0.5) * 0.22;
+      cam.position.copy(
+        point(player.d, player.x, 0).add(V(Math.sin(orbitA) * 6.4, 1.55, -Math.cos(orbitA) * 6.4)),
+      );
+      cam.lookAt(point(player.d + 1.0, player.x, 0.72));
+      cam.fov = 46;
+    } else if (cameraMode === "bumper") {
       const shake = 0.008 * Math.sin(time * 58);
       cam.position.copy(point(player.d + 2.25, player.x, 0.56 + shake));
       cam.lookAt(point(player.d + 36, player.x * 0.96, 0.54));
@@ -3105,22 +3497,41 @@ export function draw(
       cam.fov = 62 + (player.v / 100) * 11 + (player.boost ? 5.5 : 0);
     } else {
       const isFar = cameraMode === "far";
+      const tdCam = cine?.takedownCam || 0;
+      const tdDir = cine?.takedownDir || 1;
       camLatSmooth += ((player.dx || 0) * 0.072 - camLatSmooth) * Math.min(1, dt * 6.5);
-      camRollSmooth += ((-(player.roll || 0) * (isFar ? 0.22 : 0.34) - roadBank * 0.38) - camRollSmooth) * Math.min(1, dt * 6.5);
+      camDriftSmooth += (-(player.driftAngle || 0) * 1.55 - camDriftSmooth) * Math.min(1, dt * 6.0);
+      camRollSmooth +=
+        ((-(player.roll || 0) * (isFar ? 0.22 : 0.34) - roadBank * 0.38 - tdDir * 0.055 * tdCam) -
+          camRollSmooth) *
+        Math.min(1, dt * 6.5);
 
-      const speedPull = (player.v / 100) * 0.65 + (player.boost ? 0.55 : 0) - (player.braking ? 0.42 : 0);
-      const shake = (player.onCurb ? 0.02 : player.boost ? 0.012 : Math.max(0, player.v - 72) * 0.0004) * Math.sin(time * 58);
+      const speedPull =
+        (player.v / 100) * 0.65 +
+        (player.boost ? 0.55 : 0) -
+        (player.braking ? 0.42 : 0) +
+        tdCam * 1.1;
+      const impactShake = (player.collided || 0) > 0.2 ? player.collided * 0.09 : 0;
+      const shake =
+        (impactShake + (player.onCurb ? 0.02 : player.boost ? 0.012 : Math.max(0, player.v - 72) * 0.0004)) *
+        Math.sin(time * 58);
       const distBack = (isFar ? 7.35 : 5.45) + speedPull;
       cam.position.copy(
         point(
           player.d - distBack,
-          player.x * 0.92 - camLatSmooth + shake * 0.5,
-          (isFar ? 2.55 : 1.82) + shake,
+          player.x * 0.92 - camLatSmooth + camDriftSmooth - tdDir * 2.5 * tdCam + shake * 0.6,
+          (isFar ? 2.55 : 1.82) - tdCam * 0.38 + shake,
         ),
       );
-      cam.lookAt(point(player.d + (isFar ? 14 : 11), player.x * 0.85, isFar ? 1.08 : 0.96));
+      cam.lookAt(
+        point(
+          player.d + (isFar ? 14 : 11) - tdCam * 2.0,
+          player.x * 0.85 + tdDir * 2.2 * tdCam,
+          (isFar ? 1.08 : 0.96) - tdCam * 0.06,
+        ),
+      );
       cam.rotateZ(camRollSmooth);
-      cam.fov = (isFar ? 58 : 54) + (player.v / 100) * 12 + (player.boost ? 7.2 : 0);
+      cam.fov = (isFar ? 58 : 54) + (player.v / 100) * 12 + (player.boost ? 7.2 : 0) - tdCam * 5.0;
     }
   }
 

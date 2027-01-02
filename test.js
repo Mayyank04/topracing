@@ -183,9 +183,54 @@ test("multiplayer room defaults to 0 AI bots, syncs custom driver names, weather
     r.tickState();
     assert.equal(s0.last.p, "t");
     assert.equal(s0.last.c.length, 2);
+    assert.equal(s0.last.c[0].length, 14, "Compact tick must carry 14th driftAngle element");
   } finally {
     r.stop();
   }
+});
+
+test("Forza drift physics initiates on Space/Brake-Tap, preserves >85% speed, recharges Booster & exits cleanly", () => {
+  // 1. E-Brake (Space) + steer initiation
+  const c = { ...grid(0, false, { model: 0 }), d: 100, x: -2, v: 64, fuel: 30 };
+  for (let i = 0; i < 40; i++) {
+    step([c], { 0: { throttle: 1, brake: 0, steer: 0.9, handbrake: i < 20 } }, 1 / 60, i / 60, "nurburgring");
+  }
+  assert.equal(c.drifting, true, "Car should be actively drifting");
+  assert.ok(Math.abs(c.driftAngle) > 0.3, `Drift angle should exceed 0.30 rad, got ${c.driftAngle.toFixed(2)}`);
+  assert.ok(c.v > 56, `Drift must preserve >85% speed (>56 m/s), got ${c.v.toFixed(1)}`);
+  assert.ok(c.fuel > 44, `Drifting must recharge Booster fuel, got ${c.fuel.toFixed(1)}`);
+
+  // Straighten out to confirm clean exit back near 0
+  for (let i = 40; i < 120; i++) {
+    step([c], { 0: { throttle: 1, brake: 0, steer: 0, handbrake: false } }, 1 / 60, i / 60, "nurburgring");
+  }
+  assert.ok(Math.abs(c.driftAngle) < 0.08, `Drift should straighten cleanly, got ${c.driftAngle.toFixed(2)}`);
+
+  // 2. Brake-tap-to-drift initiation
+  const bCar = { ...grid(0, false, { model: 0 }), d: 140, x: 0, v: 66 };
+  for (let i = 0; i < 8; i++) {
+    step([bCar], { 0: { throttle: 0, brake: 0.8, steer: 0.8 } }, 1 / 60, i / 60, "nurburgring");
+  }
+  for (let i = 8; i < 36; i++) {
+    step([bCar], { 0: { throttle: 1, brake: 0, steer: 0.9 } }, 1 / 60, i / 60, "nurburgring");
+  }
+  assert.ok(Math.abs(bCar.driftAngle) > 0.3, `Brake-tap-to-drift should kick tail out >0.30 rad, got ${bCar.driftAngle.toFixed(2)}`);
+});
+
+test("side-swipe takedown triggers rival wipeout spin, awards +25% boost fuel, and victim recovers cleanly", () => {
+  const player = { ...grid(0, false, { model: 4 }), d: 180, x: -0.6, v: 84, dx: 7.5, boost: true, fuel: 40 };
+  const rival = { ...grid(1, true, { model: 1 }), d: 180.5, x: 1.0, v: 65, dx: 0 };
+  step([player, rival], { 0: { throttle: 1, steer: 0.6, boost: true } }, 1 / 60, 3.0, "nurburgring");
+  assert.ok(rival.wipeout > 1.0, `Side-swiped rival should enter wipeout (>1.0s), got ${rival.wipeout}`);
+  assert.ok(player.justTakedown > 0, "Player should receive justTakedown event pulse");
+  assert.ok(player.fuel >= 60, `Takedown should award +25% Booster fuel, got ${player.fuel.toFixed(1)}`);
+  assert.ok(rival.sparkPower > 0.8, "Takedown must emit high-intensity spark burst");
+
+  // Victim recovers cleanly after 1.65s
+  for (let i = 0; i < 105; i++) {
+    step([player, rival], { 0: { throttle: 1 } }, 1 / 60, 3.0 + i / 60, "nurburgring");
+  }
+  assert.equal(rival.wipeout, 0, "Taken-out rival must recover cleanly after wipeout duration");
 });
 
 test("worker handles /health CORS with all 6 circuits and routes topracing.cv WS upgrades", async () => {

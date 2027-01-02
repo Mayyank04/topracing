@@ -578,6 +578,11 @@
             </label>
 
             <label class="toggle-row">
+              <input id="opt-slowmo" type="checkbox" checked />
+              <span>Cinematic Takedown Slow-Mo (Hold F for Reflex)</span>
+            </label>
+
+            <label class="toggle-row">
               <input id="opt-tilt" type="checkbox" />
               <span>Mobile Gyro Tilt Steering</span>
             </label>
@@ -588,6 +593,11 @@
 
     <!-- IN-RACE BROADCAST HUD WITH ROTATING PLAYER-UP MINIMAP (ZERO OFF-TRACK WARNINGS!) -->
     <div id="hud" hidden>
+      <div id="cine-bars" class="cine-bars" aria-hidden="true">
+        <div class="cine-bar cine-bar-top"></div>
+        <div class="cine-bar cine-bar-bot"></div>
+      </div>
+
       <div class="hud-top-left">
         <div id="hud-driver-tag" class="hud-driver-tag">#04 DRIVER</div>
         <div class="hud-pos-row">
@@ -618,6 +628,11 @@
         <span id="skill-score" class="skill-score">+450 ×1</span>
       </div>
 
+      <div id="takedown-toast" class="hud-takedown-toast" hidden aria-live="polite">
+        <span id="takedown-title" class="td-title">TAKEDOWN</span>
+        <span id="takedown-sub" class="td-sub">SIDE SLAM · +500 XP</span>
+      </div>
+
       <div class="hud-top-right">
         <button id="cam-btn" type="button" class="btn-utility">Cam: Chase</button>
         <button id="hud-music" type="button" class="btn-utility">Radio</button>
@@ -646,7 +661,12 @@
           </div>
         </div>
         <div class="telemetry-tags">
+          <span id="drift-tag" class="telemetry-tag drift-tag" hidden>DRIFT 28°</span>
           <span id="draft-tag" class="telemetry-tag" hidden>SLIPSTREAM</span>
+        </div>
+        <div id="reflex-row" class="boost-row reflex-row">
+          <span id="reflex-lbl" class="boost-lbl">[F] REFLEX</span>
+          <div id="reflex" class="telemetry-bar reflex-bar"><div></div></div>
         </div>
         <div class="boost-row">
           <span id="boost-lbl" class="boost-lbl">[X] TWIN-N2O</span>
@@ -662,7 +682,8 @@
           <span class="steer-arrow">▶</span>
         </div>
         <div class="touch-group">
-          <button type="button" data-k="32" aria-label="Handbrake">Drift</button>
+          <button type="button" id="touch-slomo" aria-label="Reflex Slow Motion">Slo-Mo</button>
+          <button type="button" data-k="32" aria-label="Drift Handbrake">Drift</button>
           <button type="button" data-k="16" aria-label="Booster">Boost</button>
           <button type="button" data-k="2" aria-label="Brake">Brake</button>
           <button type="button" data-k="1" class="touch-gas" aria-label="Accelerate">Gas</button>
