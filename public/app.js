@@ -5,6 +5,7 @@ import {
   ENGINE_BUILD,
   FINISHES,
   GRID_SIZE,
+  HANDLING_PROFILES,
   LIVERIES,
   LIVERY_PATTERNS,
   RIM_COLORS,
@@ -17,8 +18,10 @@ import {
   WHEEL_STYLES,
   WINGS,
   computeCarStats,
+  driftZoneAt,
   encodeCarConfig,
   getBooster,
+  getHandlingProfile,
   getLevel,
   getLivery,
   getTrack,
@@ -30,6 +33,7 @@ import {
   normalizeCarConfig,
   normalizeWeather,
   order,
+  placeCarOnTrack,
   sanitizeDriverName,
   sanitizeDriverNumber,
   spawnTrafficCars,
@@ -245,6 +249,8 @@ const gameOpts = readJson("topracing_opts_v4", readJson("topracing_opts_v3", {
   autoNitro: false,
   cineSlowMo: true,
   graphics: "ultra",
+  handlingProfile: "simcade",
+  devTelemetry: false,
   tcs: "on",
   abs: "on",
   driftAssist: "on",
@@ -421,6 +427,9 @@ function setText(id, val) {
   if (el) el.textContent = s;
 }
 let lastMinimapDrawAt = 0;
+let lastDevTelDrawAt = 0;
+let lastPhysMs = 0;
+let lastFrameMs = 16.6;
 const menuHeroCar = { ...grid(0, false, previewCfg), d: 3, x: 0.2, v: 0 };
 
 let skillPoints = 0;
@@ -952,6 +961,8 @@ function syncOptionsUi() {
   $("opt-braking-line").checked = !!gameOpts.brakingLine;
   $("opt-auto-nitro").checked = !!gameOpts.autoNitro;
   $("opt-slowmo").checked = gameOpts.cineSlowMo !== false;
+  if ($("opt-telemetry")) $("opt-telemetry").checked = !!gameOpts.devTelemetry;
+  if ($("dev-telemetry")) $("dev-telemetry").hidden = !gameOpts.devTelemetry;
   $("opt-reduced-motion").checked = !!gameOpts.reducedMotion;
   $("opt-streaks").checked = gameOpts.speedStreaks !== false;
   $("opt-colorblind").checked = !!gameOpts.colorIndependent;
@@ -965,6 +976,15 @@ function syncOptionsUi() {
   $("opt-touch-offset").value = String(gameOpts.touchOffset);
   $("opt-touch-offset-val").textContent = `${gameOpts.touchOffset}px`;
 
+  const hProf = getHandlingProfile(gameOpts.handlingProfile || "simcade");
+  gameOpts.handlingProfile = hProf.id;
+  document.querySelectorAll("[data-handling]").forEach((b) =>
+    b.setAttribute("aria-pressed", String(b.dataset.handling === hProf.id)),
+  );
+  if ($("handling-rule-toggle")) {
+    $("handling-rule-toggle").textContent = hProf.name;
+    $("handling-rule-toggle").setAttribute("aria-pressed", String(hProf.id !== "assisted"));
+  }
   document.querySelectorAll("[data-gfx]").forEach((b) => b.setAttribute("aria-pressed", String(b.dataset.gfx === gameOpts.graphics)));
   document.querySelectorAll("[data-tcs]").forEach((b) => b.setAttribute("aria-pressed", String(b.dataset.tcs === gameOpts.tcs)));
   document.querySelectorAll("[data-abs]").forEach((b) => b.setAttribute("aria-pressed", String(b.dataset.abs === gameOpts.abs)));
@@ -1231,6 +1251,32 @@ $("boost-rule-toggle").onclick = () => {
   audio.playUiClick();
   updateMenuSpecs();
 };
+
+function applyHandlingProfile(profId) {
+  const p = getHandlingProfile(profId);
+  gameOpts.handlingProfile = p.id;
+  gameOpts.tcs = p.tcsDefault;
+  gameOpts.driftAssist = p.id === "advanced" ? "off" : "on";
+  writeJson("topracing_opts_v4", gameOpts);
+  syncOptionsUi();
+}
+
+if ($("handling-rule-toggle")) {
+  $("handling-rule-toggle").onclick = () => {
+    const idx = HANDLING_PROFILES.findIndex((p) => p.id === (gameOpts.handlingProfile || "simcade"));
+    const next = HANDLING_PROFILES[(idx + 1) % HANDLING_PROFILES.length];
+    applyHandlingProfile(next.id);
+    audio.playUiClick();
+    $("status").textContent = `Handling: ${next.name} — ${next.desc}`;
+  };
+}
+
+document.querySelectorAll("[data-handling]").forEach((b) => {
+  b.onclick = () => {
+    applyHandlingProfile(b.dataset.handling);
+    audio.playUiClick();
+  };
+});
 
 document.querySelectorAll("[data-track]").forEach((b) => {
   b.onclick = () => {
@@ -1573,6 +1619,7 @@ const bindOptCheck = (id, key) => {
 bindOptCheck("opt-braking-line", "brakingLine");
 bindOptCheck("opt-auto-nitro", "autoNitro");
 bindOptCheck("opt-slowmo", "cineSlowMo");
+if ($("opt-telemetry")) bindOptCheck("opt-telemetry", "devTelemetry");
 bindOptCheck("opt-reduced-motion", "reducedMotion");
 bindOptCheck("opt-streaks", "speedStreaks");
 bindOptCheck("opt-colorblind", "colorIndependent");
@@ -2014,8 +2061,41 @@ function startSolo() {
 
   clock = activeGameMode === "freeroam" ? 0.1 : -3;
   physicsState = { clock, accum: 0 };
+  const practiceOn = !online && (activeGameMode === "freeroam" || activeGameMode === "drift");
+  if ($("hud-practice-restart")) $("hud-practice-restart").hidden = !practiceOn;
+  if ($("hud-car-swap")) $("hud-car-swap").hidden = !practiceOn;
   showView("race");
   if (activeGameMode !== "freeroam") audio.playVoice("grid");
+}
+
+function swapPracticeVehicleLive() {
+  if (online || mode !== "race" || (activeGameMode !== "freeroam" && activeGameMode !== "drift")) return;
+  const meCar = cars.find((v) => !v.traffic && v.id === me);
+  if (!meCar) return;
+  const nextModel = ((meCar.cfg?.model || 0) + 1) % VEHICLES.length;
+  const nextCfg = normalizeCarConfig({
+    ...savedGarageCfg,
+    model: nextModel,
+    paint: signaturePaintByModel[nextModel] ?? savedGarageCfg.paint,
+  });
+  meCar.cfg = nextCfg;
+  meCar.livery = nextCfg.paint;
+  savedGarageCfg = normalizeCarConfig(nextCfg);
+  previewCfg = normalizeCarConfig(nextCfg);
+  const veh = getVehicle(nextModel);
+  audio.playGarageCustomize();
+  showEventToast("VEHICLE SWAPPED", `${veh.name} · ${veh.shortSpec}`, 1.8);
+}
+
+if ($("hud-practice-restart")) {
+  $("hud-practice-restart").onclick = () => {
+    if (online || mode !== "race") return;
+    audio.playUiClick();
+    startSolo();
+  };
+}
+if ($("hud-car-swap")) {
+  $("hud-car-swap").onclick = () => swapPracticeVehicleLive();
 }
 
 // =========================================================================
@@ -2615,6 +2695,24 @@ onkeydown = (e) => {
   if ((e.code === keybinds.camera || e.code === "KeyV") && mode === "race" && !e.repeat) {
     cycleCamera();
     return;
+  }
+  if (((e.altKey && e.code === "KeyT") || e.code === "Backquote") && !e.repeat) {
+    e.preventDefault();
+    gameOpts.devTelemetry = !gameOpts.devTelemetry;
+    writeJson("topracing_opts_v4", gameOpts);
+    syncOptionsUi();
+    return;
+  }
+  if (mode === "race" && !online && !e.repeat && (activeGameMode === "freeroam" || activeGameMode === "drift")) {
+    if (e.code === "KeyB") {
+      swapPracticeVehicleLive();
+      return;
+    }
+    if (e.shiftKey && e.code === "KeyR") {
+      e.preventDefault();
+      startSolo();
+      return;
+    }
   }
   if (e.code === keybinds.reflex && mode === "race") {
     e.preventDefault();
@@ -3223,9 +3321,11 @@ function tickFrame(now) {
     if (!online) {
       const scaledDt = frameDt * (clock < 0 ? 1.0 : timeScale);
       physicsState.clock = clock;
+      const physT0 = performance.now();
       stepFixed(cars, { 0: playerCtrl }, scaledDt, physicsState, activeTrackId, {
         level: activeLevel,
         laps: totalLaps,
+        handlingProfile: gameOpts.handlingProfile || "simcade",
         tcs: gameOpts.tcs,
         abs: gameOpts.abs,
         driftAssist: gameOpts.driftAssist,
@@ -3237,6 +3337,7 @@ function tickFrame(now) {
         sprint: activeGameMode === "sprint",
         weather: activeWeather,
       });
+      lastPhysMs = performance.now() - physT0;
       clock = physicsState.clock;
 
       if (myCarNow && clock > 0) {
@@ -3310,6 +3411,7 @@ function tickFrame(now) {
         stepFixed([myCarNow], { [me]: playerCtrl }, frameDt, physicsState, activeTrackId, {
           level: activeLevel,
           laps: totalLaps,
+          handlingProfile: gameOpts.handlingProfile || "simcade",
           tcs: gameOpts.tcs,
           abs: gameOpts.abs,
           driftAssist: gameOpts.driftAssist,
@@ -3425,9 +3527,21 @@ function tickFrame(now) {
     setText("lap-timer", fmtTime(Math.max(0, (playerCar.time || clock) - (playerCar.lapStart || 0))));
     setText("best-lap", playerCar.bestLap ? fmtTime(playerCar.bestLap) : "--:--.--");
 
-    // Mode objective / Rally pace note banner
+    // Mode objective / On-Map Drift Zone / Rally pace note banner
     const objEl = $("mode-objective");
-    if (activeGameMode === "rally" && clock > 0) {
+    const activeDz = clock > 0 ? driftZoneAt(activeTrackId, playerCar.d) : null;
+    if (activeDz && (activeGameMode === "freeroam" || activeGameMode === "drift")) {
+      const dzPts = Math.round(playerCar.driftZoneScore || 0);
+      const pbKey = `dz_${activeDz.id}`;
+      if (dzPts > (career.bestDrift[pbKey] || 0)) {
+        career.bestDrift[pbKey] = dzPts;
+      }
+      objEl.hidden = false;
+      setText(
+        "mode-objective",
+        `${activeDz.name.toUpperCase()} · ${dzPts.toLocaleString()} / ${activeDz.goldPts.toLocaleString()} PTS (PB ${(career.bestDrift[pbKey] || 0).toLocaleString()})`,
+      );
+    } else if (activeGameMode === "rally" && clock > 0) {
       objEl.hidden = false;
       setText("mode-objective", getRallyPaceNote(track, playerCar.d));
     } else if (activeGameMode === "drift" && clock > 0) {
@@ -3439,6 +3553,36 @@ function tickFrame(now) {
       setText("mode-objective", `GATES CLEARED: ${playerCar.cpCount || 0} · TIME: ${checkpointTimer.toFixed(1)}s`);
     } else {
       objEl.hidden = true;
+    }
+
+    // Optional Developer Physics Telemetry Overlay (hidden by default; Alt+T / ` / Settings)
+    lastFrameMs = lastFrameMs * 0.9 + frameDt * 1000 * 0.1;
+    if (gameOpts.devTelemetry && now - lastDevTelDrawAt >= 66) {
+      lastDevTelDrawAt = now;
+      const telEl = $("dev-telemetry");
+      if (telEl) {
+        const deg = (r) => ((r || 0) * 57.2958).toFixed(1).padStart(6);
+        const fz = playerCar.wheelLoad || [0, 0, 0, 0];
+        const sp = playerCar.susp || [0, 0, 0, 0];
+        const spdKmh = (Math.hypot(playerCar.vx || 0, playerCar.vz || 0) * 3.6).toFixed(1);
+        const hName = getHandlingProfile(gameOpts.handlingProfile || "simcade").name.toUpperCase();
+        const assists = [
+          playerCar.absActive ? "ABS" : "abs",
+          playerCar.tcsActive ? "TCS" : "tcs",
+          playerCar.satActive ? "SAT" : "sat",
+        ].join(" ");
+        telEl.hidden = false;
+        telEl.textContent =
+          `PACEJKA V5 TELEMETRY  [${hName}]\n` +
+          `SPD ${spdKmh.padStart(5)} km/h | G${playerCar.gear === -1 ? "R" : playerCar.gear} RPM ${Math.round((playerCar.rpm || 0) * 8500).toString().padStart(4)}\n` +
+          `IN  T:${(playerCtrl.throttle * 100).toFixed(0).padStart(3)}% B:${(playerCtrl.brake * 100).toFixed(0).padStart(3)}% S:${(playerCtrl.steer * 100).toFixed(0).padStart(4)}% HB:${playerCtrl.handbrake ? 1 : 0}\n` +
+          `POS (${(playerCar.wx || 0).toFixed(1)}, ${(playerCar.wz || 0).toFixed(1)}) PSI ${deg(playerCar.psi)}°\n` +
+          `SLP β:${deg(playerCar.driftAngle)}°  αF:${deg(playerCar.alphaF)}° αR:${deg(playerCar.alphaR)}°\n` +
+          `YAW ${deg(playerCar.yawRate)}°/s | SURF ${(playerCar.surface || "asphalt").toUpperCase()}${playerCar.inPlaza ? " [PAD]" : ""}\n` +
+          `Fz  FL:${Math.round(fz[0])} FR:${Math.round(fz[1])} RL:${Math.round(fz[2])} RR:${Math.round(fz[3])}\n` +
+          `SUS ${(sp[0] * 1000).toFixed(0)}/${(sp[1] * 1000).toFixed(0)}/${(sp[2] * 1000).toFixed(0)}/${(sp[3] * 1000).toFixed(0)} mm | ${assists}\n` +
+          `SIM ${lastPhysMs.toFixed(2)} ms (120Hz) | FRM ${lastFrameMs.toFixed(1)} ms`;
+      }
     }
 
     const speedVal =

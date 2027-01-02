@@ -250,6 +250,9 @@
               <button type="button" id="boost-rule-toggle" class="toggle-chip" aria-pressed="true">
                 Boost: On
               </button>
+              <button type="button" id="handling-rule-toggle" class="toggle-chip" aria-pressed="true" title="Cycle Assisted / Simcade / Advanced vehicle handling">
+                Simcade
+              </button>
             </div>
           </div>
 
@@ -803,6 +806,15 @@
             </div>
 
             <div class="selector-block">
+              <span class="micro-label">Handling Profile (Pacejka Tire &amp; SAT Feel)</span>
+              <div class="segmented segmented-3" id="opt-handling" role="group" aria-label="Handling profile">
+                <button type="button" data-handling="assisted" aria-pressed="false">Assisted</button>
+                <button type="button" data-handling="simcade" aria-pressed="true">Simcade</button>
+                <button type="button" data-handling="advanced" aria-pressed="false">Advanced</button>
+              </div>
+            </div>
+
+            <div class="selector-block">
               <span class="micro-label">Traction Control, ABS &amp; Drift Assist</span>
               <div class="segmented segmented-3" id="opt-tcs">
                 <button type="button" data-tcs="on" aria-pressed="true">TCS On</button>
@@ -843,6 +855,7 @@
             <label class="toggle-row"><input id="opt-braking-line" type="checkbox" checked /><span>Dynamic Braking Line</span></label>
             <label class="toggle-row"><input id="opt-auto-nitro" type="checkbox" /><span>Auto-Boost on Full Throttle</span></label>
             <label class="toggle-row"><input id="opt-slowmo" type="checkbox" checked /><span>Solo Takedown &amp; Reflex Slow-Mo [F]</span></label>
+            <label class="toggle-row"><input id="opt-telemetry" type="checkbox" /><span>Developer Physics Telemetry [Alt+T]</span></label>
           </div>
 
           <div class="option-section">
@@ -958,6 +971,8 @@
       </div>
 
       <div class="hud-top-right">
+        <button id="hud-car-swap" type="button" class="btn-utility" hidden title="Swap vehicle live in Free Roam / Drift [B]">Swap Car [B]</button>
+        <button id="hud-practice-restart" type="button" class="btn-utility" hidden title="Instant practice restart [Shift+R]">Restart</button>
         <button id="cam-btn" type="button" class="btn-utility">Cam: Chase</button>
         <button id="hud-photo" type="button" class="btn-utility">Photo</button>
         <button id="hud-music" type="button" class="btn-utility">Radio</button>
@@ -965,6 +980,8 @@
         <button id="hud-options" type="button" class="btn-utility">Settings</button>
         <button id="quit" type="button" class="btn-utility">Paddock</button>
       </div>
+
+      <aside id="dev-telemetry" class="dev-telemetry" hidden aria-live="off"></aside>
 
       <div id="count" class="hud-banner" aria-live="assertive"></div>
       <button id="skip-intro" type="button" class="btn-utility skip-intro-btn" hidden>Skip Intro [Space]</button>

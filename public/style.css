@@ -2427,3 +2427,23 @@ body.reduced-motion *::after {
   color: var(--ink-muted);
   letter-spacing: 0.03em;
 }
+
+/* V5 Optional Developer Physics Telemetry Overlay (Hidden by Default) */
+.dev-telemetry {
+  position: fixed;
+  left: max(20px, env(safe-area-inset-left));
+  top: 184px;
+  width: 286px;
+  background: rgba(14, 16, 21, 0.88);
+  border: 1px solid var(--border-line);
+  border-left: 2px solid var(--accent-cyan);
+  padding: 9px 11px;
+  font-family: var(--font-mono);
+  font-size: 11px;
+  line-height: 1.45;
+  color: #dbe3ee;
+  white-space: pre;
+  pointer-events: none;
+  z-index: 8;
+  font-variant-numeric: tabular-nums;
+}
