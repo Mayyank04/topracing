@@ -1,7 +1,7 @@
-// Top Racing 5.2 (Project Precision) — Safe Network-First Versioned Service Worker
+// Top Racing 5.3 (Project Precision Drive) — Safe Network-First Versioned Service Worker
 // Prevents stale cached HTML/JS/CSS builds while caching immutable fonts, GLB models & card art.
 
-const CACHE_VERSION = "topracing-v5.2.0";
+const CACHE_VERSION = "topracing-v5.3.0";
 const IMMUTABLE_PATH_RE = /^\/(?:fonts\/.+\.woff2|assets\/(?:models\/.+\.glb|cards\/.+\.webp|icons\/.+\.png))$/i;
 
 self.addEventListener("install", (event) => {

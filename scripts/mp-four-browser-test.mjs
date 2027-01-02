@@ -229,7 +229,7 @@ try {
   stitch2x2(
     lobbyFiles,
     DRIVERS.map((d, i) => `CLIENT ${i + 1}: ${d.name} (ROOM ${raceRoomCode} · ${lobbyRows[i].rows}/4 HUMANS)`),
-    `TOP RACING 5.0  |  4-BROWSER MULTIPLAYER LOBBY SYNC (ROOM ${raceRoomCode}, 0 AI BOTS, NET PROTOCOL v5)`,
+    `TOP RACING 5.3  |  4-BROWSER MULTIPLAYER LOBBY SYNC (ROOM ${raceRoomCode}, 0 AI BOTS, NET PROTOCOL v5)`,
     path.join(OUT_DIR, "mp-4browser-lobby.png"),
   );
 
@@ -238,14 +238,14 @@ try {
   // Wait through 3-2-1 countdown (~3.6s) + begin simultaneous multi-client driving!
   await sleep(3650);
 
-  // All 4 real Chrome browsers drive simultaneously (W throttle + distinct lanes + Nitro on C1 & C3)
+  // All 4 real Chrome browsers drive simultaneously (W throttle + brief lane stagger + Nitro on C1 & C3)
   await Promise.all(
     clients.map((c, i) =>
       c.send("Input.dispatchKeyEvent", { type: "keyDown", code: "KeyW", key: "w", windowsVirtualKeyCode: 87 }),
     ),
   );
-  await sleep(1600);
-  // Subtle lane stagger + boost on Client 1 & Client 3 so cars pass wheel-to-wheel!
+  await sleep(1100);
+  // Subtle lane stagger + boost on Client 1 & Client 3 so cars pass wheel-to-wheel before Turn 1's solid Armco barrier!
   await Promise.all(
     clients.map((c, i) => {
       const d = DRIVERS[i];
@@ -268,7 +268,7 @@ try {
       return Promise.all(ops);
     }),
   );
-  await sleep(450);
+  await sleep(130);
   await Promise.all(
     clients.map((c, i) => {
       const d = DRIVERS[i];
@@ -282,7 +282,7 @@ try {
         : Promise.resolve();
     }),
   );
-  await sleep(2200);
+  await sleep(950);
 
   const [raceHuds, raceShots] = await Promise.all([
     Promise.all(
@@ -321,7 +321,7 @@ try {
       (d, i) =>
         `CLIENT ${i + 1}: ${d.name} | ${raceHuds[i].pos} ${raceHuds[i].total} | ${raceHuds[i].speed} KM/H | CHUNKS: ${raceHuds[i].stats?.loadedChunks ?? 8}/${raceHuds[i].stats?.totalChunks ?? 8}`,
     ),
-    `TOP RACING 5.0  |  4-BROWSER REAL CHROME WORLD-SPACE MULTIPLAYER RACE (4/4 HUMANS, 0 AI BOTS, 0 ERRORS)`,
+    `TOP RACING 5.3  |  4-BROWSER REAL CHROME WORLD-SPACE MULTIPLAYER RACE (4/4 HUMANS, 0 AI BOTS, 0 ERRORS)`,
     path.join(OUT_DIR, "mp-4browser-grid.png"),
   );
 

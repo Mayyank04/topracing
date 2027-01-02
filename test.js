@@ -941,7 +941,7 @@ test("V5.2 Phases 03-05: Android fullscreen PWA manifest, versioned service work
   assert.ok(existsSync("public/assets/icons/icon-512.png"), "512x512 PWA icon must exist");
 
   const swSrc = readFileSync("public/sw.js", "utf8");
-  assert.ok(swSrc.includes("topracing-v5.2.0"), "Service worker must declare versioned v5.2.0 cache");
+  assert.ok(swSrc.includes("topracing-v5.3.0"), "Service worker must declare versioned v5.3.0 cache");
   assert.ok(swSrc.includes("caches.delete"), "Service worker must prune stale caches on activate");
 
   const html = readFileSync("public/index.html", "utf8");
