@@ -248,7 +248,7 @@ const gameOpts = readJson("topracing_opts_v4", readJson("topracing_opts_v3", {
   steerAssist: "normal",
   trans: "auto",
   units: "kmh",
-  brakingLine: true,
+  brakingLine: false,
   textSize: 100,
   touchMode: "pad",
   touchOffset: 12,
