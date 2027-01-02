@@ -876,23 +876,74 @@
             <span class="field-label">Accessibility, Mobile &amp; Controls</span>
 
             <div class="selector-block">
-              <span class="micro-label">Text Size &amp; Touch Steering</span>
-              <div class="segmented segmented-3" id="opt-text-size">
+              <div class="selector-head">
+                <span class="micro-label">HUD Mode (Auto defaults Compact on Mobile)</span>
+                <span id="hud-mode-active-meta" class="mono-meta">Auto</span>
+              </div>
+              <div class="segmented segmented-4 mt-6" id="opt-hud-mode" role="group" aria-label="HUD density mode">
+                <button type="button" data-hudmode="auto" aria-pressed="true">Auto</button>
+                <button type="button" data-hudmode="minimal" aria-pressed="false">Minimal</button>
+                <button type="button" data-hudmode="compact" aria-pressed="false">Compact</button>
+                <button type="button" data-hudmode="standard" aria-pressed="false">Standard</button>
+              </div>
+              <label class="range-row mt-6"><span>HUD Scale</span><input id="opt-hud-scale" type="range" min="80" max="120" value="100" /><span id="opt-hud-scale-val" class="mono-meta">100%</span></label>
+            </div>
+
+            <div class="selector-block">
+              <div class="selector-head">
+                <span class="micro-label">Mobile Touch Controls &amp; Layout</span>
+                <button type="button" id="reset-touch-controls" class="btn-link">Reset Controls</button>
+              </div>
+              <div class="segmented segmented-4 mt-6" id="opt-touch-mode" role="group" aria-label="Touch steering mode">
+                <button type="button" data-touchmode="buttons" aria-pressed="true">Btns</button>
+                <button type="button" data-touchmode="pad" aria-pressed="false">Pad</button>
+                <button type="button" data-touchmode="wheel" aria-pressed="false">Wheel</button>
+                <button type="button" data-touchmode="tilt" aria-pressed="false">Tilt</button>
+              </div>
+              <div class="segmented segmented-2 mt-6" id="opt-handedness" role="group" aria-label="Touch control handedness">
+                <button type="button" data-hand="right" aria-pressed="true">Right-Handed</button>
+                <button type="button" data-hand="left" aria-pressed="false">Left-Handed</button>
+              </div>
+              <label class="range-row mt-6"><span>Control Size</span><input id="opt-touch-size" type="range" min="80" max="130" value="100" /><span id="opt-touch-size-val" class="mono-meta">100%</span></label>
+              <label class="range-row"><span>Opacity</span><input id="opt-touch-opacity" type="range" min="35" max="100" value="78" /><span id="opt-touch-opacity-val" class="mono-meta">78%</span></label>
+              <label class="range-row"><span>Steer Sens</span><input id="opt-steer-sens" type="range" min="60" max="150" value="100" /><span id="opt-steer-sens-val" class="mono-meta">100%</span></label>
+              <label class="range-row"><span>Edge Offset</span><input id="opt-touch-offset" type="range" min="0" max="40" value="10" /><span id="opt-touch-offset-val" class="mono-meta">10px</span></label>
+
+              <div class="touch-preview-wrap" aria-label="Live touch control layout preview">
+                <div class="touch-preview-head">
+                  <span class="micro-label">Control Layout Preview</span>
+                  <span id="touch-preview-meta" class="mono-meta">Buttons · Right · 100%</span>
+                </div>
+                <div id="touch-preview-stage" class="touch-preview-stage">
+                  <div class="tp-hud-strip">
+                    <span>P1/4 · L1/3</span>
+                    <span>G3 · 164</span>
+                    <span>CAM · ❚❚</span>
+                  </div>
+                  <div id="tp-bottom-row" class="tp-bottom-row">
+                    <div id="tp-steer" class="tp-steer"><span>◀</span><span>▶</span></div>
+                    <div class="tp-pedals">
+                      <span class="tp-aux">DRIFT</span>
+                      <span class="tp-aux">BOOST</span>
+                      <span class="tp-brk">BRK</span>
+                      <span class="tp-gas">GAS</span>
+                    </div>
+                  </div>
+                </div>
+              </div>
+            </div>
+
+            <div class="selector-block">
+              <span class="micro-label">Text Size</span>
+              <div class="segmented segmented-3 mt-6" id="opt-text-size">
                 <button type="button" data-textsize="92" aria-pressed="false">Compact</button>
                 <button type="button" data-textsize="100" aria-pressed="true">Default</button>
                 <button type="button" data-textsize="114" aria-pressed="false">Large</button>
-              </div>
-              <div class="segmented segmented-4 mt-6" id="opt-touch-mode">
-                <button type="button" data-touchmode="pad" aria-pressed="true">Pad</button>
-                <button type="button" data-touchmode="buttons" aria-pressed="false">Btns</button>
-                <button type="button" data-touchmode="wheel" aria-pressed="false">Wheel</button>
-                <button type="button" data-touchmode="tilt" aria-pressed="false">Tilt</button>
               </div>
             </div>
 
             <label class="range-row"><span>Camera Shake</span><input id="opt-shake" type="range" min="0" max="100" value="75" /><span id="opt-shake-val" class="mono-meta">75%</span></label>
             <label class="range-row"><span>Pad Deadzone</span><input id="opt-deadzone" type="range" min="2" max="25" value="7" /><span id="opt-deadzone-val" class="mono-meta">0.07</span></label>
-            <label class="range-row"><span>Touch Offset</span><input id="opt-touch-offset" type="range" min="0" max="40" value="12" /><span id="opt-touch-offset-val" class="mono-meta">12px</span></label>
 
             <label class="toggle-row"><input id="opt-reduced-motion" type="checkbox" /><span>Reduced Motion (No Shake / Surge)</span></label>
             <label class="toggle-row"><input id="opt-streaks" type="checkbox" checked /><span>Speed Streaks &amp; Motion Effects</span></label>
@@ -938,6 +989,14 @@
             <p id="pause-sub" class="panel-sub">Race paused cleanly — adjust display, HUD or settings</p>
           </div>
           <button id="pause-resume" type="button" class="btn-primary btn-compact">Resume</button>
+        </div>
+        <div class="pause-hud-row">
+          <span class="micro-label">HUD Mode</span>
+          <div class="segmented segmented-3" id="pause-hud-mode" role="group" aria-label="Quick HUD density">
+            <button type="button" data-hudmode="minimal" aria-pressed="false">Minimal</button>
+            <button type="button" data-hudmode="compact" aria-pressed="true">Compact</button>
+            <button type="button" data-hudmode="standard" aria-pressed="false">Standard</button>
+          </div>
         </div>
         <div class="pause-actions-grid">
           <button id="pause-fullscreen" type="button" class="btn-secondary btn-fs" aria-pressed="false">
@@ -993,6 +1052,7 @@
           <span id="grid-total" class="hud-pos-total">/ 4</span>
         </div>
         <div id="lap" class="hud-lap">LAP 1 / 3</div>
+        <div id="hud-compact-time" class="hud-compact-time">00:00.00</div>
         <div id="hud-cp" class="hud-cp">CP 0 / 4</div>
         <div id="hud-track" class="hud-track">Apex Circuit</div>
       </div>
@@ -1087,31 +1147,39 @@
         </div>
       </div>
 
-      <!-- UNIVERSAL MOBILE / TABLET TOUCH CONTROLS (PAD, BUTTONS, VIRTUAL WHEEL) -->
+      <!-- UNIVERSAL MOBILE / TABLET TOUCH CONTROLS (BUTTONS, PAD, VIRTUAL WHEEL, TILT) -->
       <div id="touch-controls" class="touch" aria-label="Touch driving controls">
-        <div id="touch-steer-pad" class="touch-steer-pad" aria-label="Slide to steer">
-          <span class="steer-arrow">◀</span>
-          <span id="touch-steer-knob" class="steer-knob"></span>
-          <span class="steer-arrow">▶</span>
-        </div>
-        <div id="touch-steer-btns" class="touch-steer-btns" hidden>
-          <button type="button" data-k="4" class="touch-dir" aria-label="Steer Left">◀</button>
-          <button type="button" data-k="8" class="touch-dir" aria-label="Steer Right">▶</button>
-        </div>
-        <div id="touch-steer-wheel" class="touch-wheel" aria-label="Virtual steering wheel" hidden>
-          <div id="touch-wheel-ring" class="touch-wheel-ring">
-            <span class="touch-wheel-top"></span>
+        <div class="touch-steer-zone">
+          <div id="touch-steer-btns" class="touch-steer-btns">
+            <button type="button" data-k="4" class="touch-dir" aria-label="Steer Left">
+              <svg width="20" height="20" viewBox="0 0 20 20" fill="none" aria-hidden="true"><path d="M13 4L7 10l6 6" stroke="currentColor" stroke-width="2.2" stroke-linecap="square"/></svg>
+            </button>
+            <button type="button" data-k="8" class="touch-dir" aria-label="Steer Right">
+              <svg width="20" height="20" viewBox="0 0 20 20" fill="none" aria-hidden="true"><path d="M7 4l6 6-6 6" stroke="currentColor" stroke-width="2.2" stroke-linecap="square"/></svg>
+            </button>
           </div>
+          <div id="touch-steer-pad" class="touch-steer-pad" aria-label="Slide to steer" hidden>
+            <span class="steer-arrow" aria-hidden="true">◀</span>
+            <span id="touch-steer-knob" class="steer-knob"></span>
+            <span class="steer-arrow" aria-hidden="true">▶</span>
+          </div>
+          <div id="touch-steer-wheel" class="touch-wheel" aria-label="Virtual steering wheel" hidden>
+            <div id="touch-wheel-ring" class="touch-wheel-ring">
+              <span class="touch-wheel-top"></span>
+            </div>
+          </div>
+          <div id="touch-tilt-badge" class="touch-tilt-badge" hidden>TILT STEER</div>
         </div>
 
         <div class="touch-group">
-          <button type="button" id="touch-cam" class="touch-aux" aria-label="Switch Camera">Cam</button>
-          <button type="button" id="touch-pause" class="touch-aux" aria-label="Pause">Menu</button>
-          <button type="button" id="touch-slomo" aria-label="Reflex Slow Motion">Slo-Mo</button>
-          <button type="button" data-k="32" aria-label="Drift Handbrake">Drift</button>
-          <button type="button" data-k="16" aria-label="Boost">Boost</button>
-          <button type="button" data-k="2" class="touch-brake" aria-label="Brake or Reverse">Brake</button>
-          <button type="button" data-k="1" class="touch-gas" aria-label="Accelerate">Gas</button>
+          <div class="touch-row-sec">
+            <button type="button" data-k="32" class="touch-sec" aria-label="Drift Handbrake">Drift</button>
+            <button type="button" data-k="16" class="touch-sec touch-boost" aria-label="Boost">Boost</button>
+          </div>
+          <div class="touch-row-pri">
+            <button type="button" data-k="2" class="touch-brake" aria-label="Brake or Reverse">Brake</button>
+            <button type="button" data-k="1" class="touch-gas" aria-label="Accelerate">Gas</button>
+          </div>
         </div>
       </div>
     </div>

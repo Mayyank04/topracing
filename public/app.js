@@ -261,6 +261,14 @@ const gameOpts = readJson("topracing_opts_v4", readJson("topracing_opts_v3", {
   devTelemetry: false,
   collisionDebug: false,
   landscapeLock: true,
+  hudMode: "auto",
+  hudScale: 100,
+  touchMode: "buttons",
+  touchSize: 100,
+  touchOpacity: 78,
+  steerSensitivity: 100,
+  handedness: "right",
+  touchOffset: 10,
   tcs: "on",
   abs: "on",
   driftAssist: "on",
@@ -269,8 +277,6 @@ const gameOpts = readJson("topracing_opts_v4", readJson("topracing_opts_v3", {
   units: "kmh",
   brakingLine: false,
   textSize: 100,
-  touchMode: "pad",
-  touchOffset: 12,
   cameraShake: 75,
   deadzone: 7,
   reducedMotion: false,
@@ -287,7 +293,14 @@ if (!["performance", "low", "medium", "high", "ultra", "cinematic", "auto"].incl
 gameOpts.textSize = [92, 100, 114].includes(Number(gameOpts.textSize)) ? Number(gameOpts.textSize) : 100;
 gameOpts.cameraShake = clampNum(gameOpts.cameraShake, 0, 100, 75);
 gameOpts.deadzone = clampNum(gameOpts.deadzone, 2, 25, 7);
-gameOpts.touchOffset = clampNum(gameOpts.touchOffset, 0, 40, 12);
+gameOpts.touchOffset = clampNum(gameOpts.touchOffset, 0, 40, 10);
+gameOpts.hudScale = clampNum(gameOpts.hudScale, 80, 120, 100);
+gameOpts.touchSize = clampNum(gameOpts.touchSize, 80, 130, 100);
+gameOpts.touchOpacity = clampNum(gameOpts.touchOpacity, 35, 100, 78);
+gameOpts.steerSensitivity = clampNum(gameOpts.steerSensitivity, 60, 150, 100);
+if (!["auto", "minimal", "compact", "standard"].includes(gameOpts.hudMode)) gameOpts.hudMode = "auto";
+if (!["buttons", "pad", "wheel", "tilt"].includes(gameOpts.touchMode)) gameOpts.touchMode = "buttons";
+if (!["right", "left"].includes(gameOpts.handedness)) gameOpts.handedness = "right";
 
 const keybinds = { ...DEFAULT_KEYBINDS, ...readJson("topracing_binds_v1", DEFAULT_KEYBINDS) };
 
@@ -1024,12 +1037,93 @@ function syncAudioUi() {
   });
 }
 
+function resolveEffectiveHudMode() {
+  const pref = gameOpts.hudMode || "auto";
+  if (pref === "minimal" || pref === "compact" || pref === "standard") return pref;
+  return window.innerWidth <= 960 || window.innerHeight <= 520 ? "compact" : "standard";
+}
+
+function applyHudAndTouchCustomization() {
+  const effHud = resolveEffectiveHudMode();
+  const hudEl = $("hud");
+  if (hudEl) hudEl.dataset.hudMode = effHud;
+  const isTouchUi =
+    window.innerWidth <= 960 ||
+    window.innerHeight <= 520 ||
+    (navigator.maxTouchPoints > 0 && window.matchMedia?.("(pointer: coarse)").matches);
+  document.body.classList.toggle("touch-device", Boolean(isTouchUi));
+
+  const hudScale = clampNum(gameOpts.hudScale, 80, 120, 100);
+  const touchSize = clampNum(gameOpts.touchSize, 80, 130, 100);
+  const touchOp = clampNum(gameOpts.touchOpacity, 35, 100, 78);
+  const steerSens = clampNum(gameOpts.steerSensitivity, 60, 150, 100);
+  const touchOff = clampNum(gameOpts.touchOffset, 0, 40, 10);
+  const hand = gameOpts.handedness === "left" ? "left" : "right";
+  const tm = gameOpts.touchMode || "buttons";
+
+  document.documentElement.style.setProperty("--hud-scale", String(hudScale / 100));
+  document.documentElement.style.setProperty("--touch-scale", String(touchSize / 100));
+  document.documentElement.style.setProperty("--touch-opacity", String(touchOp / 100));
+  document.documentElement.style.setProperty("--touch-offset", `${touchOff}px`);
+  document.body.classList.toggle("left-handed-touch", hand === "left");
+
+  if ($("touch-steer-pad")) $("touch-steer-pad").hidden = tm !== "pad";
+  if ($("touch-steer-btns")) $("touch-steer-btns").hidden = tm !== "buttons";
+  if ($("touch-steer-wheel")) $("touch-steer-wheel").hidden = tm !== "wheel";
+  if ($("touch-tilt-badge")) $("touch-tilt-badge").hidden = tm !== "tilt";
+
+  if ($("hud-mode-active-meta")) {
+    $("hud-mode-active-meta").textContent =
+      (gameOpts.hudMode || "auto") === "auto"
+        ? `Auto (${effHud.charAt(0).toUpperCase() + effHud.slice(1)})`
+        : effHud.charAt(0).toUpperCase() + effHud.slice(1);
+  }
+  document.querySelectorAll("#opt-hud-mode [data-hudmode]").forEach((b) =>
+    b.setAttribute("aria-pressed", String(b.dataset.hudmode === (gameOpts.hudMode || "auto"))),
+  );
+  document.querySelectorAll("#pause-hud-mode [data-hudmode]").forEach((b) =>
+    b.setAttribute("aria-pressed", String(b.dataset.hudmode === effHud)),
+  );
+  document.querySelectorAll("#opt-handedness [data-hand]").forEach((b) =>
+    b.setAttribute("aria-pressed", String(b.dataset.hand === hand)),
+  );
+  if ($("opt-hud-scale")) $("opt-hud-scale").value = String(hudScale);
+  if ($("opt-hud-scale-val")) $("opt-hud-scale-val").textContent = `${hudScale}%`;
+  if ($("opt-touch-size")) $("opt-touch-size").value = String(touchSize);
+  if ($("opt-touch-size-val")) $("opt-touch-size-val").textContent = `${touchSize}%`;
+  if ($("opt-touch-opacity")) $("opt-touch-opacity").value = String(touchOp);
+  if ($("opt-touch-opacity-val")) $("opt-touch-opacity-val").textContent = `${touchOp}%`;
+  if ($("opt-steer-sens")) $("opt-steer-sens").value = String(steerSens);
+  if ($("opt-steer-sens-val")) $("opt-steer-sens-val").textContent = `${steerSens}%`;
+
+  // Update interactive Control-Layout Preview widget in Settings!
+  const previewRow = $("tp-bottom-row");
+  if (previewRow) {
+    previewRow.classList.toggle("left-handed", hand === "left");
+    previewRow.style.opacity = String(touchOp / 100);
+    const tpSteer = $("tp-steer");
+    if (tpSteer) {
+      tpSteer.style.transform = `scale(${(0.75 + (touchSize - 80) * 0.005).toFixed(2)})`;
+      tpSteer.innerHTML =
+        tm === "pad"
+          ? "<span>◀ ● ▶</span>"
+          : tm === "wheel"
+            ? "<span>◎ WHEEL</span>"
+            : tm === "tilt"
+              ? "<span>TILT</span>"
+              : "<span>◀</span><span>▶</span>";
+    }
+    const tpPedals = previewRow.querySelector(".tp-pedals");
+    if (tpPedals) tpPedals.style.transform = `scale(${(0.75 + (touchSize - 80) * 0.005).toFixed(2)})`;
+  }
+  if ($("touch-preview-meta")) {
+    const modeName = { buttons: "Buttons", pad: "Slide Pad", wheel: "Wheel", tilt: "Tilt" }[tm] || "Buttons";
+    $("touch-preview-meta").textContent = `${modeName} · ${hand === "left" ? "Left" : "Right"} · ${touchSize}%`;
+  }
+}
+
 function applyTouchControlMode() {
-  const tm = gameOpts.touchMode || "pad";
-  $("touch-steer-pad").hidden = tm !== "pad" && tm !== "tilt";
-  $("touch-steer-btns").hidden = tm !== "buttons";
-  $("touch-steer-wheel").hidden = tm !== "wheel";
-  document.documentElement.style.setProperty("--touch-offset", `${gameOpts.touchOffset}px`);
+  applyHudAndTouchCustomization();
 }
 
 function syncOptionsUi() {
@@ -1637,6 +1731,7 @@ function syncDynamicViewport() {
   const w = Math.max(240, Math.round(vv ? vv.width : window.innerWidth));
   document.documentElement.style.setProperty("--vvh", `${h}px`);
   document.documentElement.style.setProperty("--vvw", `${w}px`);
+  if (typeof applyHudAndTouchCustomization === "function") applyHudAndTouchCustomization();
   resizeViewport?.();
 }
 
@@ -1842,13 +1937,29 @@ const bindOptGroup = (sel, key, asNum = false) => {
       const raw = Object.values(b.dataset)[0];
       gameOpts[key] = asNum ? Number(raw) : raw;
       writeJson("topracing_opts_v4", gameOpts);
-      if (key === "touchMode" && raw === "tilt" && typeof DeviceOrientationEvent?.requestPermission === "function") {
-        try {
-          await DeviceOrientationEvent.requestPermission();
-        } catch {}
-      }
       audio.playUiClick();
       syncOptionsUi();
+      if (key === "touchMode" && raw === "tilt") {
+        let sensorNotice = "";
+        if (typeof window.DeviceOrientationEvent === "undefined") {
+          sensorNotice = "Tilt steering requires a device motion sensor — Buttons or Slide Pad work on all devices.";
+        } else if (typeof DeviceOrientationEvent.requestPermission === "function") {
+          try {
+            const perm = await DeviceOrientationEvent.requestPermission();
+            if (perm !== "granted") {
+              sensorNotice = "Motion sensor permission denied — switch to Buttons or Slide Pad if steering does not respond.";
+            }
+          } catch {
+            sensorNotice = "Tilt sensor unavailable in this browser context — Buttons or Slide Pad remain available.";
+          }
+        } else if (!("ontouchstart" in window || navigator.maxTouchPoints > 0)) {
+          sensorNotice = "Tilt steering enabled (requires mobile gyroscope; Buttons/Pad recommended on desktop).";
+        }
+        if (sensorNotice) {
+          $("status").textContent = sensorNotice;
+          if (mode === "race") showEventToast("TILT STEERING", "Requires mobile motion sensor", 2.4);
+        }
+      }
     };
   });
 };
@@ -1897,6 +2008,69 @@ $("opt-touch-offset").oninput = (e) => {
   writeJson("topracing_opts_v4", gameOpts);
   syncOptionsUi();
 };
+
+if ($("opt-hud-scale")) {
+  $("opt-hud-scale").oninput = (e) => {
+    gameOpts.hudScale = Number(e.target.value);
+    writeJson("topracing_opts_v4", gameOpts);
+    syncOptionsUi();
+  };
+}
+if ($("opt-touch-size")) {
+  $("opt-touch-size").oninput = (e) => {
+    gameOpts.touchSize = Number(e.target.value);
+    writeJson("topracing_opts_v4", gameOpts);
+    syncOptionsUi();
+  };
+}
+if ($("opt-touch-opacity")) {
+  $("opt-touch-opacity").oninput = (e) => {
+    gameOpts.touchOpacity = Number(e.target.value);
+    writeJson("topracing_opts_v4", gameOpts);
+    syncOptionsUi();
+  };
+}
+if ($("opt-steer-sens")) {
+  $("opt-steer-sens").oninput = (e) => {
+    gameOpts.steerSensitivity = Number(e.target.value);
+    writeJson("topracing_opts_v4", gameOpts);
+    syncOptionsUi();
+  };
+}
+
+document.querySelectorAll("[data-hudmode]").forEach((b) => {
+  b.onclick = () => {
+    gameOpts.hudMode = b.dataset.hudmode;
+    writeJson("topracing_opts_v4", gameOpts);
+    audio.playUiClick();
+    syncOptionsUi();
+  };
+});
+
+document.querySelectorAll("#opt-handedness [data-hand]").forEach((b) => {
+  b.onclick = () => {
+    gameOpts.handedness = b.dataset.hand === "left" ? "left" : "right";
+    writeJson("topracing_opts_v4", gameOpts);
+    audio.playUiClick();
+    syncOptionsUi();
+  };
+});
+
+if ($("reset-touch-controls")) {
+  $("reset-touch-controls").onclick = () => {
+    gameOpts.hudMode = "auto";
+    gameOpts.hudScale = 100;
+    gameOpts.touchMode = "buttons";
+    gameOpts.touchSize = 100;
+    gameOpts.touchOpacity = 78;
+    gameOpts.steerSensitivity = 100;
+    gameOpts.handedness = "right";
+    gameOpts.touchOffset = 10;
+    writeJson("topracing_opts_v4", gameOpts);
+    audio.playUiClick();
+    syncOptionsUi();
+  };
+}
 $("reset-binds").onclick = () => {
   Object.assign(keybinds, DEFAULT_KEYBINDS);
   writeJson("topracing_binds_v1", keybinds);
@@ -2970,7 +3144,7 @@ function cycleCamera() {
 }
 
 $("cam-btn").onclick = cycleCamera;
-$("touch-cam").onclick = cycleCamera;
+if ($("touch-cam")) $("touch-cam").onclick = cycleCamera;
 if ($("skip-intro")) {
   $("skip-intro").onclick = () => {
     audio.playUiClick();
@@ -3116,12 +3290,34 @@ onkeyup = (e) => {
   if (heldCodes.delete(e.code)) rebuildKeys();
 };
 
+// Bulletproof Multi-Touch Pointer Tracking (Map<pointerId, { bit, el }>) + Long-Press Suppression
+const activeTouchPointers = new Map();
+const touchRootEl = $("touch-controls");
+if (touchRootEl) {
+  touchRootEl.addEventListener("contextmenu", (e) => e.preventDefault());
+}
+
+function recomputeTouchBits() {
+  let mask = 0;
+  for (const rec of activeTouchPointers.values()) mask |= rec.bit;
+  touchBits = mask;
+  rebuildKeys();
+}
+
 function clearAllInputs() {
   heldCodes.clear();
   reflexKeyHeld = false;
   touchSloMoHeld = false;
+  for (const rec of activeTouchPointers.values()) {
+    rec.el?.classList?.remove("pressed");
+  }
+  activeTouchPointers.clear();
   touchBits = 0;
   touchAnalogSteer = 0;
+  steerPointerId = null;
+  wheelPtrId = null;
+  if (steerKnob) steerKnob.style.left = "50%";
+  if (touchWheelRing) touchWheelRing.style.transform = "rotate(0deg)";
   rebuildKeys();
 }
 onblur = clearAllInputs;
@@ -3136,25 +3332,30 @@ let steerPointerId = null;
 
 function updateTouchSteer(clientX) {
   const rect = steerPad.getBoundingClientRect();
-  const norm = Math.max(-1, Math.min(1, ((clientX - rect.left) / rect.width) * 2 - 1));
+  const sens = (gameOpts.steerSensitivity || 100) / 100;
+  const rawNorm = ((clientX - rect.left) / Math.max(1, rect.width)) * 2 - 1;
+  const norm = Math.max(-1, Math.min(1, rawNorm * sens));
   touchAnalogSteer = Math.abs(norm) < 0.06 ? 0 : norm;
   steerKnob.style.left = `${50 + touchAnalogSteer * 34}%`;
 }
 
 steerPad.addEventListener("pointerdown", (e) => {
+  e.preventDefault();
   steerPointerId = e.pointerId;
-  steerPad.setPointerCapture(e.pointerId);
+  try { steerPad.setPointerCapture(e.pointerId); } catch {}
   updateTouchSteer(e.clientX);
 });
 steerPad.addEventListener("pointermove", (e) => {
   if (e.pointerId === steerPointerId) updateTouchSteer(e.clientX);
 });
-const resetTouchSteer = () => {
+const resetTouchSteer = (e) => {
+  if (e && steerPointerId !== null && e.pointerId !== steerPointerId) return;
   steerPointerId = null;
   touchAnalogSteer = 0;
   steerKnob.style.left = "50%";
 };
 steerPad.addEventListener("pointerup", resetTouchSteer);
+steerPad.addEventListener("pointercancel", resetTouchSteer);
 steerPad.addEventListener("lostpointercapture", resetTouchSteer);
 
 // Virtual Steering Wheel touch rotation
@@ -3163,38 +3364,50 @@ const touchWheelRing = $("touch-wheel-ring");
 let wheelPtrId = null;
 const updateWheelTouch = (cx, cy) => {
   const r = touchWheel.getBoundingClientRect();
+  const sens = (gameOpts.steerSensitivity || 100) / 100;
   const ang = Math.atan2(cx - (r.left + r.width * 0.5), -(cy - (r.top + r.height * 0.5)));
-  const norm = Math.max(-1, Math.min(1, ang / 1.45));
+  const norm = Math.max(-1, Math.min(1, (ang / 1.45) * sens));
   touchAnalogSteer = Math.abs(norm) < 0.06 ? 0 : norm;
   touchWheelRing.style.transform = `rotate(${Math.round(touchAnalogSteer * 110)}deg)`;
 };
 touchWheel.addEventListener("pointerdown", (e) => {
+  e.preventDefault();
   wheelPtrId = e.pointerId;
-  touchWheel.setPointerCapture(e.pointerId);
+  try { touchWheel.setPointerCapture(e.pointerId); } catch {}
   updateWheelTouch(e.clientX, e.clientY);
 });
 touchWheel.addEventListener("pointermove", (e) => {
   if (e.pointerId === wheelPtrId) updateWheelTouch(e.clientX, e.clientY);
 });
-const resetWheel = () => {
+const resetWheel = (e) => {
+  if (e && wheelPtrId !== null && e.pointerId !== wheelPtrId) return;
   wheelPtrId = null;
   touchAnalogSteer = 0;
   touchWheelRing.style.transform = "rotate(0deg)";
 };
 touchWheel.addEventListener("pointerup", resetWheel);
+touchWheel.addEventListener("pointercancel", resetWheel);
 touchWheel.addEventListener("lostpointercapture", resetWheel);
 
 document.querySelectorAll("[data-k]").forEach((btn) => {
   const bit = Number(btn.dataset.k);
-  btn.onpointerdown = (e) => {
-    btn.setPointerCapture(e.pointerId);
-    touchBits |= bit;
-    rebuildKeys();
+  const releasePtr = (e) => {
+    if (activeTouchPointers.delete(e.pointerId)) {
+      btn.classList.remove("pressed");
+      recomputeTouchBits();
+    }
   };
-  btn.onlostpointercapture = () => {
-    touchBits &= ~bit;
-    rebuildKeys();
-  };
+  btn.addEventListener("contextmenu", (e) => e.preventDefault());
+  btn.addEventListener("pointerdown", (e) => {
+    e.preventDefault();
+    try { btn.setPointerCapture(e.pointerId); } catch {}
+    activeTouchPointers.set(e.pointerId, { bit, el: btn });
+    btn.classList.add("pressed");
+    recomputeTouchBits();
+  });
+  btn.addEventListener("pointerup", releasePtr);
+  btn.addEventListener("pointercancel", releasePtr);
+  btn.addEventListener("lostpointercapture", releasePtr);
 });
 
 const sloMoBtn = $("touch-slomo");
@@ -3307,6 +3520,10 @@ function pollControls(playerCar) {
   let throttle = keys & 1 ? 1 : 0;
   let brake = keys & 2 ? 1 : 0;
   let steer = Number(!!(keys & 8)) - Number(!!(keys & 4));
+  if (steer !== 0 && (touchBits & 12)) {
+    const sens = clampNum(gameOpts.steerSensitivity, 60, 150, 100) / 100;
+    steer = Math.max(-1, Math.min(1, steer * sens));
+  }
   if (Math.abs(touchAnalogSteer) > Math.abs(steer)) steer = touchAnalogSteer;
   if (Math.abs(tiltSteerVal) > Math.abs(steer)) steer = tiltSteerVal;
 
@@ -3975,9 +4192,11 @@ function tickFrame(now) {
     setText("hud-track", `${track.name} · ${WEATHER_LABELS[activeWeather] || "Clear"}`);
     setText("minimap-label", track.name.split(" ")[0].toUpperCase());
 
+    const curLapClock = Math.max(0, (playerCar.time || clock) - (playerCar.lapStart || 0));
     setText("timer", activeGameMode === "checkpoint" ? `${checkpointTimer.toFixed(2)}s` : fmtTime(playerCar.time || clock));
     setText("right-timing-lbl", activeGameMode === "checkpoint" ? "TIME LEFT" : "TOTAL");
-    setText("lap-timer", fmtTime(Math.max(0, (playerCar.time || clock) - (playerCar.lapStart || 0))));
+    setText("lap-timer", fmtTime(curLapClock));
+    setText("hud-compact-time", activeGameMode === "checkpoint" ? `${checkpointTimer.toFixed(1)}s` : fmtTime(curLapClock));
     setText("best-lap", playerCar.bestLap ? fmtTime(playerCar.bestLap) : "--:--.--");
 
     // Mode objective / On-Map Drift Zone / Rally pace note banner + completion awards!
