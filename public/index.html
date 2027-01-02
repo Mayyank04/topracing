@@ -15,8 +15,10 @@
       name="description"
       content="Browser 3D simcade motorsport across 8 original circuits, 10 vehicle classes, 9 weather conditions, 9 dynamic cameras including 540-degree cockpit, 10 game modes, and authoritative Cloudflare multiplayer."
     />
-    <meta name="theme-color" content="#101114" />
+    <meta name="theme-color" content="#0b0c0f" />
+    <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
     <link rel="manifest" href="/manifest.webmanifest" />
+    <link rel="apple-touch-icon" href="/assets/icons/icon-192.png" />
     <link rel="stylesheet" href="/style.css" />
     <link
       rel="icon"
@@ -87,6 +89,12 @@
         <button id="sound" type="button" class="btn-utility" aria-pressed="true">
           Sound On
         </button>
+        <button id="btn-fullscreen" type="button" class="btn-utility btn-fs" aria-pressed="false" aria-label="Toggle Fullscreen" title="Toggle Fullscreen">
+          <svg class="fs-icon" width="15" height="15" viewBox="0 0 16 16" fill="none" aria-hidden="true">
+            <path d="M2 6V2h4M10 2h4v4M14 10v4h-4M6 14H2v-4" stroke="currentColor" stroke-width="1.6" stroke-linecap="square" />
+          </svg>
+          <span class="fs-label">Fullscreen</span>
+        </button>
         <button id="open-options" type="button" class="btn-utility">
           Settings
         </button>
@@ -104,7 +112,7 @@
     <div id="orbit-hint" class="orbit-hint" aria-hidden="true">Drag stage to orbit · Scroll to inspect</div>
 
     <!-- BOTTOM ARCHITECTURAL PIT-WALL DOCK -->
-    <main id="menu">
+    <main id="menu" data-active-tab="race">
       <div class="dock-header">
         <nav class="dock-tabs" role="tablist" aria-label="Main navigation">
           <button type="button" role="tab" id="tab-race" data-tab="race" aria-selected="true">
@@ -132,12 +140,20 @@
           <p id="status" class="status-line" role="status" aria-live="polite"></p>
         </div>
 
-        <button id="solo" type="button" class="btn-primary dock-cta">
-          <span>Start Race</span>
-          <svg width="16" height="16" viewBox="0 0 16 16" fill="none" aria-hidden="true">
-            <path d="M3 8h10M9 4l4 4-4 4" stroke="currentColor" stroke-width="1.8" stroke-linecap="square" />
-          </svg>
-        </button>
+        <div class="dock-header-actions">
+          <button id="dock-collapse-btn" type="button" class="btn-utility btn-dock-toggle" aria-expanded="true" aria-label="Collapse panel to inspect vehicle">
+            <svg class="dock-chev" width="14" height="14" viewBox="0 0 16 16" fill="none" aria-hidden="true">
+              <path d="M4 6l4 4 4-4" stroke="currentColor" stroke-width="1.8" stroke-linecap="square" />
+            </svg>
+            <span class="dock-toggle-lbl">View Car</span>
+          </button>
+          <button id="solo" type="button" class="btn-primary dock-cta">
+            <span>Start Race</span>
+            <svg width="16" height="16" viewBox="0 0 16 16" fill="none" aria-hidden="true">
+              <path d="M3 8h10M9 4l4 4-4 4" stroke="currentColor" stroke-width="1.8" stroke-linecap="square" />
+            </svg>
+          </button>
+        </div>
       </div>
 
       <!-- TAB 1: PLAY — 10 PHOTOGRAPHIC GAME MODE CARDS + WEATHER + RULES -->
@@ -242,11 +258,13 @@
               <span id="rivals-meta" class="mono-meta">3 AI Rivals</span>
             </div>
             <div class="inline-pair">
-              <div class="segmented segmented-4" id="rivals-picker" role="group" aria-label="Opponent count">
-                <button type="button" data-rivals="0" aria-pressed="false">Solo</button>
-                <button type="button" data-rivals="3" aria-pressed="true">3 AI</button>
-                <button type="button" data-rivals="5" aria-pressed="false">5 AI</button>
-                <button type="button" data-rivals="tt" aria-pressed="false">Pure</button>
+              <div class="segmented segmented-6" id="rivals-picker" role="group" aria-label="AI opponent count">
+                <button type="button" data-rivals="0" aria-pressed="false">0</button>
+                <button type="button" data-rivals="1" aria-pressed="false">1</button>
+                <button type="button" data-rivals="2" aria-pressed="false">2</button>
+                <button type="button" data-rivals="3" aria-pressed="true">3</button>
+                <button type="button" data-rivals="4" aria-pressed="false">4</button>
+                <button type="button" data-rivals="5" aria-pressed="false">5</button>
               </div>
               <button type="button" id="boost-rule-toggle" class="toggle-chip" aria-pressed="true">
                 Boost: On
@@ -284,13 +302,14 @@
           <div class="ledger-col">
             <div class="ledger-head">
               <span class="field-label">AI Difficulty</span>
-              <span id="level-xp-meta" class="mono-meta">Pro · 1.25x</span>
+              <span id="level-xp-meta" class="mono-meta">Professional · 1.35x</span>
             </div>
-            <div class="segmented segmented-4" id="level-picker" role="group" aria-label="AI difficulty">
-              <button type="button" data-level="1" aria-pressed="false">Club</button>
-              <button type="button" data-level="2" aria-pressed="true">Pro</button>
-              <button type="button" data-level="3" aria-pressed="false">Expert</button>
-              <button type="button" data-level="4" aria-pressed="false">Legend</button>
+            <div class="segmented segmented-5" id="level-picker" role="group" aria-label="AI difficulty">
+              <button type="button" data-level="1" aria-pressed="false">Beg</button>
+              <button type="button" data-level="2" aria-pressed="false">Ama</button>
+              <button type="button" data-level="3" aria-pressed="true">Pro</button>
+              <button type="button" data-level="4" aria-pressed="false">Exp</button>
+              <button type="button" data-level="5" aria-pressed="false">Leg</button>
             </div>
           </div>
 
@@ -750,156 +769,308 @@
       </div>
     </section>
 
-    <!-- SETTINGS, AUDIO (7 BUSES), GRAPHICS (6 PRESETS) & ACCESSIBILITY MODAL -->
+    <!-- SETTINGS MODAL: 7 ORGANIZED CATEGORIES (GRAPHICS, CONTROLS, HUD, AUDIO, GAMEPLAY, FULLSCREEN, ACCESSIBILITY) -->
     <div id="options-backdrop" class="modal-backdrop" hidden>
       <section id="options-modal" role="dialog" aria-modal="true" aria-labelledby="options-title">
-        <div class="panel-top">
+        <div class="panel-top options-header">
           <div>
             <h2 id="options-title">SETTINGS</h2>
-            <p class="panel-sub">7-bus audio mix, 5 radio stations, 6 graphics presets, controls &amp; accessibility</p>
+            <p class="panel-sub">Graphics, touch controls, compact HUD, 7-bus audio, driving assists, fullscreen &amp; accessibility</p>
           </div>
           <button id="close-options" type="button" class="btn-utility">Done</button>
         </div>
 
-        <div class="options-grid">
-          <div class="option-section">
-            <span class="field-label">Audio Mix &amp; Radio</span>
+        <nav id="options-cat-tabs" class="options-cat-tabs" role="tablist" aria-label="Settings categories">
+          <button type="button" role="tab" data-optcat="graphics" aria-selected="true">Graphics</button>
+          <button type="button" role="tab" data-optcat="controls" aria-selected="false">Controls</button>
+          <button type="button" role="tab" data-optcat="hud" aria-selected="false">HUD</button>
+          <button type="button" role="tab" data-optcat="audio" aria-selected="false">Audio</button>
+          <button type="button" role="tab" data-optcat="gameplay" aria-selected="false">Gameplay</button>
+          <button type="button" role="tab" data-optcat="fullscreen" aria-selected="false">Fullscreen</button>
+          <button type="button" role="tab" data-optcat="accessibility" aria-selected="false">Accessibility</button>
+        </nav>
 
-            <label class="range-row"><span>Master</span><input id="opt-master" type="range" min="0" max="100" value="88" /><span id="opt-master-val" class="mono-meta">88%</span></label>
-            <label class="range-row"><span>Engine</span><input id="opt-engine" type="range" min="0" max="100" value="86" /><span id="opt-engine-val" class="mono-meta">86%</span></label>
-            <label class="range-row"><span>Music</span><input id="opt-music" type="range" min="0" max="100" value="44" /><span id="opt-music-val" class="mono-meta">44%</span></label>
-            <label class="range-row"><span>Environment</span><input id="opt-env" type="range" min="0" max="100" value="78" /><span id="opt-env-val" class="mono-meta">78%</span></label>
-            <label class="range-row"><span>Effects</span><input id="opt-effects" type="range" min="0" max="100" value="85" /><span id="opt-effects-val" class="mono-meta">85%</span></label>
-            <label class="range-row"><span>UI Audio</span><input id="opt-ui" type="range" min="0" max="100" value="75" /><span id="opt-ui-val" class="mono-meta">75%</span></label>
-            <label class="range-row"><span>Voice</span><input id="opt-voice-vol" type="range" min="0" max="100" value="92" /><span id="opt-voice-vol-val" class="mono-meta">92%</span></label>
-
-            <div class="selector-block">
-              <span class="micro-label">Radio Station</span>
-              <div class="segmented segmented-3" id="opt-station" role="group" aria-label="Radio station">
-                <button type="button" data-station="electronic" aria-pressed="true">Electronic</button>
-                <button type="button" data-station="synthwave" aria-pressed="false">Synthwave</button>
-                <button type="button" data-station="racing" aria-pressed="false">Racing</button>
-                <button type="button" data-station="cinematic" aria-pressed="false">Cinematic</button>
-                <button type="button" data-station="chill" aria-pressed="false">Chill</button>
-                <button type="button" data-station="off" aria-pressed="false">Off</button>
+        <div class="options-body">
+          <!-- CATEGORY 1: GRAPHICS -->
+          <div class="opt-cat-panel" data-optpanel="graphics" role="tabpanel">
+            <div class="options-2col">
+              <div class="option-section">
+                <span class="field-label">Visual Quality &amp; Presets</span>
+                <div class="selector-block">
+                  <span class="micro-label">Graphics Preset (6 Tiers + Auto)</span>
+                  <div class="segmented segmented-3" id="opt-graphics" role="group" aria-label="Graphics preset">
+                    <button type="button" data-gfx="performance" aria-pressed="false">Perf</button>
+                    <button type="button" data-gfx="low" aria-pressed="false">Low</button>
+                    <button type="button" data-gfx="medium" aria-pressed="false">Medium</button>
+                    <button type="button" data-gfx="high" aria-pressed="false">High</button>
+                    <button type="button" data-gfx="ultra" aria-pressed="true">Ultra</button>
+                    <button type="button" data-gfx="cinematic" aria-pressed="false">Cinematic</button>
+                    <button type="button" data-gfx="auto" aria-pressed="false">Auto</button>
+                  </div>
+                </div>
+                <label class="range-row"><span>Camera Shake</span><input id="opt-shake" type="range" min="0" max="100" value="75" /><span id="opt-shake-val" class="mono-meta">75%</span></label>
+                <label class="toggle-row"><input id="opt-streaks" type="checkbox" checked /><span>Speed Streaks &amp; Motion Effects</span></label>
+              </div>
+              <div class="option-section">
+                <span class="field-label">Developer Overlays (Off by Default)</span>
+                <label class="toggle-row"><input id="opt-telemetry" type="checkbox" /><span>Developer Physics Telemetry [Alt+T]</span></label>
+                <label class="toggle-row"><input id="opt-collision-debug" type="checkbox" /><span>Developer Collision Overlay [Alt+C]</span></label>
               </div>
             </div>
-
-            <label class="toggle-row">
-              <input id="opt-voice" type="checkbox" checked />
-              <span>Race Engineer Voice Callouts</span>
-            </label>
           </div>
 
-          <div class="option-section">
-            <span class="field-label">Graphics &amp; Driving Assists</span>
+          <!-- CATEGORY 2: CONTROLS -->
+          <div class="opt-cat-panel" data-optpanel="controls" role="tabpanel" hidden>
+            <div class="options-2col">
+              <div class="option-section">
+                <div class="selector-head">
+                  <span class="field-label">Mobile Touch Controls</span>
+                  <button type="button" id="reset-touch-controls" class="btn-link">Reset Controls</button>
+                </div>
+                <div class="segmented segmented-4" id="opt-touch-mode" role="group" aria-label="Touch steering mode">
+                  <button type="button" data-touchmode="buttons" aria-pressed="true">Btns</button>
+                  <button type="button" data-touchmode="pad" aria-pressed="false">Pad</button>
+                  <button type="button" data-touchmode="wheel" aria-pressed="false">Wheel</button>
+                  <button type="button" data-touchmode="tilt" aria-pressed="false">Tilt</button>
+                </div>
+                <div class="segmented segmented-2" id="opt-handedness" role="group" aria-label="Touch control handedness">
+                  <button type="button" data-hand="right" aria-pressed="true">Right-Handed</button>
+                  <button type="button" data-hand="left" aria-pressed="false">Left-Handed</button>
+                </div>
+                <label class="range-row"><span>Control Size</span><input id="opt-touch-size" type="range" min="80" max="130" value="100" /><span id="opt-touch-size-val" class="mono-meta">100%</span></label>
+                <label class="range-row"><span>Opacity</span><input id="opt-touch-opacity" type="range" min="35" max="100" value="78" /><span id="opt-touch-opacity-val" class="mono-meta">78%</span></label>
+                <label class="range-row"><span>Steer Sens</span><input id="opt-steer-sens" type="range" min="60" max="150" value="100" /><span id="opt-steer-sens-val" class="mono-meta">100%</span></label>
+                <label class="range-row"><span>Edge Offset</span><input id="opt-touch-offset" type="range" min="0" max="40" value="10" /><span id="opt-touch-offset-val" class="mono-meta">10px</span></label>
 
-            <div class="selector-block">
-              <span class="micro-label">Graphics Preset (6 Tiers + Auto)</span>
-              <div class="segmented segmented-3" id="opt-graphics" role="group" aria-label="Graphics preset">
-                <button type="button" data-gfx="performance" aria-pressed="false">Perf</button>
-                <button type="button" data-gfx="low" aria-pressed="false">Low</button>
-                <button type="button" data-gfx="medium" aria-pressed="false">Medium</button>
-                <button type="button" data-gfx="high" aria-pressed="false">High</button>
-                <button type="button" data-gfx="ultra" aria-pressed="true">Ultra</button>
-                <button type="button" data-gfx="cinematic" aria-pressed="false">Cinematic</button>
-                <button type="button" data-gfx="auto" aria-pressed="false">Auto</button>
+                <div class="touch-preview-wrap" aria-label="Live touch control layout preview">
+                  <div class="touch-preview-head">
+                    <span class="micro-label">Control Layout Preview</span>
+                    <span id="touch-preview-meta" class="mono-meta">Buttons · Right · 100%</span>
+                  </div>
+                  <div id="touch-preview-stage" class="touch-preview-stage">
+                    <div class="tp-hud-strip">
+                      <span>P1/4 · L1/3</span>
+                      <span>G3 · 164</span>
+                      <span>CAM · ❚❚</span>
+                    </div>
+                    <div id="tp-bottom-row" class="tp-bottom-row">
+                      <div id="tp-steer" class="tp-steer"><span>◀</span><span>▶</span></div>
+                      <div class="tp-pedals">
+                        <span class="tp-aux">DRIFT</span>
+                        <span class="tp-aux">BOOST</span>
+                        <span class="tp-brk">BRK</span>
+                        <span class="tp-gas">GAS</span>
+                      </div>
+                    </div>
+                  </div>
+                </div>
+              </div>
+
+              <div class="option-section">
+                <span class="field-label">Gamepad &amp; Keyboard</span>
+                <label class="range-row"><span>Pad Deadzone</span><input id="opt-deadzone" type="range" min="2" max="25" value="7" /><span id="opt-deadzone-val" class="mono-meta">0.07</span></label>
+                <label class="toggle-row"><input id="opt-rumble" type="checkbox" checked /><span>Gamepad Haptic Feedback</span></label>
+                <div class="selector-block">
+                  <div class="selector-head">
+                    <span class="micro-label">Key Bindings (Click to Rebind)</span>
+                    <button type="button" id="reset-binds" class="btn-link">Reset Defaults</button>
+                  </div>
+                  <div id="keybind-list" class="keybind-grid"></div>
+                </div>
               </div>
             </div>
+          </div>
 
-            <div class="selector-block">
-              <span class="micro-label">Handling Profile (Pacejka Tire &amp; SAT Feel)</span>
-              <div class="segmented segmented-3" id="opt-handling" role="group" aria-label="Handling profile">
-                <button type="button" data-handling="assisted" aria-pressed="false">Assisted</button>
-                <button type="button" data-handling="simcade" aria-pressed="true">Simcade</button>
-                <button type="button" data-handling="advanced" aria-pressed="false">Advanced</button>
-              </div>
-            </div>
-
-            <div class="selector-block">
-              <span class="micro-label">Traction Control, ABS &amp; Drift Assist</span>
-              <div class="segmented segmented-3" id="opt-tcs">
-                <button type="button" data-tcs="on" aria-pressed="true">TCS On</button>
-                <button type="button" data-tcs="sport" aria-pressed="false">Sport</button>
-                <button type="button" data-tcs="off" aria-pressed="false">TCS Off</button>
-              </div>
-              <div class="inline-pair mt-6">
-                <div class="segmented segmented-2" id="opt-abs">
-                  <button type="button" data-abs="on" aria-pressed="true">ABS On</button>
-                  <button type="button" data-abs="off" aria-pressed="false">ABS Off</button>
+          <!-- CATEGORY 3: HUD -->
+          <div class="opt-cat-panel" data-optpanel="hud" role="tabpanel" hidden>
+            <div class="options-2col">
+              <div class="option-section">
+                <div class="selector-head">
+                  <span class="field-label">HUD Density Mode</span>
+                  <span id="hud-mode-active-meta" class="mono-meta">Auto</span>
                 </div>
-                <div class="segmented segmented-2" id="opt-drift-assist">
-                  <button type="button" data-da="on" aria-pressed="true">Drift Assist</button>
-                  <button type="button" data-da="off" aria-pressed="false">Pro Drift</button>
+                <p class="micro-copy">Auto selects Compact on phones &amp; tablets so the road stays unobstructed.</p>
+                <div class="segmented segmented-4" id="opt-hud-mode" role="group" aria-label="HUD density mode">
+                  <button type="button" data-hudmode="auto" aria-pressed="true">Auto</button>
+                  <button type="button" data-hudmode="minimal" aria-pressed="false">Minimal</button>
+                  <button type="button" data-hudmode="compact" aria-pressed="false">Compact</button>
+                  <button type="button" data-hudmode="standard" aria-pressed="false">Standard</button>
                 </div>
+                <label class="range-row"><span>HUD Scale</span><input id="opt-hud-scale" type="range" min="80" max="120" value="100" /><span id="opt-hud-scale-val" class="mono-meta">100%</span></label>
               </div>
-            </div>
-
-            <div class="selector-block">
-              <span class="micro-label">Steering Assist, Gearbox &amp; Units</span>
-              <div class="segmented segmented-3" id="opt-steer-assist">
-                <button type="button" data-sa="off" aria-pressed="false">Steer Off</button>
-                <button type="button" data-sa="normal" aria-pressed="true">Normal</button>
-                <button type="button" data-sa="high" aria-pressed="false">High</button>
-              </div>
-              <div class="inline-pair mt-6">
-                <div class="segmented segmented-2" id="opt-trans">
-                  <button type="button" data-trans="auto" aria-pressed="true">Auto</button>
-                  <button type="button" data-trans="manual" aria-pressed="false">Manual</button>
-                </div>
-                <div class="segmented segmented-2" id="opt-units">
+              <div class="option-section">
+                <span class="field-label">Units &amp; Radar</span>
+                <div class="segmented segmented-2" id="opt-units" role="group" aria-label="Speed units">
                   <button type="button" data-units="kmh" aria-pressed="true">KM/H</button>
                   <button type="button" data-units="mph" aria-pressed="false">MPH</button>
                 </div>
+                <label class="toggle-row"><input id="opt-hud-minimap" type="checkbox" checked /><span>Show Racing Minimap</span></label>
               </div>
             </div>
-
-            <label class="toggle-row"><input id="opt-braking-line" type="checkbox" checked /><span>Dynamic Braking Line</span></label>
-            <label class="toggle-row"><input id="opt-auto-nitro" type="checkbox" /><span>Auto-Boost on Full Throttle</span></label>
-            <label class="toggle-row"><input id="opt-slowmo" type="checkbox" checked /><span>Solo Takedown &amp; Reflex Slow-Mo [F]</span></label>
-            <label class="toggle-row"><input id="opt-telemetry" type="checkbox" /><span>Developer Physics Telemetry [Alt+T]</span></label>
           </div>
 
-          <div class="option-section">
-            <span class="field-label">Accessibility, Mobile &amp; Controls</span>
-
-            <div class="selector-block">
-              <span class="micro-label">Text Size &amp; Touch Steering</span>
-              <div class="segmented segmented-3" id="opt-text-size">
-                <button type="button" data-textsize="92" aria-pressed="false">Compact</button>
-                <button type="button" data-textsize="100" aria-pressed="true">Default</button>
-                <button type="button" data-textsize="114" aria-pressed="false">Large</button>
+          <!-- CATEGORY 4: AUDIO -->
+          <div class="opt-cat-panel" data-optpanel="audio" role="tabpanel" hidden>
+            <div class="options-2col">
+              <div class="option-section">
+                <span class="field-label">7-Bus Audio Mixer</span>
+                <label class="range-row"><span>Master</span><input id="opt-master" type="range" min="0" max="100" value="88" /><span id="opt-master-val" class="mono-meta">88%</span></label>
+                <label class="range-row"><span>Engine</span><input id="opt-engine" type="range" min="0" max="100" value="86" /><span id="opt-engine-val" class="mono-meta">86%</span></label>
+                <label class="range-row"><span>Music</span><input id="opt-music" type="range" min="0" max="100" value="44" /><span id="opt-music-val" class="mono-meta">44%</span></label>
+                <label class="range-row"><span>Environment</span><input id="opt-env" type="range" min="0" max="100" value="78" /><span id="opt-env-val" class="mono-meta">78%</span></label>
+                <label class="range-row"><span>Effects</span><input id="opt-effects" type="range" min="0" max="100" value="85" /><span id="opt-effects-val" class="mono-meta">85%</span></label>
+                <label class="range-row"><span>UI Audio</span><input id="opt-ui" type="range" min="0" max="100" value="75" /><span id="opt-ui-val" class="mono-meta">75%</span></label>
+                <label class="range-row"><span>Voice</span><input id="opt-voice-vol" type="range" min="0" max="100" value="92" /><span id="opt-voice-vol-val" class="mono-meta">92%</span></label>
               </div>
-              <div class="segmented segmented-4 mt-6" id="opt-touch-mode">
-                <button type="button" data-touchmode="pad" aria-pressed="true">Pad</button>
-                <button type="button" data-touchmode="buttons" aria-pressed="false">Btns</button>
-                <button type="button" data-touchmode="wheel" aria-pressed="false">Wheel</button>
-                <button type="button" data-touchmode="tilt" aria-pressed="false">Tilt</button>
+              <div class="option-section">
+                <span class="field-label">In-Race Radio &amp; Engineer</span>
+                <div class="selector-block">
+                  <span class="micro-label">Radio Station</span>
+                  <div class="segmented segmented-3" id="opt-station" role="group" aria-label="Radio station">
+                    <button type="button" data-station="electronic" aria-pressed="true">Electronic</button>
+                    <button type="button" data-station="synthwave" aria-pressed="false">Synthwave</button>
+                    <button type="button" data-station="racing" aria-pressed="false">Racing</button>
+                    <button type="button" data-station="cinematic" aria-pressed="false">Cinematic</button>
+                    <button type="button" data-station="chill" aria-pressed="false">Chill</button>
+                    <button type="button" data-station="off" aria-pressed="false">Off</button>
+                  </div>
+                </div>
+                <label class="toggle-row">
+                  <input id="opt-voice" type="checkbox" checked />
+                  <span>Race Engineer Voice Callouts</span>
+                </label>
               </div>
             </div>
+          </div>
 
-            <label class="range-row"><span>Camera Shake</span><input id="opt-shake" type="range" min="0" max="100" value="75" /><span id="opt-shake-val" class="mono-meta">75%</span></label>
-            <label class="range-row"><span>Pad Deadzone</span><input id="opt-deadzone" type="range" min="2" max="25" value="7" /><span id="opt-deadzone-val" class="mono-meta">0.07</span></label>
-            <label class="range-row"><span>Touch Offset</span><input id="opt-touch-offset" type="range" min="0" max="40" value="12" /><span id="opt-touch-offset-val" class="mono-meta">12px</span></label>
-
-            <label class="toggle-row"><input id="opt-reduced-motion" type="checkbox" /><span>Reduced Motion (No Shake / Surge)</span></label>
-            <label class="toggle-row"><input id="opt-streaks" type="checkbox" checked /><span>Speed Streaks &amp; Motion Effects</span></label>
-            <label class="toggle-row"><input id="opt-colorblind" type="checkbox" /><span>Color-Independent Indicators</span></label>
-            <label class="toggle-row"><input id="opt-rumble" type="checkbox" checked /><span>Gamepad Haptic Feedback</span></label>
-            <label class="toggle-row"><input id="opt-hud-minimap" type="checkbox" checked /><span>Show Racing Minimap</span></label>
-
-            <div class="selector-block">
-              <div class="selector-head">
-                <span class="micro-label">Key Bindings (Click to Rebind)</span>
-                <button type="button" id="reset-binds" class="btn-link">Reset Defaults</button>
+          <!-- CATEGORY 5: GAMEPLAY -->
+          <div class="opt-cat-panel" data-optpanel="gameplay" role="tabpanel" hidden>
+            <div class="options-2col">
+              <div class="option-section">
+                <span class="field-label">Handling &amp; Driving Assists</span>
+                <div class="selector-block">
+                  <span class="micro-label">Handling Profile (Pacejka Tire &amp; SAT Feel)</span>
+                  <div class="segmented segmented-3" id="opt-handling" role="group" aria-label="Handling profile">
+                    <button type="button" data-handling="assisted" aria-pressed="false">Assisted</button>
+                    <button type="button" data-handling="simcade" aria-pressed="true">Simcade</button>
+                    <button type="button" data-handling="advanced" aria-pressed="false">Advanced</button>
+                  </div>
+                </div>
+                <div class="selector-block">
+                  <span class="micro-label">Traction Control, ABS &amp; Drift Assist</span>
+                  <div class="segmented segmented-3" id="opt-tcs">
+                    <button type="button" data-tcs="on" aria-pressed="true">TCS On</button>
+                    <button type="button" data-tcs="sport" aria-pressed="false">Sport</button>
+                    <button type="button" data-tcs="off" aria-pressed="false">TCS Off</button>
+                  </div>
+                  <div class="inline-pair mt-6">
+                    <div class="segmented segmented-2" id="opt-abs">
+                      <button type="button" data-abs="on" aria-pressed="true">ABS On</button>
+                      <button type="button" data-abs="off" aria-pressed="false">ABS Off</button>
+                    </div>
+                    <div class="segmented segmented-2" id="opt-drift-assist">
+                      <button type="button" data-da="on" aria-pressed="true">Drift Assist</button>
+                      <button type="button" data-da="off" aria-pressed="false">Pro Drift</button>
+                    </div>
+                  </div>
+                </div>
               </div>
-              <div id="keybind-list" class="keybind-grid"></div>
+              <div class="option-section">
+                <span class="field-label">Steering, Gearbox &amp; Aids</span>
+                <div class="selector-block">
+                  <span class="micro-label">Steering Assist &amp; Gearbox</span>
+                  <div class="segmented segmented-3" id="opt-steer-assist">
+                    <button type="button" data-sa="off" aria-pressed="false">Steer Off</button>
+                    <button type="button" data-sa="normal" aria-pressed="true">Normal</button>
+                    <button type="button" data-sa="high" aria-pressed="false">High</button>
+                  </div>
+                  <div class="segmented segmented-2 mt-6" id="opt-trans">
+                    <button type="button" data-trans="auto" aria-pressed="true">Auto</button>
+                    <button type="button" data-trans="manual" aria-pressed="false">Manual</button>
+                  </div>
+                </div>
+                <label class="toggle-row"><input id="opt-braking-line" type="checkbox" checked /><span>Dynamic Braking Line</span></label>
+                <label class="toggle-row"><input id="opt-auto-nitro" type="checkbox" /><span>Auto-Boost on Full Throttle</span></label>
+                <label class="toggle-row"><input id="opt-slowmo" type="checkbox" checked /><span>Solo Takedown &amp; Reflex Slow-Mo [F]</span></label>
+              </div>
+            </div>
+          </div>
+
+          <!-- CATEGORY 6: FULLSCREEN -->
+          <div class="opt-cat-panel" data-optpanel="fullscreen" role="tabpanel" hidden>
+            <div class="option-section" id="opt-fullscreen-block">
+              <div class="selector-head">
+                <span class="field-label">Display &amp; Android Fullscreen</span>
+                <span id="fullscreen-status-meta" class="mono-meta">Windowed</span>
+              </div>
+              <p class="micro-copy">
+                Requests browser Fullscreen API to hide Android address and navigation bars. When installed via Add to Home Screen, Top Racing launches as a fullscreen PWA.
+              </p>
+              <div class="inline-pair mt-6">
+                <button type="button" id="opt-fullscreen-btn" class="btn-primary btn-compact" aria-pressed="false">Enter Fullscreen</button>
+              </div>
+              <label class="toggle-row mt-6">
+                <input id="opt-landscape-lock" type="checkbox" checked />
+                <span>Lock Landscape in Fullscreen (when supported by browser)</span>
+              </label>
+            </div>
+          </div>
+
+          <!-- CATEGORY 7: ACCESSIBILITY -->
+          <div class="opt-cat-panel" data-optpanel="accessibility" role="tabpanel" hidden>
+            <div class="option-section">
+              <span class="field-label">Readability, Motion &amp; Visual Indicators</span>
+              <div class="selector-block">
+                <span class="micro-label">Interface Text Size</span>
+                <div class="segmented segmented-3 mt-6" id="opt-text-size">
+                  <button type="button" data-textsize="92" aria-pressed="false">Compact</button>
+                  <button type="button" data-textsize="100" aria-pressed="true">Default</button>
+                  <button type="button" data-textsize="114" aria-pressed="false">Large</button>
+                </div>
+              </div>
+              <label class="toggle-row"><input id="opt-reduced-motion" type="checkbox" /><span>Reduced Motion (No Shake / Surge)</span></label>
+              <label class="toggle-row"><input id="opt-colorblind" type="checkbox" /><span>Color-Independent Indicators</span></label>
             </div>
           </div>
         </div>
+
         <footer id="build-diag-meta" class="build-diag-bar" aria-label="Build and server diagnostics">
-          TOP RACING 5.0 · APEX DYNAMICS · physics v5-pacejka-world · net v5
+          TOP RACING 5.2 · PROJECT PRECISION · physics v5.2-pacejka-solid-world · net v5
         </footer>
+      </section>
+    </div>
+
+    <!-- IN-RACE PAUSE MENU MODAL -->
+    <div id="pause-backdrop" class="modal-backdrop" hidden>
+      <section id="pause-modal" role="dialog" aria-modal="true" aria-labelledby="pause-title">
+        <div class="panel-top">
+          <div>
+            <h2 id="pause-title">PAUSED</h2>
+            <p id="pause-sub" class="panel-sub">Race paused cleanly — adjust display, HUD or settings</p>
+          </div>
+          <button id="pause-resume" type="button" class="btn-primary btn-compact">Resume</button>
+        </div>
+        <div class="pause-hud-row">
+          <span class="micro-label">HUD Mode</span>
+          <div class="segmented segmented-3" id="pause-hud-mode" role="group" aria-label="Quick HUD density">
+            <button type="button" data-hudmode="minimal" aria-pressed="false">Minimal</button>
+            <button type="button" data-hudmode="compact" aria-pressed="true">Compact</button>
+            <button type="button" data-hudmode="standard" aria-pressed="false">Standard</button>
+          </div>
+        </div>
+        <div class="pause-actions-grid">
+          <button id="pause-fullscreen" type="button" class="btn-secondary btn-fs" aria-pressed="false">
+            <svg class="fs-icon" width="15" height="15" viewBox="0 0 16 16" fill="none" aria-hidden="true">
+              <path d="M2 6V2h4M10 2h4v4M14 10v4h-4M6 14H2v-4" stroke="currentColor" stroke-width="1.6" stroke-linecap="square" />
+            </svg>
+            <span class="fs-label">Enter Fullscreen</span>
+          </button>
+          <button id="pause-camera" type="button" class="btn-secondary">Switch Camera</button>
+          <button id="pause-options" type="button" class="btn-secondary">Settings</button>
+          <button id="pause-photo" type="button" class="btn-secondary">Photo Mode</button>
+          <button id="pause-restart" type="button" class="btn-secondary">Restart Race</button>
+          <button id="pause-quit" type="button" class="btn-utility">Exit to Paddock</button>
+        </div>
       </section>
     </div>
 
@@ -941,6 +1112,7 @@
           <span id="grid-total" class="hud-pos-total">/ 4</span>
         </div>
         <div id="lap" class="hud-lap">LAP 1 / 3</div>
+        <div id="hud-compact-time" class="hud-compact-time">00:00.00</div>
         <div id="hud-cp" class="hud-cp">CP 0 / 4</div>
         <div id="hud-track" class="hud-track">Apex Circuit</div>
       </div>
@@ -978,6 +1150,13 @@
         <button id="hud-music" type="button" class="btn-utility">Radio</button>
         <button id="hud-sound" type="button" class="btn-utility">Sound</button>
         <button id="hud-options" type="button" class="btn-utility">Settings</button>
+        <button id="hud-fullscreen" type="button" class="btn-utility btn-fs" aria-pressed="false" aria-label="Toggle Fullscreen" title="Fullscreen">
+          <svg class="fs-icon" width="15" height="15" viewBox="0 0 16 16" fill="none" aria-hidden="true">
+            <path d="M2 6V2h4M10 2h4v4M14 10v4h-4M6 14H2v-4" stroke="currentColor" stroke-width="1.6" stroke-linecap="square" />
+          </svg>
+          <span class="fs-label">Full</span>
+        </button>
+        <button id="hud-pause" type="button" class="btn-utility" aria-label="Pause Race" title="Pause [Esc]">Pause</button>
         <button id="quit" type="button" class="btn-utility">Paddock</button>
       </div>
 
@@ -1028,31 +1207,39 @@
         </div>
       </div>
 
-      <!-- UNIVERSAL MOBILE / TABLET TOUCH CONTROLS (PAD, BUTTONS, VIRTUAL WHEEL) -->
+      <!-- UNIVERSAL MOBILE / TABLET TOUCH CONTROLS (BUTTONS, PAD, VIRTUAL WHEEL, TILT) -->
       <div id="touch-controls" class="touch" aria-label="Touch driving controls">
-        <div id="touch-steer-pad" class="touch-steer-pad" aria-label="Slide to steer">
-          <span class="steer-arrow">◀</span>
-          <span id="touch-steer-knob" class="steer-knob"></span>
-          <span class="steer-arrow">▶</span>
-        </div>
-        <div id="touch-steer-btns" class="touch-steer-btns" hidden>
-          <button type="button" data-k="4" class="touch-dir" aria-label="Steer Left">◀</button>
-          <button type="button" data-k="8" class="touch-dir" aria-label="Steer Right">▶</button>
-        </div>
-        <div id="touch-steer-wheel" class="touch-wheel" aria-label="Virtual steering wheel" hidden>
-          <div id="touch-wheel-ring" class="touch-wheel-ring">
-            <span class="touch-wheel-top"></span>
+        <div class="touch-steer-zone">
+          <div id="touch-steer-btns" class="touch-steer-btns">
+            <button type="button" data-k="4" class="touch-dir" aria-label="Steer Left">
+              <svg width="20" height="20" viewBox="0 0 20 20" fill="none" aria-hidden="true"><path d="M13 4L7 10l6 6" stroke="currentColor" stroke-width="2.2" stroke-linecap="square"/></svg>
+            </button>
+            <button type="button" data-k="8" class="touch-dir" aria-label="Steer Right">
+              <svg width="20" height="20" viewBox="0 0 20 20" fill="none" aria-hidden="true"><path d="M7 4l6 6-6 6" stroke="currentColor" stroke-width="2.2" stroke-linecap="square"/></svg>
+            </button>
           </div>
+          <div id="touch-steer-pad" class="touch-steer-pad" aria-label="Slide to steer" hidden>
+            <span class="steer-arrow" aria-hidden="true">◀</span>
+            <span id="touch-steer-knob" class="steer-knob"></span>
+            <span class="steer-arrow" aria-hidden="true">▶</span>
+          </div>
+          <div id="touch-steer-wheel" class="touch-wheel" aria-label="Virtual steering wheel" hidden>
+            <div id="touch-wheel-ring" class="touch-wheel-ring">
+              <span class="touch-wheel-top"></span>
+            </div>
+          </div>
+          <div id="touch-tilt-badge" class="touch-tilt-badge" hidden>TILT STEER</div>
         </div>
 
         <div class="touch-group">
-          <button type="button" id="touch-cam" class="touch-aux" aria-label="Switch Camera">Cam</button>
-          <button type="button" id="touch-pause" class="touch-aux" aria-label="Pause">Menu</button>
-          <button type="button" id="touch-slomo" aria-label="Reflex Slow Motion">Slo-Mo</button>
-          <button type="button" data-k="32" aria-label="Drift Handbrake">Drift</button>
-          <button type="button" data-k="16" aria-label="Boost">Boost</button>
-          <button type="button" data-k="2" class="touch-brake" aria-label="Brake or Reverse">Brake</button>
-          <button type="button" data-k="1" class="touch-gas" aria-label="Accelerate">Gas</button>
+          <div class="touch-row-sec">
+            <button type="button" data-k="32" class="touch-sec" aria-label="Drift Handbrake">Drift</button>
+            <button type="button" data-k="16" class="touch-sec touch-boost" aria-label="Boost">Boost</button>
+          </div>
+          <div class="touch-row-pri">
+            <button type="button" data-k="2" class="touch-brake" aria-label="Brake or Reverse">Brake</button>
+            <button type="button" data-k="1" class="touch-gas" aria-label="Accelerate">Gas</button>
+          </div>
         </div>
       </div>
     </div>

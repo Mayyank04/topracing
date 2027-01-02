@@ -1,10 +1,13 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { readFileSync } from "node:fs";
+import { existsSync, readFileSync } from "node:fs";
 import { Room } from "./room.js";
 import {
+  AI_PERSONALITIES,
   BOOSTERS,
   CHECKPOINTS_PER_LAP,
+  COLLIDER_CAT,
+  ENGINE_BUILD,
   FIXED_DT,
   GRID_SIZE,
   HANDLING_PROFILES,
@@ -19,6 +22,7 @@ import {
   decodeCarConfig,
   encodeCarConfig,
   finishDistance,
+  getAiPersonality,
   getWristband,
   grid,
   hasGuardrail,
@@ -27,7 +31,10 @@ import {
   onBridge,
   order,
   placeCarOnTrack,
+  projectWorldToTrack,
+  queryColliderGrid,
   roadHalfAt,
+  sampleTrackWorld,
   sanitizeDriverName,
   sanitizeDriverNumber,
   spawnTrafficCars,
@@ -209,13 +216,21 @@ test("off-road freedom across 7 surfaces without forced auto-reset + 4-corner su
   assert.equal(sandCar.susp.length, 4, "4 independent suspension corners must exist");
 
   // Realistic deep-grass speed differentiation: GT3 caps realistically below 72 m/s (<260 km/h) vs Nomad SUV faster off-road
-  const grassGt3 = { ...grid(0, false, { model: 0 }), d: 300, x: 28, v: 55 };
-  const grassSuv = { ...grid(1, false, { model: 7 }), d: 300, x: 34, v: 55 };
+  const grassGt3 = grid(0, false, { model: 0 }, "nurburgring");
+  const grassSuv = grid(1, false, { model: 7 }, "nurburgring");
+  grassGt3.v = 55;
+  grassSuv.v = 55;
+  placeCarOnTrack(grassGt3, "nurburgring", 300, 19.2, 0);
+  placeCarOnTrack(grassSuv, "nurburgring", 300, 20.6, 0);
   for (let i = 0; i < 60 * 6; i++) {
-    grassGt3.x = 28;
-    grassSuv.x = 34;
+    // Keep cars aligned on open deep-grass meadow strip (outside wallHalf=18m, inside forest tree line=22.4m)
+    // to isolate pure grass drag differentiation without driving blindfolded into Eifel forest trees/boulders.
+    placeCarOnTrack(grassGt3, "nurburgring", grassGt3.d, 19.2, 0);
+    placeCarOnTrack(grassSuv, "nurburgring", grassSuv.d, 20.6, 0);
     step([grassGt3, grassSuv], { 0: 1, 1: 1 }, 1 / 60, 2 + i / 60, "nurburgring", { freeRoam: true });
   }
+  assert.equal(grassGt3.surface, "grass", "Deep-grass meadow strip must evaluate as grass");
+  assert.equal(grassSuv.surface, "grass", "Deep-grass meadow strip must evaluate as grass");
   assert.ok(grassGt3.v < 72, `Track GT3 on deep grass must slow below 72 m/s, got ${grassGt3.v.toFixed(1)}`);
   assert.ok(grassSuv.v > grassGt3.v + 3, `Nomad Trail X SUV (${grassSuv.v.toFixed(1)}) must outperform GT3 (${grassGt3.v.toFixed(1)}) on grass`);
 
@@ -319,12 +334,12 @@ test("all 8 circuits (7 worlds + Apex Drift Complex) close cleanly (<5cm gap, >1
   }
 });
 
-test("AI opponents complete 3 laps cleanly across all 7 circuits and Legend beats Clubman", () => {
+test("AI opponents complete 3 laps cleanly across all 8 circuits and 5 difficulty levels scale monotonically", () => {
   for (const trackId of Object.keys(TRACKS)) {
     const finish = finishDistance(trackId);
     const cars = Array.from({ length: GRID_SIZE }, (_, i) => grid(i, true, { model: i % 10, paint: i }));
-    for (let i = 1; i <= 60 * 175; i++) {
-      step(cars, {}, 1 / 60, i / 60, trackId, { level: 2 });
+    for (let i = 1; i <= 60 * 190; i++) {
+      step(cars, {}, 1 / 60, i / 60, trackId, { level: 3 });
     }
     assert.ok(
       cars.every((c) => c.time > 0 && c.d >= finish && c.bestLap > 0),
@@ -334,14 +349,19 @@ test("AI opponents complete 3 laps cleanly across all 7 circuits and Legend beat
 
   const runLevel = (lvl) => {
     const cars = [grid(0, true, 0)];
-    for (let i = 1; i <= 60 * 175; i++) {
+    for (let i = 1; i <= 60 * 210; i++) {
       step(cars, {}, 1 / 60, i / 60, "nurburgring", { level: lvl });
       if (cars[0].time) return cars[0].time;
     }
     return 999;
   };
-  assert.ok(runLevel(4) < runLevel(1) - 15, "Legend AI should beat Clubman AI by >15s");
-  assert.equal(LEVELS.length, 4);
+  const tBeg = runLevel(1);
+  const tPro = runLevel(3);
+  const tLeg = runLevel(5);
+  assert.ok(tLeg < tPro, `Legend (${tLeg.toFixed(1)}s) must beat Professional (${tPro.toFixed(1)}s)`);
+  assert.ok(tPro < tBeg, `Professional (${tPro.toFixed(1)}s) must beat Beginner (${tBeg.toFixed(1)}s)`);
+  assert.ok(tLeg < tBeg - 12, `Legend (${tLeg.toFixed(1)}s) must beat Beginner (${tBeg.toFixed(1)}s) by >12s`);
+  assert.equal(LEVELS.length, 5);
 });
 
 test("side-swipe takedown triggers rival wipeout spin, awards +25% boost fuel, and victim recovers cleanly", () => {
@@ -630,4 +650,495 @@ test("V5 World-Space Pacejka: free steering persistence, unrestricted 360 donut 
     return c.v;
   };
   assert.ok(launch(4) > launch(7) + 8, "Voltara Hyper-EV must accelerate markedly faster than Nomad Trail X SUV on asphalt");
+});
+
+test("all 8 worlds expose >= 2 non-overlapping curved drift zones (16 total) + flush open drift plazas + clean S-bend drift link", () => {
+  let totalZones = 0;
+  for (const t of Object.values(TRACKS)) {
+    const net = compileTrackNetwork(t);
+    assert.ok(net.plazas && net.plazas.length >= 1, `${t.id} must have >= 1 connected open drift plaza`);
+    assert.ok(net.driftZones && net.driftZones.length >= 2, `${t.id} must have >= 2 playable drift zones, got ${net.driftZones?.length}`);
+    const sorted = [...net.driftZones].sort((a, b) => a.startD - b.startD);
+    for (let i = 0; i < sorted.length; i++) {
+      const dz = sorted[i];
+      assert.ok(dz.endD > dz.startD + 120, `${t.id}:${dz.id} must span >120 m`);
+      if (i > 0) assert.ok(dz.startD > sorted[i - 1].endD, `${t.id} drift zones must not overlap`);
+      let maxK = 0;
+      for (let d = dz.startD; d <= dz.endD; d += 4) {
+        maxK = Math.max(maxK, Math.abs(net.curvs[d % net.length]));
+      }
+      assert.ok(maxK > 0.008, `${t.id}:${dz.id} must sit on a genuinely curved corner section (got maxK=${maxK.toFixed(4)})`);
+      totalZones++;
+    }
+  }
+  assert.ok(totalZones >= 16, `Expected >= 16 playable drift zones across all 8 worlds, got ${totalZones}`);
+
+  // Linked S-bend drift transition: left drift -> counter-steer transition -> right drift -> clean straight exit!
+  const car = grid(0, false, { model: 3 }, "drift_arena");
+  car.v = 56;
+  placeCarOnTrack(car, "drift_arena", 160, 0, 0);
+  // Initiate right-hand drift (beta > 0)
+  for (let i = 0; i < 45; i++) {
+    step([car], { 0: { throttle: 0.95, steer: 0.9, handbrake: i < 18 } }, 1 / 60, i / 60, "drift_arena", {
+      freeRoam: true,
+      handlingProfile: "simcade",
+      tcs: "off",
+    });
+  }
+  const betaRight = car.driftAngle;
+  // Transition across center into opposite-hand left drift (beta < 0) with realistic counter-steer hold
+  for (let i = 45; i < 120; i++) {
+    const steerCmd = i < 82 ? -0.9 : 0.35;
+    step([car], { 0: { throttle: 0.92, steer: steerCmd, handbrake: i >= 54 && i < 66 } }, 1 / 60, i / 60, "drift_arena", {
+      freeRoam: true,
+      handlingProfile: "simcade",
+      tcs: "off",
+    });
+  }
+  const betaLeft = car.driftAngle;
+  // Straighten out cleanly on track before reaching map boundary
+  for (let i = 120; i < 155; i++) {
+    step([car], { 0: { throttle: 0.75, steer: 0 } }, 1 / 60, i / 60, "drift_arena", {
+      freeRoam: true,
+      handlingProfile: "simcade",
+      tcs: "off",
+    });
+  }
+  assert.ok(betaRight > 0.22 && betaRight < 0.95, `First drift leg must be controllable positive slip, got ${betaRight.toFixed(2)}`);
+  assert.ok(betaLeft < -0.22 && betaLeft > -0.95, `Linked S-bend transition must swing cleanly into negative slip, got ${betaLeft.toFixed(2)}`);
+  assert.ok(Math.abs(car.driftAngle) < 0.08, `Post-transition straight exit must settle cleanly, got ${car.driftAngle.toFixed(2)}`);
+  assert.ok(car.driftScore > 120, `Linked drift must accumulate score, got ${car.driftScore.toFixed(1)}`);
+});
+
+// =========================================================================
+// TOP RACING 5.2 (PROJECT PRECISION) — PHASE 10 EXPANDED REGRESSION SUITES
+// =========================================================================
+
+test("V5.2 Phase 01: deterministic world colliders, spatial grid & zero road/plaza intrusion across all 8 maps", () => {
+  assert.equal(ENGINE_BUILD.release, "5.3.0-precision-drive");
+  assert.equal(ENGINE_BUILD.physicsVersion, "v5.3-pacejka-agile-solid");
+  let totalSolid = 0;
+  let totalLight = 0;
+  let totalTriggers = 0;
+
+  for (const [id, t] of Object.entries(TRACKS)) {
+    const net = compileTrackNetwork(t);
+    assert.ok(net.sceneryPlan && typeof net.sceneryPlan === "object" && Object.keys(net.sceneryPlan).length >= 5, `${id} must compile deterministic sceneryPlan`);
+    assert.ok(net.colliders && net.colliders.length > 100, `${id} must compile solid & light colliders`);
+    assert.ok(net.colliderGrid && net.colliderGrid.size > 0, `${id} must build 20m broad-phase spatial grid`);
+
+    const solid = net.colliders.filter((c) => c.cat === COLLIDER_CAT.SOLID_STATIC);
+    const light = net.colliders.filter((c) => c.cat === COLLIDER_CAT.LIGHTWEIGHT_PROP);
+    totalSolid += solid.length;
+    totalLight += light.length;
+    totalTriggers += (net.triggerZones || []).length;
+
+    // Verify 0 solid static obstacles intrude onto the drivable asphalt road or open drift plazas!
+    let intrusions = 0;
+    for (const col of solid) {
+      const rExt = col.shape === "circle" ? col.r : Math.min(col.hx, col.hz);
+      const proj = projectWorldToTrack(net, col.wx, col.wz);
+      if (Math.abs(proj.x) - rExt < proj.roadHalf - 0.15) intrusions++;
+      if (isInPlaza(t, col.wx, col.wz)) intrusions++;
+    }
+    assert.equal(intrusions, 0, `${id} must have 0 solid colliders intruding onto road or plaza, found ${intrusions}`);
+
+    // Spatial hash query returns candidate IDs cleanly around first solid collider
+    const sample = solid[0];
+    const hits = [];
+    queryColliderGrid(net, sample.wx - 4, sample.wz - 4, sample.wx + 4, sample.wz + 4, hits);
+    assert.ok(hits.includes(sample.id), `${id} spatial grid must return collider id ${sample.id}`);
+  }
+  assert.ok(totalSolid >= 5000, `Expected >= 5,000 solid static colliders across 8 maps, got ${totalSolid}`);
+  assert.ok(totalLight >= 500, `Expected >= 500 lightweight breakaway props, got ${totalLight}`);
+  assert.ok(totalTriggers >= 24, `Expected >= 24 non-solid trigger zones, got ${totalTriggers}`);
+});
+
+test("V5.2 Phase 01: solid obstacle impacts (pillar/building, tree trunk, mesa/rock) stop vehicles while lightweight props do not wall-stop", () => {
+  const driveIntoCollider = (trackId, col) => {
+    const car = grid(0, false, { model: 0 }, trackId);
+    const net = compileTrackNetwork(trackId);
+    const projCol = projectWorldToTrack(net, col.wx, col.wz);
+    const sCenter = sampleTrackWorld(net, projCol.d);
+    let ax = sCenter.wx - col.wx;
+    let az = sCenter.wz - col.wz;
+    const alen = Math.hypot(ax, az) || 1;
+    ax /= alen;
+    az /= alen;
+    const rCol = col.shape === "circle" ? col.r : Math.hypot(col.hx, col.hz);
+    car.wx = col.wx + ax * (rCol + 5.8);
+    car.wz = col.wz + az * (rCol + 5.8);
+    const dirX = -ax;
+    const dirZ = -az;
+    car.psi = Math.atan2(dirX, -dirZ);
+    car.vx = dirX * 34;
+    car.vz = dirZ * 34;
+    car.v = 34;
+    car._worldInit = true;
+    car._worldTrackId = trackId;
+    const state = { clock: 1, accum: 0 };
+    let sawSolid = false;
+    let minCenterDist = Infinity;
+    for (let i = 0; i < 65; i++) {
+      stepFixed([car], { 0: { throttle: 1, brake: 0, steer: 0 } }, 1 / 60, state, trackId, { freeRoam: true });
+      if (car.lastContact && car.lastContact.cat === COLLIDER_CAT.SOLID_STATIC) sawSolid = true;
+      const dist = Math.hypot(car.wx - col.wx, car.wz - col.wz);
+      if (dist < minCenterDist) minCenterDist = dist;
+    }
+    return { sawSolid, minCenterDist, rCol, finalV: car.v, kind: col.kind };
+  };
+
+  // 1. Solid Torii / Gantry pillar on Sakura Summit
+  const netH = compileTrackNetwork("hakone");
+  const pillar = netH.colliders.find((c) => c.cat === COLLIDER_CAT.SOLID_STATIC && /pillar|gantry|torii|grandstand|garage|building/.test(c.kind));
+  assert.ok(pillar, "Sakura Summit must have solid structural pillar/building collider");
+  const rPillar = driveIntoCollider("hakone", pillar);
+  assert.equal(rPillar.sawSolid, true, `Car must register SOLID_STATIC impact with ${rPillar.kind}`);
+  assert.ok(rPillar.minCenterDist > 0.6, `Car must never pass through center of ${rPillar.kind} (minDist=${rPillar.minCenterDist.toFixed(2)})`);
+
+  // 2. Solid forest tree trunk on Apex Circuit
+  const netN = compileTrackNetwork("nurburgring");
+  const tree = netN.colliders.find((c) => c.cat === COLLIDER_CAT.SOLID_STATIC && /tree|pine|trunk/.test(c.kind));
+  assert.ok(tree, "Apex Circuit must have solid tree trunk colliders");
+  const rTree = driveIntoCollider("nurburgring", tree);
+  assert.equal(rTree.sawSolid, true, `Car must register SOLID_STATIC impact with ${rTree.kind}`);
+  assert.ok(rTree.minCenterDist > 0.5, `Car must not tunnel through tree trunk (${rTree.minCenterDist.toFixed(2)})`);
+
+  // 3. Solid rock / mesa boulder on Desert Mirage
+  const netD = compileTrackNetwork("desert");
+  const rock = netD.colliders.find((c) => c.cat === COLLIDER_CAT.SOLID_STATIC && /rock|mesa|boulder/.test(c.kind));
+  assert.ok(rock, "Desert Mirage must have solid rock/mesa colliders");
+  const rRock = driveIntoCollider("desert", rock);
+  assert.equal(rRock.sawSolid, true, `Car must register SOLID_STATIC impact with ${rRock.kind}`);
+  assert.ok(rRock.minCenterDist > 0.7, `Car must not pass through desert rock/mesa (${rRock.minCenterDist.toFixed(2)})`);
+
+  // 4. Lightweight prop (chevron / streetlamp pole / flag) must NOT act like an immovable brick wall
+  const light = netN.colliders.find((c) => c.cat === COLLIDER_CAT.LIGHTWEIGHT_PROP);
+  assert.ok(light, "Apex Circuit must have lightweight breakaway props");
+  const cLight = grid(0, false, { model: 0 }, "nurburgring");
+  cLight.wx = light.wx;
+  cLight.wz = light.wz + 6;
+  cLight.psi = 0;
+  cLight.vx = 0;
+  cLight.vz = -34;
+  cLight.v = 34;
+  cLight._worldInit = true;
+  cLight._worldTrackId = "nurburgring";
+  const stL = { clock: 1, accum: 0 };
+  for (let i = 0; i < 20; i++) {
+    stepFixed([cLight], { 0: { throttle: 1 } }, 1 / 60, stL, "nurburgring", { freeRoam: true });
+  }
+  assert.ok(cLight.v > 18, `Lightweight breakaway prop must not brick-wall stop car (v=${cLight.v.toFixed(1)})`);
+});
+
+test("V5.2 Phase 01: 115 m/s thin-barrier CCD anti-tunnelling across 30/60/120 Hz + resting stability + car-to-car SAT OBB", () => {
+  const net = compileTrackNetwork("tokyo");
+  const barrier = net.colliders.find((c) => c.cat === COLLIDER_CAT.SOLID_STATIC && c.shape === "obb" && Math.min(c.hx, c.hz) < 1.2);
+  assert.ok(barrier, "Neon District must have thin OBB barrier collider for CCD verification");
+
+  for (const fps of [30, 60, 120]) {
+    const c = grid(0, false, { model: 4 }, "tokyo");
+    const thinIsX = barrier.hx <= barrier.hz;
+    const nx = thinIsX ? Math.cos(barrier.yaw) : -Math.sin(barrier.yaw);
+    const nz = thinIsX ? Math.sin(barrier.yaw) : Math.cos(barrier.yaw);
+    c.wx = barrier.wx + nx * 10;
+    c.wz = barrier.wz + nz * 10;
+    c.psi = Math.atan2(-nx, nz);
+    c.vx = -nx * 115;
+    c.vz = -nz * 115;
+    c.v = 115;
+    c._worldInit = true;
+    c._worldTrackId = "tokyo";
+    const st = { clock: 1, accum: 0 };
+    const frames = Math.round(fps * 0.35);
+    let crossedSide = false;
+    for (let i = 0; i < frames; i++) {
+      stepFixed([c], { 0: { throttle: 1 } }, 1 / fps, st, "tokyo", { freeRoam: true });
+      const signed = (c.wx - barrier.wx) * nx + (c.wz - barrier.wz) * nz;
+      if (signed < -0.6) crossedSide = true;
+    }
+    assert.equal(crossedSide, false, `CCD must prevent 115 m/s tunnelling through thin barrier at ${fps} Hz`);
+  }
+
+  // Symmetric car-to-car 2D SAT OBB collision separates cars cleanly without NaN or infinite spin
+  const a = grid(0, false, { model: 0 }, "nurburgring");
+  const b = grid(1, false, { model: 1 }, "nurburgring");
+  placeCarOnTrack(a, "nurburgring", 120, -1.3, 0);
+  placeCarOnTrack(b, "nurburgring", 120, 1.3, 0);
+  a.v = 55;
+  b.v = 55;
+  a.vx = Math.sin(a.psi) * 55 + Math.cos(a.psi) * 4.5;
+  a.vz = -Math.cos(a.psi) * 55 + Math.sin(a.psi) * 4.5;
+  b.vx = Math.sin(b.psi) * 55 - Math.cos(b.psi) * 4.5;
+  b.vz = -Math.cos(b.psi) * 55 - Math.sin(b.psi) * 4.5;
+  const stC = { clock: 2, accum: 0 };
+  for (let i = 0; i < 45; i++) {
+    stepFixed([a, b], { 0: { throttle: 0.7 }, 1: { throttle: 0.7 } }, 1 / 60, stC, "nurburgring", { freeRoam: true });
+  }
+  const sep = Math.hypot(a.wx - b.wx, a.wz - b.wz);
+  assert.ok(Number.isFinite(sep) && sep >= 1.5, `Car-to-car OBB contact must maintain physical separation (>=1.5m), got ${sep}`);
+  assert.ok(Math.abs(a.yawRate) < 6 && Math.abs(b.yawRate) < 6, "Car-to-car contact must not explode angular velocity");
+});
+
+test("V5.2 Phase 02: 5 physics-honest AI difficulties, 6 named driver personalities, reverse recovery (0 teleport) & weather adaptation", () => {
+  assert.equal(LEVELS.length, 5);
+  assert.equal(AI_PERSONALITIES.length, 6);
+  const names = new Set(AI_PERSONALITIES.map((p) => p.name));
+  assert.equal(names.size, 6, "All 6 AI driver personalities must have distinct names");
+  assert.equal(getAiPersonality(1).name, AI_PERSONALITIES[0].name);
+
+  // Physical reverse-and-steer recovery when bot is wedged nose-first against the right guardrail at v=0 (ZERO teleport!)
+  const bot = grid(2, true, { model: 1 }, "nurburgring");
+  placeCarOnTrack(bot, "nurburgring", 35, TRACKS.nurburgring.wallHalf - 1.3, Math.PI * 0.48);
+  bot.vx = 0;
+  bot.vz = 0;
+  bot.v = 0;
+
+  let engagedReverse = false;
+  let minRevV = 0;
+  let recoveredForward = false;
+  let maxFrameJump = 0;
+  const st = { clock: 3.0, accum: 0 };
+  for (let i = 0; i < 60 * 8; i++) {
+    const px = bot.wx;
+    const pz = bot.wz;
+    stepFixed([bot], {}, 1 / 60, st, "nurburgring", { level: 3, freeRoam: true });
+    const jump = Math.hypot(bot.wx - px, bot.wz - pz);
+    if (jump > maxFrameJump) maxFrameJump = jump;
+    if (bot.gear === -1 || bot.reversing) engagedReverse = true;
+    if (bot.vLong < minRevV) minRevV = bot.vLong;
+    if (engagedReverse && bot.vLong > 18 && bot.d > 65) {
+      recoveredForward = true;
+      break;
+    }
+  }
+  assert.equal(engagedReverse, true, "Stuck bot must physically engage Reverse gear (-1) to extract itself");
+  assert.ok(minRevV < -1.5, `Stuck bot must reach real reverse speed (<-1.5 m/s), got ${minRevV.toFixed(2)}`);
+  assert.equal(recoveredForward, true, "Bot must rejoin track and accelerate cleanly after reverse extraction");
+  assert.ok(maxFrameJump < 2.2, `Bot recovery must NEVER teleport (max single-frame jump=${maxFrameJump.toFixed(2)}m)`);
+
+  // Weather adaptation: bot completes 1 lap slower in rain/snow than dry clear asphalt using same physics
+  const runWeatherLap = (weather) => {
+    const c = grid(1, true, { model: 0 }, "hakone");
+    const stW = { clock: 0, accum: 0 };
+    for (let i = 0; i < 60 * 110; i++) {
+      stepFixed([c], {}, 1 / 60, stW, "hakone", { level: 3, laps: 1, weather });
+      if (c.time > 0) return c.time;
+    }
+    return 999;
+  };
+  const tClear = runWeatherLap("clear");
+  const tRain = runWeatherLap("rain");
+  assert.ok(tClear < 90 && tRain < 105, `Bot must finish lap cleanly in clear (${tClear.toFixed(1)}s) & rain (${tRain.toFixed(1)}s)`);
+  assert.ok(tRain > tClear + 1.5, `Rain lap (${tRain.toFixed(1)}s) must be realistically slower than clear (${tClear.toFixed(1)}s)`);
+});
+
+test("V5.2 Phases 03-05: Android fullscreen PWA manifest, versioned service worker, pause menu & 7-category settings markup", () => {
+  const manifest = JSON.parse(readFileSync("public/manifest.webmanifest", "utf8"));
+  assert.equal(manifest.display, "fullscreen");
+  assert.ok(Array.isArray(manifest.display_override) && manifest.display_override.includes("fullscreen"));
+  assert.ok(existsSync("public/assets/icons/icon-192.png"), "192x192 PWA icon must exist");
+  assert.ok(existsSync("public/assets/icons/icon-512.png"), "512x512 PWA icon must exist");
+
+  const swSrc = readFileSync("public/sw.js", "utf8");
+  assert.ok(swSrc.includes("topracing-v5.2.0"), "Service worker must declare versioned v5.2.0 cache");
+  assert.ok(swSrc.includes("caches.delete"), "Service worker must prune stale caches on activate");
+
+  const html = readFileSync("public/index.html", "utf8");
+  for (const id of [
+    "btn-fullscreen",
+    "hud-fullscreen",
+    "pause-fullscreen",
+    "opt-fullscreen-btn",
+    "pause-modal",
+    "pause-hud-mode",
+    "dock-collapse-btn",
+    "options-cat-tabs",
+    "opt-hud-mode",
+    "opt-handedness",
+    "touch-preview-stage",
+    "reset-touch-controls",
+    "opt-collision-debug",
+  ]) {
+    assert.ok(html.includes(`id="${id}"`), `public/index.html must include #${id}`);
+  }
+  for (const cat of ["graphics", "controls", "hud", "audio", "gameplay", "fullscreen", "accessibility"]) {
+    assert.ok(html.includes(`data-optcat="${cat}"`), `Settings modal must include category tab '${cat}'`);
+    assert.ok(html.includes(`data-optpanel="${cat}"`), `Settings modal must include category panel '${cat}'`);
+  }
+});
+
+test("V5.2 Phase 06: multiplayer Room authoritative collision parity (solid bounds + 0 AI bots + finite 21-field ticks)", () => {
+  const r = new Room({ code: "COL01" });
+  const s0 = mockSocket();
+  const s1 = mockSocket();
+  r.join(s0, true);
+  r.join(s1, false);
+  r.receive(s0, "track:tokyo");
+  r.receive(s0, "start");
+  try {
+    assert.equal(r.cars.length, 2);
+    assert.equal(r.cars.every((c) => !c.bot), true);
+    r.time = 1.0;
+    r.physState.clock = 1.0;
+    // Steer player 0 hard right into Neon District continuous guardrail barrier while player 1 drives cleanly
+    r.receive(s0, "i:1,1000,1.00,0.00,1.00,0");
+    r.receive(s1, "i:1,1000,1.00,0.00,0.00,0");
+    for (let k = 0; k < 40; k++) {
+      r.last = Date.now() - 50;
+      r.tick();
+    }
+    assert.equal(s0.last.p, "t");
+    assert.equal(s0.last.c.length, 2);
+    assert.equal(s0.last.c[0].length, 21);
+    assert.ok(Number.isFinite(r.cars[0].wx) && Number.isFinite(r.cars[0].wz));
+    assert.ok(Math.abs(r.cars[0].x) <= 22, `Authoritative server must contain car inside walled Tokyo circuit (x=${r.cars[0].x.toFixed(2)})`);
+  } finally {
+    r.destroy();
+  }
+});
+
+test("V5.3 Steering Agility: crisp turn-in at 30/55/85 m/s, <80ms opposite-lock reversal, steerAssist & dead-straight release", () => {
+  // 1. Crisp lateral turn-in displacement across 30, 55, and 85 m/s over 0.6s full steering (~2x V5.2 baseline!)
+  for (const [v0, minDx] of [[30, 1.35], [55, 0.98], [85, 1.35]]) {
+    const c = grid(0, false, { model: 0 }, "nurburgring");
+    placeCarOnTrack(c, "nurburgring", 40, 0, 0);
+    c.vx = Math.sin(c.psi) * v0;
+    c.vz = -Math.cos(c.psi) * v0;
+    c.v = v0;
+    const x0 = c.x;
+    const st = { clock: 1, accum: 0 };
+    for (let i = 0; i < 36; i++) {
+      stepFixed([c], { 0: { throttle: 0.45, steer: 1.0 } }, 1 / 60, st, "nurburgring", { freeRoam: true });
+    }
+    const dx = Math.abs(c.x - x0);
+    assert.ok(dx >= minDx, `Turn-in at ${v0} m/s must displace >= ${minDx}m in 0.6s, got ${dx.toFixed(2)}m`);
+  }
+
+  // 2. Fast opposite-lock sign reversal (< 80 ms -> within 5 frames at 60 Hz)
+  const rev = grid(0, false, { model: 0 }, "nurburgring");
+  placeCarOnTrack(rev, "nurburgring", 60, 0, 0);
+  rev.vx = Math.sin(rev.psi) * 38;
+  rev.vz = -Math.cos(rev.psi) * 38;
+  rev.v = 38;
+  const stR = { clock: 1, accum: 0 };
+  for (let i = 0; i < 20; i++) {
+    stepFixed([rev], { 0: { throttle: 0.5, steer: 1.0 } }, 1 / 60, stR, "nurburgring", { freeRoam: true });
+  }
+  assert.ok(rev.steerAngle > 0.04, "Right steer must build positive wheel angle");
+  let reversedFrame = -1;
+  for (let i = 1; i <= 8; i++) {
+    stepFixed([rev], { 0: { throttle: 0.5, steer: -1.0 } }, 1 / 60, stR, "nurburgring", { freeRoam: true });
+    if (rev.steerAngle < 0 && reversedFrame < 0) reversedFrame = i;
+  }
+  assert.ok(reversedFrame > 0 && reversedFrame <= 5, `Opposite-lock wheel reversal must complete within 80ms (<=5 frames), took ${reversedFrame} frames`);
+
+  // 3. Releasing steering settles straight with zero oscillation (|yawRate| < 0.02 rad/s)
+  for (let i = 0; i < 50; i++) {
+    stepFixed([rev], { 0: { throttle: 0.3, steer: 0 } }, 1 / 60, stR, "nurburgring", { freeRoam: true });
+  }
+  assert.ok(Math.abs(rev.yawRate) < 0.02, `Released steering must settle straight (|yawRate|<0.02), got ${rev.yawRate.toFixed(4)}`);
+
+  // 4. steerAssist ("high" vs "off") adds active-corner apex help without ever pulling when centered
+  const runCorner = (assistMode) => {
+    const netH = compileTrackNetwork("hakone");
+    let curveD = 200;
+    for (let d = 180; d < netH.length - 100; d++) {
+      if (netH.curvs[d] > 0.010) {
+        curveD = d;
+        break;
+      }
+    }
+    const c = grid(0, false, { model: 0 }, "hakone");
+    placeCarOnTrack(c, "hakone", curveD, 0, 0);
+    c.vx = Math.sin(c.psi) * 32;
+    c.vz = -Math.cos(c.psi) * 32;
+    c.v = 32;
+    const st = { clock: 1, accum: 0 };
+    for (let i = 0; i < 20; i++) {
+      stepFixed([c], { 0: { throttle: 0.4, steer: 0.5 } }, 1 / 60, st, "hakone", { freeRoam: true, steerAssist: assistMode });
+    }
+    return c.steerAngle;
+  };
+  assert.ok(runCorner("high") > runCorner("off") + 0.002, "steerAssist='high' must assist active corner turn-in vs 'off'");
+});
+
+test("V5.3 Watertight Collisions: guardrail shoulder-entry anti-bypass + solid streetlamp_pole & corner_tire_wall + breakaway colId", () => {
+  // 1. Shoulder-entry anti-bypass: car aligned wide on unwalled shoulder driving into guardrail start NEVER occupies barrier band
+  const netN = compileTrackNetwork("nurburgring");
+  let transD = -1;
+  let transSide = 1;
+  for (const side of [-1, 1]) {
+    for (let d = 80; d < netN.length - 80; d++) {
+      if (!hasGuardrail("nurburgring", d - 1, side) && hasGuardrail("nurburgring", d, side) && !inTunnel("nurburgring", d) && !onBridge("nurburgring", d)) {
+        transD = d;
+        transSide = side;
+        break;
+      }
+    }
+    if (transD >= 0) break;
+  }
+  assert.ok(transD > 0, "Apex Circuit must have an unwalled -> walled guardrail transition");
+  const sT = sampleTrackWorld(netN, transD);
+  const bFace = Math.max(TRACKS.nurburgring.wallHalf, sT.roadHalf + 4.8);
+  const cWall = grid(0, false, { model: 0 }, "nurburgring");
+  // Place car 4m before guardrail starts, aimed straight into the physical barrier band (transSide * bFace)
+  const sPre = sampleTrackWorld(netN, transD - 4);
+  const startWx = sPre.wx + sPre.rightX * (transSide * bFace);
+  const startWz = sPre.wz + sPre.rightZ * (transSide * bFace);
+  const aimWx = sT.wx + sT.rightX * (transSide * bFace);
+  const aimWz = sT.wz + sT.rightZ * (transSide * bFace);
+  const aimPsi = Math.atan2(aimWx - startWx, -(aimWz - startWz));
+  cWall.wx = startWx;
+  cWall.wz = startWz;
+  cWall.psi = aimPsi;
+  cWall.vx = Math.sin(aimPsi) * 42;
+  cWall.vz = -Math.cos(aimPsi) * 42;
+  cWall.v = 42;
+  cWall.d = transD - 4;
+  cWall._worldInit = true;
+  cWall._worldTrackId = "nurburgring";
+  const stW = { clock: 1, accum: 0 };
+  let sawEndcapOrRail = false;
+  let trappedInside = false;
+  for (let i = 0; i < 40; i++) {
+    stepFixed([cWall], { 0: { throttle: 1, steer: 0 } }, 1 / 60, stW, "nurburgring", { freeRoam: true });
+    if (cWall.lastContact && /guardrail/.test(cWall.lastContact.kind)) sawEndcapOrRail = true;
+    const pNow = projectWorldToTrack(netN, cWall.wx, cWall.wz, cWall.d);
+    if (hasGuardrail("nurburgring", pNow.d, transSide) && !inTunnel("nurburgring", pNow.d) && !onBridge("nurburgring", pNow.d)) {
+      const bf = Math.max(TRACKS.nurburgring.wallHalf, pNow.roadHalf + 4.8);
+      if (Math.abs(pNow.x) > bf - 0.55 && Math.abs(pNow.x) < bf + 0.55) trappedInside = true;
+    }
+  }
+  assert.equal(sawEndcapOrRail, true, "Approaching a guardrail end-on from an unwalled shoulder must trigger solid guardrail/endcap contact");
+  assert.equal(trappedInside, false, "Car must NEVER slip inside the physical guardrail thickness band");
+
+  // 2. Steel streetlamp_pole and corner_tire_wall are SOLID_STATIC colliders across worlds
+  const lampCol = netN.colliders.find((c) => c.kind === "streetlamp_pole");
+  const tireCol = netN.colliders.find((c) => c.kind === "corner_tire_wall");
+  const endcapCol = netN.colliders.find((c) => c.kind === "guardrail_endcap");
+  assert.ok(lampCol && lampCol.cat === COLLIDER_CAT.SOLID_STATIC, "streetlamp_pole must be SOLID_STATIC");
+  assert.ok(tireCol && tireCol.cat === COLLIDER_CAT.SOLID_STATIC, "corner_tire_wall must be SOLID_STATIC");
+  assert.ok(endcapCol && endcapCol.cat === COLLIDER_CAT.SOLID_STATIC, "guardrail_endcap must be SOLID_STATIC");
+
+  // 3. Lightweight breakaway props expose numeric colId for 3D visual topple physics in world.js
+  const lightProp = netN.colliders.find((c) => c.cat === COLLIDER_CAT.LIGHTWEIGHT_PROP);
+  const cProp = grid(0, false, { model: 0 }, "nurburgring");
+  cProp.wx = lightProp.wx;
+  cProp.wz = lightProp.wz + 5;
+  cProp.psi = 0;
+  cProp.vx = 0;
+  cProp.vz = -34;
+  cProp.v = 34;
+  cProp._worldInit = true;
+  cProp._worldTrackId = "nurburgring";
+  const stP = { clock: 1, accum: 0 };
+  let gotColId = -1;
+  for (let i = 0; i < 20; i++) {
+    stepFixed([cProp], { 0: { throttle: 1 } }, 1 / 60, stP, "nurburgring", { freeRoam: true });
+    if (cProp.lastContact && cProp.lastContact.cat === COLLIDER_CAT.LIGHTWEIGHT_PROP) {
+      gotColId = cProp.lastContact.colId;
+    }
+  }
+  assert.equal(gotColId, lightProp.id, `Hitting lightweight prop must report exact colId=${lightProp.id} for 3D knock-down animation`);
 });

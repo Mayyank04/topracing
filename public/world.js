@@ -8,6 +8,7 @@ import {
   BOOSTERS,
   CALIPER_COLORS,
   CHECKPOINTS_PER_LAP,
+  COLLIDER_CAT,
   FINISHES,
   GRID_SIZE,
   RIM_COLORS,
@@ -18,6 +19,7 @@ import {
   getBooster,
   getLivery,
   getTrack,
+  getVehicle,
   hasGuardrail,
   inPlazaThroat,
   inTunnel,
@@ -26,6 +28,7 @@ import {
   normalizeWeather,
   onBridge,
   projectWorldToTrack,
+  queryColliderGrid,
   roadHalfAt,
   sampleTrackWorld,
   wrapAngle,
@@ -98,12 +101,12 @@ function initPostProcessing() {
     });
     composer = new EffectComposer(renderer, rt);
     composer.addPass(new RenderPass(scene, cam));
-    // Half-resolution HDR bloom mip chain (standard AAA optimization — identical soft glow at ~4x lower GPU fill cost!)
+    // Half-resolution HDR bloom mip chain calibrated strictly to emissive highlights (never white clearcoat paint!)
     bloomPass = new UnrealBloomPass(
       new T.Vector2(Math.max(1, Math.floor(innerWidth * 0.5)), Math.max(1, Math.floor(innerHeight * 0.5))),
-      0.16,
-      0.28,
-      1.32,
+      0.11,
+      0.24,
+      1.78,
     );
     composer.addPass(bloomPass);
     composer.addPass(new OutputPass());
@@ -118,23 +121,44 @@ function shouldUseBloom() {
   return !!composer && (eff === "ultra" || eff === "cinematic" || photoState.active || studioStageActive);
 }
 
-function resize() {
-  const dpr = Math.min(devicePixelRatio, getDprCap());
+export function resizeViewport() {
+  const vv = window.visualViewport;
+  const w = Math.max(1, Math.round(vv ? vv.width : innerWidth));
+  const h = Math.max(1, Math.round(vv ? vv.height : innerHeight));
+  const dpr = Math.min(devicePixelRatio || 1, getDprCap());
   renderer.setPixelRatio(dpr);
-  renderer.setSize(innerWidth, innerHeight);
-  cam.aspect = innerWidth / innerHeight;
+  renderer.setSize(w, h, false);
+  renderer.domElement.style.width = `${w}px`;
+  renderer.domElement.style.height = `${h}px`;
+  cam.aspect = w / h;
   cam.updateProjectionMatrix();
   if (composer) {
     composer.setPixelRatio(dpr);
-    composer.setSize(innerWidth, innerHeight);
+    composer.setSize(w, h);
     if (bloomPass) {
-      bloomPass.resolution.set(Math.max(1, Math.floor(innerWidth * 0.5)), Math.max(1, Math.floor(innerHeight * 0.5)));
+      bloomPass.resolution.set(Math.max(1, Math.floor(w * 0.5)), Math.max(1, Math.floor(h * 0.5)));
     }
   }
 }
+const resize = resizeViewport;
 initPostProcessing();
-onresize = resize;
-resize();
+window.addEventListener("resize", resizeViewport, { passive: true });
+window.addEventListener("orientationchange", () => {
+  resizeViewport();
+  setTimeout(resizeViewport, 160);
+}, { passive: true });
+document.addEventListener("fullscreenchange", () => {
+  resizeViewport();
+  setTimeout(resizeViewport, 120);
+});
+document.addEventListener("webkitfullscreenchange", () => {
+  resizeViewport();
+  setTimeout(resizeViewport, 120);
+});
+if (window.visualViewport) {
+  window.visualViewport.addEventListener("resize", resizeViewport, { passive: true });
+}
+resizeViewport();
 
 // Lights (configured per season/circuit & weather)
 const hemiLight = new T.HemisphereLight(0xdff1ff, 0x3b4836, 1.38);
@@ -159,7 +183,7 @@ const fillLight = new T.DirectionalLight(0x8ec5fc, 0.85);
 fillLight.position.set(-90, 65, 80);
 scene.add(fillLight);
 
-const headSpot = new T.SpotLight(0xfff4df, 0, 68, Math.PI * 0.25, 0.6, 1.2);
+const headSpot = new T.SpotLight(0xfff4df, 0, 74, Math.PI * 0.22, 0.82, 1.85);
 scene.add(headSpot);
 scene.add(headSpot.target);
 
@@ -248,20 +272,20 @@ function buildEnvironment(season, isWet) {
   const envScene = new T.Scene();
   const isStudio = season === "studio";
   const palette = isStudio
-    ? { top: 0x0b0e14, hor: 0x1e2430, bot: 0x080a0e, card: new T.Color(2.6, 2.52, 2.4) }
+    ? { top: 0x0b0e14, hor: 0x1e2430, bot: 0x080a0e, card: new T.Color(1.85, 1.80, 1.72) }
     : season === "shuto-night"
-      ? { top: 0x0a1424, hor: 0x2c3c4f, bot: 0x12161e, card: new T.Color(2.2, 1.5, 0.9) }
+      ? { top: 0x0a1424, hor: 0x2c3c4f, bot: 0x12161e, card: new T.Color(1.58, 1.15, 0.74) }
       : isWet
-        ? { top: 0x4b6378, hor: 0xc8d8e6, bot: 0x242c34, card: new T.Color(1.5, 1.55, 1.62) }
+        ? { top: 0x4b6378, hor: 0xc8d8e6, bot: 0x242c34, card: new T.Color(1.28, 1.32, 1.38) }
         : season === "desert-canyon"
-          ? { top: 0x225a94, hor: 0xf4c895, bot: 0x8e5232, card: new T.Color(2.3, 1.85, 1.32) }
+          ? { top: 0x225a94, hor: 0xf4c895, bot: 0x8e5232, card: new T.Color(1.62, 1.36, 1.02) }
           : season === "winter-snow"
-            ? { top: 0x3870a8, hor: 0xe6f2ff, bot: 0xb7cadb, card: new T.Color(2.0, 1.96, 1.9) }
+            ? { top: 0x3870a8, hor: 0xe6f2ff, bot: 0xb7cadb, card: new T.Color(1.48, 1.46, 1.44) }
             : season === "golden-sunset"
-              ? { top: 0x2a527a, hor: 0xffc07a, bot: 0x222830, card: new T.Color(2.25, 1.55, 0.92) }
+              ? { top: 0x2a527a, hor: 0xffc07a, bot: 0x222830, card: new T.Color(1.62, 1.18, 0.76) }
               : season === "sakura-day"
-                ? { top: 0x2462b0, hor: 0xf8e9ee, bot: 0x3c4b39, card: new T.Color(2.1, 1.96, 1.82) }
-                : { top: 0x265ea6, hor: 0xd9ecff, bot: 0x344632, card: new T.Color(2.05, 1.95, 1.82) };
+                ? { top: 0x2462b0, hor: 0xf8e9ee, bot: 0x3c4b39, card: new T.Color(1.54, 1.46, 1.38) }
+                : { top: 0x265ea6, hor: 0xd9ecff, bot: 0x344632, card: new T.Color(1.52, 1.46, 1.38) };
 
   const dome = new T.Mesh(
     new T.SphereGeometry(60, 28, 18),
@@ -439,14 +463,11 @@ export function setStudioStageMode(active) {
     fillLight.intensity = 0.98;
     renderer.toneMappingExposure = 1.02;
     if (bloomPass) {
-      bloomPass.strength = 0.1;
-      bloomPass.threshold = 1.52;
+      bloomPass.strength = 0.09;
+      bloomPass.radius = 0.22;
+      bloomPass.threshold = 1.68;
     }
   } else if (currentTrackId) {
-    if (bloomPass) {
-      bloomPass.strength = 0.16;
-      bloomPass.threshold = 1.32;
-    }
     applyLightingAndRoadSurface(getTrack(currentTrackId));
   }
 }
@@ -485,14 +506,20 @@ function makeAsphaltTextures(mode = "dry") {
       const i2 = y * size + x;
       const idx = i2 * 4;
       const u = x / size;
-      const fineGrain = (rnd() - 0.5) * 28;
+      const fineGrain = (rnd() - 0.5) * 32;
       const coarse =
-        Math.sin(u * 62.83 + Math.cos(v * 50.26) * 1.4) * 5.5 +
-        Math.cos(v * 94.24 + u * 31.41) * 4.0 +
-        Math.sin((u + v) * 125.66) * 2.5;
-      heights[i2] = fineGrain * 0.24 + coarse * 0.35;
+        Math.sin(u * 62.83 + Math.cos(v * 50.26) * 1.4) * 6.2 +
+        Math.cos(v * 94.24 + u * 31.41) * 4.5 +
+        Math.sin((u + v) * 125.66) * 2.8;
+      // Longitudinal asphalt paver joint seams at lane center & quarter edges
+      const seamCenter = Math.exp(-(((u - 0.50) / 0.0045) ** 2));
+      const seamQ =
+        Math.exp(-(((u - 0.25) / 0.0032) ** 2)) +
+        Math.exp(-(((u - 0.75) / 0.0032) ** 2));
+      const seamDip = seamCenter * 5.2 + seamQ * 2.4;
+      heights[i2] = fineGrain * 0.19 + coarse * 0.44 - seamDip;
 
-      // Dual tyre-track rubber deposits along left & right racing lanes
+      // Dual tyre-track rubber deposits along left & right racing lanes (specular polished tarmac!)
       const groove =
         Math.exp(-(((u - 0.27) / 0.095) ** 2)) +
         Math.exp(-(((u - 0.73) / 0.095) ** 2));
@@ -507,12 +534,20 @@ function makeAsphaltTextures(mode = "dry") {
         ? Math.max(0, Math.min(1, (puddleNoise - 0.14) / 0.85))
         : 0;
 
-      const base = (winter ? 54 : wet ? 28 : 43) + fineGrain * 0.46 + coarse * 0.42 - groove * 12.5;
+      const quartzSpark = rnd() > 0.988 ? 8 : 0;
+      const base =
+        (winter ? 56 : wet ? 27 : 44) +
+        fineGrain * 0.32 +
+        coarse * 0.42 +
+        quartzSpark -
+        groove * 14.0 -
+        seamCenter * 10.0 -
+        seamQ * 5.0;
       const edgeFrost = winter
         ? Math.max(0, 1 - Math.min(u, 1 - u) / 0.13) * (0.76 + rnd() * 0.24)
         : 0;
 
-      let r = Math.max(14, Math.min(96, base - puddleDepth * 14));
+      let r = Math.max(14, Math.min(104, base - puddleDepth * 14));
       let g = r + (winter ? 4 : wet ? 3 : 2);
       let b = r + (winter ? 10 : wet ? 8 : 5);
       if (edgeFrost > 0.01) {
@@ -526,10 +561,10 @@ function makeAsphaltTextures(mode = "dry") {
       aImg.data[idx + 2] = b;
       aImg.data[idx + 3] = 255;
 
-      // Wet puddles drop roughness cleanly to ~46 while damp coarse tarmac stays ~174 (sleek damp pools, no zebra spots!)
+      // Balanced specular contrast: subtle tire-polished sheen without washing out lane lines in direct sun!
       const roughVal = wet
-        ? Math.max(46, Math.min(206, 174 - puddleDepth * 124 - groove * 20 + fineGrain * 0.45))
-        : Math.max(72, Math.min(242, (winter ? 204 : 216) - groove * 28 + fineGrain * 0.5));
+        ? Math.max(42, Math.min(200, 168 - puddleDepth * 124 - groove * 24 + fineGrain * 0.45))
+        : Math.max(158, Math.min(242, (winter ? 214 : 226) - groove * 50 - seamCenter * 14 + fineGrain * 0.45));
       rImg.data[idx] = rImg.data[idx + 1] = rImg.data[idx + 2] = roughVal;
       rImg.data[idx + 3] = 255;
     }
@@ -541,8 +576,8 @@ function makeAsphaltTextures(mode = "dry") {
     for (let x = 0; x < size; x++) {
       const xm = (x - 1 + size) % size;
       const xp = (x + 1) % size;
-      const dx = (heights[y * size + xm] - heights[y * size + xp]) * 0.11;
-      const dy = (heights[ym * size + x] - heights[yp * size + x]) * 0.11;
+      const dx = (heights[y * size + xm] - heights[y * size + xp]) * 0.30;
+      const dy = (heights[ym * size + x] - heights[yp * size + x]) * 0.30;
       const len = Math.hypot(dx, dy, 1);
       const idx = (y * size + x) * 4;
       nImg.data[idx] = Math.round(((dx / len) * 0.5 + 0.5) * 255);
@@ -583,14 +618,24 @@ function makeAsphaltTextures(mode = "dry") {
     aCtx.stroke();
   }
 
-  // Weathered motorsport edge lines & dashed lane markers
-  aCtx.fillStyle = "rgba(244, 244, 240, 0.90)";
-  aCtx.fillRect(20, 0, 18, size);
-  aCtx.fillRect(size - 38, 0, 18, size);
-  for (let chip = 0; chip < 34; chip++) {
-    aCtx.fillStyle = "rgba(38,42,48,0.48)";
-    aCtx.fillRect(20, rnd() * size, 18, 4 + rnd() * 12);
-    aCtx.fillRect(size - 38, rnd() * size, 18, 4 + rnd() * 12);
+  // Weathered motorsport edge lines & dashed lane markers (high-contrast thermoplastic paint!)
+  aCtx.fillStyle = "rgba(248, 248, 244, 0.95)";
+  aCtx.fillRect(18, 0, 20, size);
+  aCtx.fillRect(size - 38, 0, 20, size);
+  // Subtle dark tar curb-edge seal right beside outer lines
+  aCtx.fillStyle = "rgba(18, 20, 24, 0.42)";
+  aCtx.fillRect(8, 0, 10, size);
+  aCtx.fillRect(size - 18, 0, 10, size);
+  for (let chip = 0; chip < 28; chip++) {
+    aCtx.fillStyle = "rgba(38,42,48,0.42)";
+    aCtx.fillRect(18, rnd() * size, 20, 3 + rnd() * 10);
+    aCtx.fillRect(size - 38, rnd() * size, 20, 3 + rnd() * 10);
+  }
+  // Longitudinal rubber braking-marbles streaks inside racing lines
+  aCtx.fillStyle = "rgba(16, 18, 22, 0.18)";
+  for (let st = 0; st < 18; st++) {
+    const sx = (st % 2 === 0 ? 0.24 : 0.70) * size + (rnd() - 0.5) * 70;
+    aCtx.fillRect(sx, rnd() * size, 6 + rnd() * 14, 70 + rnd() * 160);
   }
 
   aCtx.fillStyle = winter ? "rgba(235, 244, 255, 0.78)" : "rgba(255, 198, 92, 0.76)";
@@ -1215,6 +1260,7 @@ let roadMeshRef = null;
 let plazaMeshRefs = [];
 let brakingLineMesh = null;
 let festivalFlags = [];
+let breakawayProps = new Map();
 let canopyShadowMeshes = [];
 let startLightMeshes = [];
 let paddockSpots = [];
@@ -1508,9 +1554,22 @@ export function getTrackMapPoints(trackId = "nurburgring") {
     rz: pl.rz / span,
     yaw: pl.yaw,
   }));
+  const driftZones = (net.driftZones || []).map((dz) => {
+    const pts = [];
+    const stepD = 6;
+    const endD = Math.min(L - 1, dz.endD);
+    for (let d = Math.max(0, dz.startD); d <= endD; d += stepD) {
+      pts.push([(net.ptsX[d] - minX + ox) / span, (net.ptsZ[d] - minZ + oz) / span]);
+    }
+    if (endD > dz.startD) {
+      pts.push([(net.ptsX[endD] - minX + ox) / span, (net.ptsZ[endD] - minZ + oz) / span]);
+    }
+    return { id: dz.id, name: dz.name, pts };
+  });
   const entry = {
     poly,
     plazas,
+    driftZones,
     projectWorld(wx, wz, psi = 0) {
       return {
         nx: (wx - minX + ox) / span,
@@ -1787,7 +1846,7 @@ function addSkidQuadWorld(wPos, dirX, dirZ) {
   const rz = dirX * 0.145;
   const fx = dirX * 0.56;
   const fz = dirZ * 0.56;
-  const y = wPos.y + 0.028;
+  const y = wPos.y + 0.046;
   const verts = [
     [wPos.x - fx - rx, y, wPos.z - fz - rz],
     [wPos.x - fx + rx, y, wPos.z - fz + rz],
@@ -2203,7 +2262,7 @@ function applyLightingAndRoadSurface(track) {
     hemiLight.groundColor.setHex(0x28211b);
     hemiLight.intensity = 1.32;
     sunLight.color.setHex(0xd0e2ff);
-    sunLight.intensity = 1.65;
+    sunLight.intensity = 1.05;
     fillLight.color.setHex(0xffab56);
     fillLight.intensity = 0.96;
     skyUniforms.sunDir.value.set(0.35, 0.34, -0.87).normalize();
@@ -2398,6 +2457,18 @@ function applyLightingAndRoadSurface(track) {
     renderer.toneMappingExposure = 0.99;
   }
 
+  if (bloomPass && !studioStageActive) {
+    if (isNight) {
+      bloomPass.threshold = 1.65;
+      bloomPass.strength = 0.11;
+      bloomPass.radius = 0.22;
+    } else {
+      bloomPass.threshold = 3.25;
+      bloomPass.strength = 0.04;
+      bloomPass.radius = 0.16;
+    }
+  }
+
   if (roadMeshRef) {
     const roadTex =
       isWet || isNight
@@ -2412,9 +2483,10 @@ function applyLightingAndRoadSurface(track) {
       roadMat.map = roadTex.map;
       roadMat.roughnessMap = roadTex.roughnessMap;
       roadMat.normalMap = roadTex.normalMap;
-      roadMat.roughness = isWet ? 0.42 : isNight ? 0.54 : isWinter ? 0.86 : 0.88;
-      roadMat.metalness = isWet ? 0.22 : isNight ? 0.14 : 0.05;
-      roadMat.envMapIntensity = isWet ? 1.38 : isNight ? 1.06 : 0.54;
+      roadMat.normalScale.set(0.34, 0.34);
+      roadMat.roughness = isWet ? 0.38 : isNight ? 0.56 : isWinter ? 0.80 : 0.80;
+      roadMat.metalness = isWet ? 0.24 : isNight ? 0.14 : 0.04;
+      roadMat.envMapIntensity = isWet ? 1.42 : isNight ? 1.08 : 0.58;
       roadMat.needsUpdate = true;
     }
     for (const pm of plazaMeshRefs) {
@@ -2599,6 +2671,7 @@ export function setTrack(trackId = "nurburgring") {
   const isWinter = track.season === "winter-snow";
   const isDay = track.season === "horizon-day";
   const isDesert = track.season === "desert-canyon";
+  const isSunset = track.season === "golden-sunset";
 
   clearSkidMarks();
   disposeGroup(trackGroup);
@@ -2609,6 +2682,7 @@ export function setTrack(trackId = "nurburgring") {
   plazaMeshRefs = [];
   brakingLineMesh = null;
   festivalFlags = [];
+  breakawayProps = new Map();
   canopyShadowMeshes = [];
   startLightMeshes = [];
   paddockSpots = [];
@@ -2800,15 +2874,30 @@ export function setTrack(trackId = "nurburgring") {
     const waterMesh = new T.Mesh(
       new T.PlaneGeometry(2400, 4800),
       new T.MeshStandardMaterial({
-        color: isWinter ? 0x9ec5e6 : isSakura ? 0x266c96 : isDay ? 0x26648e : 0x1b4c6e,
-        roughness: 0.16,
-        metalness: 0.58,
-        envMapIntensity: 1.2,
+        color: isWinter ? 0x9ec5e6 : isSakura ? 0x266c96 : isSunset ? 0x1d4d6e : isDay ? 0x26648e : 0x1b4c6e,
+        roughness: 0.18,
+        metalness: 0.56,
+        envMapIntensity: 1.15,
       }),
     );
     waterMesh.rotation.x = -Math.PI / 2;
-    waterMesh.position.set(minX - 1340, -14, cz);
+    waterMesh.position.set(minX - 1340, isSunset ? -8.5 : -14, cz);
     trackGroup.add(waterMesh);
+    if (isSunset) {
+      // Golden Pacific ocean horizon visible along the seaward coastal cliffs!
+      const coastalBay = new T.Mesh(
+        new T.PlaneGeometry(2200, 4200),
+        new T.MeshStandardMaterial({
+          color: 0x1b5274,
+          roughness: 0.16,
+          metalness: 0.62,
+          envMapIntensity: 1.25,
+        }),
+      );
+      coastalBay.rotation.x = -Math.PI / 2;
+      coastalBay.position.set(minX - 1155, -7.8, cz - 120);
+      trackGroup.add(coastalBay);
+    }
   }
 
   // 2. VARIABLE-WIDTH BANKED & ELEVATED MICRO-AGGREGATE ASPHALT ROAD MESH + MACRO ANTI-TILING WEAR
@@ -2841,32 +2930,57 @@ export function setTrack(trackId = "nurburgring") {
     };
   }
   {
+    // 7-Vertex Crowned 3D Motorsport Road + Paved Shoulder Apron (realistic camber, specular roll-off & shoulder blend!)
     const pos = [];
     const uv = [];
+    const col = [];
     const idx = [];
+    const cols = 7;
+    const cAsph = new T.Color(0xffffff);
+    const cApron = new T.Color(
+      isWinter ? 0xd0dfee : isDesert ? 0xcda47a : isNight ? 0x5c6676 : isEifel ? 0x7b8075 : 0x84877d,
+    );
     for (let i = 0; i <= trackLength; i++) {
       const rh = roadHalfArr[i] || rHalf;
-      const pL = point(i, -rh - 0.18, 0);
-      const pR = point(i, rh + 0.18, 0);
-      pos.push(pL.x, pL.y, pL.z, pR.x, pR.y, pR.z);
+      const thL = !!inPlazaThroat(track, i, -1);
+      const thR = !!inPlazaThroat(track, i, 1);
+      const xs = [-rh - 1.35, -rh - 0.12, -rh * 0.48, 0, rh * 0.48, rh + 0.12, rh + 1.35];
+      const ys = [thL ? -0.022 : -0.048, -0.004, 0.022, 0.034, 0.022, -0.004, thR ? -0.022 : -0.048];
+      const us = [-0.08, 0.0, 0.26, 0.5, 0.74, 1.0, 1.08];
       const vCoord = i / 10;
-      uv.push(0, vCoord, 1, vCoord);
-      const a = i * 2;
-      if (i < trackLength) idx.push(a, a + 1, a + 2, a + 1, a + 3, a + 2);
+      const row = i * cols;
+      for (let j = 0; j < cols; j++) {
+        const pt = point(i, xs[j], ys[j]);
+        pos.push(pt.x, pt.y, pt.z);
+        uv.push(us[j], vCoord);
+        const cV = j === 0 || j === cols - 1 ? cApron : cAsph;
+        col.push(cV.r, cV.g, cV.b);
+      }
+      if (i < trackLength) {
+        for (let j = 0; j < cols - 1; j++) {
+          const a = row + j;
+          const b = a + 1;
+          const c = row + cols + j;
+          const d = c + 1;
+          idx.push(a, b, c, b, d, c);
+        }
+      }
     }
     const geo = new T.BufferGeometry();
     geo.setAttribute("position", new T.Float32BufferAttribute(pos, 3));
     geo.setAttribute("uv", new T.Float32BufferAttribute(uv, 2));
+    geo.setAttribute("color", new T.Float32BufferAttribute(col, 3));
     geo.setIndex(idx);
     geo.computeVertexNormals();
     const roadMat = new T.MeshStandardMaterial({
+      vertexColors: true,
       map: roadTex.map,
       roughnessMap: roadTex.roughnessMap,
       normalMap: roadTex.normalMap,
-      normalScale: new T.Vector2(0.14, 0.14),
-      roughness: isWetNow ? 0.42 : isNight ? 0.54 : isWinter ? 0.86 : 0.9,
-      metalness: isWetNow ? 0.22 : isNight ? 0.16 : 0.05,
-      envMapIntensity: isWetNow ? 1.38 : isNight ? 1.08 : 0.52,
+      normalScale: new T.Vector2(0.34, 0.34),
+      roughness: isWetNow ? 0.38 : isNight ? 0.56 : isWinter ? 0.80 : 0.80,
+      metalness: isWetNow ? 0.24 : isNight ? 0.14 : 0.04,
+      envMapIntensity: isWetNow ? 1.42 : isNight ? 1.08 : 0.58,
     });
     applyAsphaltMacroBreakup(roadMat);
     roadMeshRef = new T.Mesh(geo, roadMat);
@@ -3045,12 +3159,12 @@ export function setTrack(trackId = "nurburgring") {
     for (let i = 0; i <= trackLength; i += 2) {
       const rh = roadHalfArr[i] || rHalf;
       const wh = Math.max(wHalf, rh + 5.2);
-      const offsets = [rh + 0.14, rh + 1.8, wh + 0.5, wh + 7.5, wh + 24.0];
+      const offsets = [rh + 1.28, rh + 2.6, wh + 0.5, wh + 7.5, wh + 24.0];
       const inThroat = !!inPlazaThroat(track, i, side);
       const row = (i / 2) * nOff;
       for (let j = 0; j < nOff; j++) {
         const x = side * offsets[j];
-        const pGround = j <= 1 ? point(i, x, j === 0 ? -0.02 : -0.06) : pointOnGround(i, x, j === 2 ? -0.10 : -0.04);
+        const pGround = j <= 1 ? point(i, x, j === 0 ? -0.048 : -0.085) : pointOnGround(i, x, j === 2 ? -0.10 : -0.04);
         pos.push(pGround.x, inThroat ? pGround.y - 0.18 : pGround.y, pGround.z);
         const cMix = j === 0 ? cEdge : j <= 2 ? cShoulder : cVerge;
         col.push(cMix.r, cMix.g, cMix.b);
@@ -3103,7 +3217,7 @@ export function setTrack(trackId = "nurburgring") {
         Math.min(rHalf - 1.5, -Math.sign(bNow) * Math.min(3.3, Math.abs(bNow) * 1.4)),
       );
       const slope = Math.atan2(elevAt(i + 2) - elevAt(i - 2), 4);
-      dummyLine.position.copy(point(i, lineX, 0.036));
+      dummyLine.position.copy(point(i, lineX, 0.048));
       dummyLine.rotation.set(slope, -yaw(i), -bankAt(i), "YXZ");
       dummyLine.scale.set(1.05, 1, 1.3);
       dummyLine.updateMatrix();
@@ -3139,7 +3253,7 @@ export function setTrack(trackId = "nurburgring") {
     map.get(geo).push([dummy.matrix.clone(), new T.Color(color)]);
   }
 
-  const isNaturalRoad = isEifel || isSakura || isWinter || isDay || isDesert;
+  const isNaturalRoad = isEifel || isSakura || isWinter || isDay || isDesert || isSunset;
   const archTex = isEifel
     ? nurbSignTex
     : isNight
@@ -3148,7 +3262,10 @@ export function setTrack(trackId = "nurburgring") {
         ? desertSignTex
         : festivalSignTex;
 
-  // 3D BRIDGES, ILLUMINATED TUNNELS, CHECKPOINT GATES & SCENIC VISTAS (Persistent core structures!)
+  // 3D BRIDGES, ILLUMINATED TUNNELS, CHECKPOINT GATES & SCENIC VISTAS (1:1 synced with net.sceneryPlan!)
+  const plan = net.sceneryPlan;
+  const gPos = (wx, wz, yOff = 0) => V(wx, sampleTerrainMeshHeight(wx, wz) + yOff, wz);
+
   for (const [bStart, bEnd] of track.bridges || []) {
     const bridgeColor = isSakura ? 0xc8241b : isDay ? 0x8f887d : isDesert ? 0x9b5a3c : 0x5c6674;
     for (let d = bStart; d <= bEnd; d += 5) {
@@ -3156,17 +3273,18 @@ export function setTrack(trackId = "nurburgring") {
       const sl = Math.atan2(elevAt(d + 2) - elevAt(d - 2), 4);
       const spanProg = (d - bStart) / Math.max(1, bEnd - bStart);
       const archH = Math.sin(spanProg * Math.PI) * (isSakura ? 11.5 : 7.5);
+      const rhB = Math.max(rHalf, roadHalfArr[d % trackLength] || rHalf);
       for (const s of [-1, 1]) {
-        put(sharedBox, bridgeColor, point(d, s * (rHalf + 0.9), 0.72), 0.45, 1.45, 5.2, a, 0, false, sl);
+        put(sharedBox, bridgeColor, point(d, s * (rhB + 1.05), 0.72), 0.56, 1.45, 5.2, a, 0, false, sl);
         if ((d - bStart) % 15 === 0) {
-          put(sharedBox, 0x3b434f, point(d, s * (rHalf + 1.15), -11.5), 1.35, 24.0, 1.8, a);
+          put(sharedBox, 0x3b434f, point(d, s * (rhB + 1.25), -11.5), 1.35, 24.0, 1.8, a);
         }
         if (archH > 1.2 && (d - bStart) % 10 === 0) {
-          put(sharedBox, bridgeColor, point(d, s * (rHalf + 1.05), archH * 0.5 + 1.0), 0.36, archH, 0.36, a);
+          put(sharedBox, bridgeColor, point(d, s * (rhB + 1.15), archH * 0.5 + 1.0), 0.36, archH, 0.36, a);
         }
       }
       if (archH > 3.2 && (d - bStart) % 20 === 0) {
-        put(sharedBox, bridgeColor, point(d, 0, archH + 1.1), rHalf * 2 + 2.5, 0.45, 0.5, a);
+        put(sharedBox, bridgeColor, point(d, 0, archH + 1.1), rhB * 2 + 2.7, 0.45, 0.5, a);
       }
     }
   }
@@ -3177,12 +3295,13 @@ export function setTrack(trackId = "nurburgring") {
     for (let d = tStart; d <= tEnd; d += 8) {
       const a = yaw(d);
       const sl = Math.atan2(elevAt(d + 2) - elevAt(d - 2), 4);
+      const rhT = Math.max(rHalf, roadHalfArr[d % trackLength] || rHalf);
       for (const s of [-1, 1]) {
-        put(sharedBox, wallCol, point(d, s * (rHalf + 1.75), 3.6), 1.1, 7.6, 8.3, a, 0, false, sl);
+        put(sharedBox, wallCol, point(d, s * (rhT + 1.75), 3.6), 1.1, 7.6, 8.3, a, 0, false, sl);
         // Chamfered tunnel haunch ribs
-        put(sharedBox, wallCol, point(d, s * (rHalf + 0.3), 7.25), 3.0, 0.85, 8.3, a, s * 0.42, false, sl);
+        put(sharedBox, wallCol, point(d, s * (rhT + 0.3), 7.25), 3.0, 0.85, 8.3, a, s * 0.42, false, sl);
       }
-      put(sharedBox, wallCol, point(d, 0, 7.95), rHalf * 2 + 2.2, 0.95, 8.3, a, 0, false, sl);
+      put(sharedBox, wallCol, point(d, 0, 7.95), rhT * 2 + 2.2, 0.95, 8.3, a, 0, false, sl);
       if ((d - tStart) % 16 === 0) {
         put(sharedBox, stripCol, point(d, 0, 7.4), 3.2, 0.14, 2.2, a, 0, true, sl);
       }
@@ -3190,21 +3309,22 @@ export function setTrack(trackId = "nurburgring") {
     // Massive concrete portal lintels at tunnel entry & exit
     for (const dPort of [tStart, tEnd]) {
       const a = yaw(dPort);
-      put(sharedBox, 0x3b424d, point(dPort, 0, 9.2), rHalf * 2 + 6.4, 2.2, 1.4, a);
+      const rhP = Math.max(rHalf, roadHalfArr[dPort % trackLength] || rHalf);
+      put(sharedBox, 0x3b424d, point(dPort, 0, 9.2), rhP * 2 + 6.4, 2.2, 1.4, a);
     }
   }
 
-  // Sequential Sector Checkpoint Timing Gantries (25%, 50%, 75%)
-  for (let cp = 1; cp < CHECKPOINTS_PER_LAP; cp++) {
-    const dCp = Math.round((cp / CHECKPOINTS_PER_LAP) * trackLength);
-    if (inTunnel(track, dCp)) continue;
-    const a = yaw(dCp);
+  // Sequential Sector Checkpoint Timing Gantries (1:1 synced with plan.checkpointGantries!)
+  for (const cg of plan.checkpointGantries) {
+    const dCp = cg.d;
+    const a = cg.yaw;
+    const rhCp = cg.rh;
     for (const s of [-1, 1]) {
-      put(sharedBox, 0x20252f, point(dCp, s * (rHalf + 1.9), 3.8), 0.44, 7.6, 0.44, a);
-      put(sharedBox, 0x55dfff, point(dCp, s * (rHalf + 1.65), 3.8), 0.14, 5.4, 0.14, a, 0, true);
+      put(sharedBox, 0x20252f, point(dCp, s * (rhCp + 1.9), 3.8), 0.44, 7.6, 0.44, a);
+      put(sharedBox, 0x55dfff, point(dCp, s * (rhCp + 1.65), 3.8), 0.14, 5.4, 0.14, a, 0, true);
     }
     const cpBoard = new T.Mesh(
-      new T.BoxGeometry(rHalf * 2 + 4.0, 0.92, 0.42),
+      new T.BoxGeometry(rhCp * 2 + 4.0, 0.92, 0.42),
       new T.MeshStandardMaterial({ map: checkpointSignTex, roughness: 0.35, metalness: 0.3 }),
     );
     cpBoard.position.copy(point(dCp, 0, 7.25));
@@ -3212,47 +3332,73 @@ export function setTrack(trackId = "nurburgring") {
     trackGroup.add(cpBoard);
   }
 
-  // Scenic Viewpoint Overlook Decks & Horizon Beacons
-  for (const vista of track.vistas || []) {
-    const vx = vista.x || 0;
-    const vp = pointOnGround(vista.d, vx, 0);
-    const a = yaw(vista.d);
-    if (Math.abs(vx) > rHalf + 4) {
-      put(sharedBox, 0x2b303a, vp.clone().add(V(0, 0.2, 0)), 8.5, 0.4, 6.0, a);
-      put(sharedBox, 0xff4938, vp.clone().add(V(0, 3.4, 0)), 0.18, 6.2, 0.18, a, 0, true);
-    }
+  // Scenic Viewpoint Overlook Decks & Horizon Beacons (1:1 synced with plan.vistaDecks!)
+  for (const vd of plan.vistaDecks) {
+    const vp = gPos(vd.wx, vd.wz, 0);
+    put(sharedBox, 0x2b303a, vp.clone().add(V(0, 0.2, 0)), 8.5, 0.4, 6.0, vd.yaw);
+    put(sharedBox, 0xff4938, vp.clone().add(V(0, 3.4, 0)), 0.18, 6.2, 0.18, vd.yaw, 0, true);
   }
 
-  // Playable On-Map Drift Zone Entry/Exit Feather Flags, Tarmac Chevrons & Plaza Perimeter Hardware
+  // Playable On-Map Drift Zone Entry/Exit Feather Flags (Breakaway 3D Groups!) & Tarmac Chevrons
+  const registerBreakaway = (colId, group, wx, wz, baseRotY) => {
+    const key = colId >= 0 ? colId : `p_${Math.round(wx)}_${Math.round(wz)}`;
+    breakawayProps.set(key, {
+      group,
+      basePos: group.position.clone(),
+      baseRotY,
+      wx,
+      wz,
+      active: false,
+      vx: 0,
+      vy: 0,
+      vz: 0,
+      avx: 0,
+      avz: 0,
+      rx: 0,
+      rz: 0,
+      timer: 0,
+    });
+  };
+  const poleMatShared = new T.MeshStandardMaterial({ color: 0x262e3a, roughness: 0.45, metalness: 0.55 });
+  const signPostGeo = new T.BoxGeometry(0.10, 1.4, 0.10);
+  const flagPoleGeo = new T.CylinderGeometry(0.055, 0.065, 6.4, 6);
+
+  for (const df of plan.driftZoneFlags || []) {
+    const bp = point(df.d, df.side * (df.rh + 1.55), 0);
+    const gProp = new T.Group();
+    gProp.position.copy(bp);
+    gProp.rotation.y = -df.yaw;
+    const pole = new T.Mesh(flagPoleGeo, poleMatShared);
+    pole.position.y = 3.2;
+    gProp.add(pole);
+    const dzFlag = new T.Mesh(
+      new T.PlaneGeometry(1.15, 3.2, 1, 4),
+      new T.MeshStandardMaterial({
+        color: df.isEntry ? 0xff4938 : 0xfacc15,
+        emissive: df.isEntry ? 0x66120a : 0x523b04,
+        emissiveIntensity: 0.45,
+        roughness: 0.45,
+        side: T.DoubleSide,
+      }),
+    );
+    dzFlag.position.set(0, 5.1, 0);
+    dzFlag.rotation.y = Math.PI / 2;
+    dzFlag.userData.phase = df.d * 0.19 + df.side;
+    gProp.add(dzFlag);
+    trackGroup.add(gProp);
+    festivalFlags.push(dzFlag);
+    registerBreakaway(df.colId, gProp, df.wx, df.wz, -df.yaw);
+  }
   for (const dz of net.driftZones || []) {
     for (const [dGate, isEntry] of [[dz.startD, true], [dz.endD, false]]) {
       const a = yaw(dGate);
       const rh = roadHalfArr[dGate % trackLength] || rHalf;
-      for (const s of [-1, 1]) {
-        const bp = point(dGate, s * (rh + 1.4), 0);
-        put(sharedCyl, 0x202630, bp.clone().add(V(0, 3.6, 0)), 0.12, 7.2, 0.12, a);
-        const dzFlag = new T.Mesh(
-          new T.PlaneGeometry(1.15, 3.2, 1, 4),
-          new T.MeshStandardMaterial({
-            color: isEntry ? 0xff4938 : 0xfacc15,
-            emissive: isEntry ? 0x66120a : 0x523b04,
-            emissiveIntensity: 0.45,
-            roughness: 0.45,
-            side: T.DoubleSide,
-          }),
-        );
-        dzFlag.position.copy(bp.clone().add(V(0, 5.2, 0)));
-        dzFlag.rotation.y = -a + Math.PI / 2;
-        dzFlag.userData.phase = dGate * 0.19 + s;
-        trackGroup.add(dzFlag);
-        festivalFlags.push(dzFlag);
-      }
       // Crisp entry/exit tarmac stripes
       for (let k = -4; k <= 4; k++) {
         put(
           sharedBox,
           isEntry ? 0xff4938 : 0xfacc15,
-          point(dGate, k * (rh * 0.21), 0.032),
+          point(dGate, k * (rh * 0.21), 0.044),
           1.05,
           0.015,
           1.65,
@@ -3265,128 +3411,299 @@ export function setTrack(trackId = "nurburgring") {
     }
   }
 
-  for (const pl of net.plazas || []) {
-    // Tire-stack outer barriers & floodlight masts on the 3 outer edges (keeping road-side throat 100% open!)
-    const outerSide = pl.side;
-    const toWorld = (lx, lz, yOff = 0) =>
-      V(
-        pl.cx + lx * pl.cosA - lz * pl.sinA,
-        pl.elev + yOff,
-        pl.cz + lx * pl.sinA + lz * pl.cosA,
-      );
-    for (let lz = -pl.rz + 4; lz <= pl.rz - 4; lz += 6) {
-      put(sharedCyl, Math.abs(lz) % 12 < 6 ? 0xff4938 : 0xf4f4f2, toWorld(outerSide * (pl.rx + 1.4), lz, 0.44), 0.92, 0.88, 0.92, pl.yaw);
-    }
-    for (const endZ of [-1, 1]) {
-      for (let lx = -pl.rx + 8; lx <= pl.rx - 4; lx += 7) {
-        if (Math.sign(lx) === -outerSide && Math.abs(lx) > pl.rx - 14) continue;
-        put(sharedCyl, Math.abs(lx) % 14 < 7 ? 0xff4938 : 0xf4f4f2, toWorld(lx, endZ * (pl.rz + 1.4), 0.44), 0.92, 0.88, 0.92, pl.yaw);
-      }
-    }
-    // 4 tall stadium floodlight masts around plaza perimeter
-    for (const endZ of [-1, 1]) {
-      const mPos = toWorld(outerSide * (pl.rx + 3.2), endZ * (pl.rz - 2), 0);
-      put(sharedCyl, 0x3b4452, mPos.clone().add(V(0, 7.2, 0)), 0.28, 14.4, 0.28, pl.yaw);
-      put(sharedBox, 0xfff4d6, mPos.clone().add(V(0, 14.2, 0)), 2.8, 0.72, 0.55, pl.yaw, 0, true);
-    }
-    // Festival paddock canopy / Touge pavilion on outer far edge
-    const pavPos = toWorld(outerSide * (pl.rx + 10.5), 0, 0);
-    put(sharedBox, isSakura ? 0x5c3c28 : 0x252c38, pavPos.clone().add(V(0, 2.6, 0)), 9.5, 5.2, 18.0, pl.yaw);
-    put(sharedBox, isSakura ? 0xc8241b : 0xff4938, pavPos.clone().add(V(0, 5.6, 0)), 11.2, 0.7, 20.0, pl.yaw);
+  // Plaza Perimeter Tire Stacks, Floodlight Masts & Outer Pavilions (1:1 synced with plan!)
+  for (const ts of plan.plazaTireStacks) {
+    put(sharedCyl, ts.color, V(ts.wx, ts.elev + 0.44, ts.wz), 0.92, 0.88, 0.92, ts.yaw);
+  }
+  for (const fm of plan.plazaMasts) {
+    const mPos = V(fm.wx, fm.elev, fm.wz);
+    put(sharedCyl, 0x3b4452, mPos.clone().add(V(0, 7.2, 0)), 0.28, 14.4, 0.28, fm.yaw);
+    put(sharedBox, 0xfff4d6, mPos.clone().add(V(0, 14.2, 0)), 2.8, 0.72, 0.55, fm.yaw, 0, true);
+  }
+  for (const pv of plan.plazaPavilions) {
+    const pavPos = V(pv.wx, pv.elev, pv.wz);
+    put(sharedBox, isSakura ? 0x5c3c28 : 0x252c38, pavPos.clone().add(V(0, 2.6, 0)), pv.w, pv.h, pv.d, pv.yaw);
+    put(sharedBox, isSakura ? 0xc8241b : 0xff4938, pavPos.clone().add(V(0, 5.6, 0)), pv.w + 1.7, 0.7, pv.d + 2.0, pv.yaw);
   }
 
-  // 4. FIA RUMBLE KERBS, SELECTIVE ARMCO GUARDRAILS & STAGGERED RED/WHITE TIRE WALLS
-  for (const s of [-1, 1]) {
-    for (let i = 0; i < trackLength; i += 4) {
-      const a = yaw(i);
-      const bk = -bankAt(i);
-      const sl = Math.atan2(elevAt(i + 2) - elevAt(i - 2), 4);
-      const rh = roadHalfArr[i] || rHalf;
-      const wh = Math.max(wHalf, rh + 4.8);
-      const bVal = track.bend(i);
-      const b = Math.abs(bVal);
+  // 4. CONTINUOUS SPLINE-EXTRUDED 3D SERRATED FIA KERBS, CURVED W-BEAM/CONCRETE BARRIERS & CAT'S-EYE STUDS
+  {
+    // 4A. Single Continuous Indexed 3D Bevelled & Serrated FIA Kerb Ribbon (1 draw call, zero hairpin brick gaps!)
+    const kPos = [];
+    const kUv = [];
+    const kCol = [];
+    const kIdx = [];
+    const cRed = new T.Color(isWinter ? 0x0284c7 : 0xe12d24);
+    const cWhite = new T.Color(0xf0efe9);
+    const cTmp = new T.Color();
+    let kVertBase = 0;
 
-      // Painted FIA rumble kerbs flush along variable road edge (open cleanly across Drift Plaza throats!)
-      if (!inPlazaThroat(track, i, s) && (b > 1.02 || i < 95 || i > trackLength - 65)) {
-        put(
-          sharedBox,
-          i % 8 < 4 ? (isWinter ? 0x0284c7 : 0xff4938) : 0xf4f4f2,
-          point(i, s * (rh + 0.52), 0.032),
-          1.0,
-          0.07,
-          4.08,
-          a,
-          bk,
-          false,
-          sl,
-        );
-      }
-
-      if (!hasGuardrail(track, i, s)) continue;
-      if (inTunnel(track, i) || onBridge(track, i)) continue;
-
-      if (isNaturalRoad) {
-        // Galvanized Armco W-beam steel barrier along start/finish & steep outer bends
-        put(sharedBox, 0x3b434f, point(i, s * (wh + 0.36), 0.44), 0.12, 0.9, 0.12, a, 0, false, sl);
-        put(sharedBox, isWinter ? 0xd2deea : 0xb4bcc6, point(i, s * (wh + 0.2), 0.68), 0.09, 0.18, 4.12, a, 0, false, sl);
-        put(sharedBox, isWinter ? 0xc2d0de : 0x9aa3ae, point(i, s * (wh + 0.2), 0.42), 0.09, 0.16, 4.12, a, 0, false, sl);
-        if (isEifel && i % 12 === 0) {
-          put(sharedBox, 0x47515e, point(i, s * (wh + 1.15), 1.5), 0.08, 3.0, 0.08, a);
+    const emitKerbRun = (s, runStart, runEnd) => {
+      const len = runEnd - runStart + 1;
+      if (len < 2) return;
+      for (let k = 0; k < len; k++) {
+        const i = runStart + k;
+        const dm = i % trackLength;
+        const rh = roadHalfArr[dm] || rHalf;
+        const bAbs = Math.abs(track.bend(dm));
+        const endTaper = k === 0 || k === len - 1 ? 0.12 : 1.0;
+        const serrate = k % 2 === 0 ? 0.012 : -0.006;
+        const isRed = Math.floor(i / 2) % 2 === 0;
+        const scuff = bAbs > 1.38 ? 0.80 : 0.94;
+        const offs = [rh - 0.04, rh + 0.28, rh + 0.98, rh + 1.16];
+        const ys = [0.004, (0.062 + serrate) * endTaper, (0.066 + serrate * 0.5) * endTaper, -0.044];
+        const order = s > 0 ? [0, 1, 2, 3] : [3, 2, 1, 0];
+        for (let m = 0; m < 4; m++) {
+          const oi = order[m];
+          const p = point(dm, s * offs[oi], ys[oi]);
+          kPos.push(p.x, p.y, p.z);
+          kUv.push(oi / 3, k * 0.5);
+          cTmp.copy(isRed ? cRed : cWhite);
+          if (oi <= 1) cTmp.multiplyScalar(scuff);
+          else if (oi === 3) cTmp.multiplyScalar(0.72);
+          kCol.push(cTmp.r, cTmp.g, cTmp.b);
         }
-      } else {
-        put(sharedBox, isNight ? 0x414b5b : 0x84898f, point(i, s * (wh + 0.25), 0.48), 0.54, 0.96, 4.12, a, 0, false, sl);
-        put(sharedBox, isNight ? 0x2b3340 : 0x5c6168, point(i, s * (wh + 0.2), 0.16), 0.68, 0.3, 4.12, a, 0, false, sl);
-      }
-
-      if (i % 8 === 0 && (isNight || isWinter || b > 1.32)) {
-        put(
-          sharedBox,
-          b > 1.45 ? 0xff4938 : s > 0 ? 0x55dfff : 0xf4f4f2,
-          point(i, s * (wh + 0.1), 0.78),
-          0.08,
-          0.12,
-          0.32,
-          a,
-          0,
-          true,
-        );
-      }
-
-      if (b > 1.48 && i % 8 === 0) {
-        const outSide = bVal > 0 ? -1 : 1;
-        if (s === outSide) {
-          const tCol = isEifel ? (i % 16 === 0 ? 0xff4938 : 0xf4f4f2) : i % 16 === 0 ? 0x2a2f38 : 0x181c22;
-          put(sharedCyl, tCol, point(i, s * (wh + 0.95), 0.42), 0.85, 0.84, 0.85, a);
-          if (isEifel) {
-            put(sharedCyl, 0x1c2026, point(i + 2, s * (wh + 1.55), 0.42), 0.85, 0.84, 0.85, a);
+        if (k < len - 1) {
+          const r0 = kVertBase + k * 4;
+          const r1 = r0 + 4;
+          for (let j = 0; j < 3; j++) {
+            kIdx.push(r0 + j, r0 + j + 1, r1 + j, r0 + j + 1, r1 + j + 1, r1 + j);
           }
         }
       }
-    }
-  }
+      kVertBase += len * 4;
+    };
 
-  // Yellow/Black Corner Chevron Signs on outside of sharp bends
-  for (let i = 40; i < trackLength - 40; i += 24) {
-    const bVal = track.bend(i);
-    if (Math.abs(bVal) > 1.4) {
-      const outSide = bVal > 0 ? -1 : 1;
-      const a = yaw(i);
-      const chevronMesh = new T.Mesh(
-        new T.BoxGeometry(2.2, 0.85, 0.08),
+    for (const s of [-1, 1]) {
+      let inRun = false;
+      let runStart = 0;
+      for (let i = 0; i <= trackLength; i++) {
+        const dm = i % trackLength;
+        const active =
+          i < trackLength &&
+          !inPlazaThroat(track, dm, s) &&
+          (Math.abs(track.bend(dm)) > 0.94 || dm < 95 || dm > trackLength - 65);
+        if (active && !inRun) {
+          inRun = true;
+          runStart = i;
+        } else if (!active && inRun) {
+          emitKerbRun(s, runStart, i - 1);
+          inRun = false;
+        }
+      }
+    }
+    if (kPos.length) {
+      const kGeo = new T.BufferGeometry();
+      kGeo.setAttribute("position", new T.Float32BufferAttribute(kPos, 3));
+      kGeo.setAttribute("uv", new T.Float32BufferAttribute(kUv, 2));
+      kGeo.setAttribute("color", new T.Float32BufferAttribute(kCol, 3));
+      kGeo.setIndex(kIdx);
+      kGeo.computeVertexNormals();
+      const kMesh = new T.Mesh(
+        kGeo,
         new T.MeshStandardMaterial({
-          map: bVal > 0 ? chevronRightTex : chevronLeftTex,
-          roughness: 0.35,
-          metalness: 0.1,
+          vertexColors: true,
+          map: concreteTex,
+          roughness: 0.62,
+          metalness: 0.05,
         }),
       );
-      chevronMesh.position.copy(point(i, outSide * (wHalf + 0.65), 1.55));
-      chevronMesh.rotation.y = -a;
-      trackGroup.add(chevronMesh);
-      put(sharedBox, 0x3b4452, point(i, outSide * (wHalf + 0.65), 0.72), 0.1, 1.4, 0.1, a);
+      kMesh.receiveShadow = true;
+      trackGroup.add(kMesh);
+    }
+
+    // 4B. Continuous 1m-Sampled Extruded 3D W-Beam Armco Steel / Concrete Jersey Barriers (1 draw call, zero gaps!)
+    const bPos = [];
+    const bUv = [];
+    const bCol = [];
+    const bIdx = [];
+    let bVertBase = 0;
+    const armcoProf = [
+      [0.26, 0.78, 0.74],
+      [0.14, 0.70, 1.00],
+      [0.23, 0.56, 0.52],
+      [0.14, 0.42, 0.96],
+      [0.26, 0.34, 0.68],
+    ];
+    const jerseyProf = [
+      [0.02, -0.04, 0.62],
+      [0.14, 0.24, 0.86],
+      [0.22, 0.96, 1.00],
+      [0.44, 0.96, 0.94],
+      [0.58, -0.04, 0.66],
+    ];
+    const bProf = isNaturalRoad ? armcoProf : jerseyProf;
+    const pCount = bProf.length;
+    const bBaseC = new T.Color(
+      isNaturalRoad ? (isWinter ? 0xbecad8 : 0x9aa4b0) : isNight ? 0x525d6e : 0x8d939b,
+    );
+    const bVertC = new T.Color();
+
+    const emitBarrierRun = (s, runStart, runEnd) => {
+      const len = runEnd - runStart + 1;
+      if (len < 2) return;
+      for (let k = 0; k < len; k++) {
+        const i = runStart + k;
+        const dm = i % trackLength;
+        const rh = roadHalfArr[dm] || rHalf;
+        const wh = Math.max(wHalf, rh + 4.8);
+        const boltShade = k % 3 === 0 ? 0.92 : 1.0;
+        for (let m = 0; m < pCount; m++) {
+          const p = point(dm, s * (wh + bProf[m][0]), bProf[m][1]);
+          bPos.push(p.x, p.y, p.z);
+          bUv.push(k * 0.25, m / (pCount - 1));
+          bVertC.copy(bBaseC).multiplyScalar(bProf[m][2] * boltShade);
+          bCol.push(bVertC.r, bVertC.g, bVertC.b);
+        }
+        if (k < len - 1) {
+          const r0 = bVertBase + k * pCount;
+          const r1 = r0 + pCount;
+          for (let j = 0; j < pCount - 1; j++) {
+            if (s > 0) bIdx.push(r0 + j, r0 + j + 1, r1 + j, r0 + j + 1, r1 + j + 1, r1 + j);
+            else bIdx.push(r0 + j, r1 + j, r0 + j + 1, r0 + j + 1, r1 + j, r1 + j + 1);
+          }
+        }
+      }
+      bVertBase += len * pCount;
+      // Bullnose end-cap bollards at start & end of every open guardrail run (matches solid guardrail_endcap collider!)
+      for (const dEnd of [runStart % trackLength, runEnd % trackLength]) {
+        const rhE = roadHalfArr[dEnd] || rHalf;
+        const whE = Math.max(wHalf, rhE + 4.8);
+        put(
+          sharedCyl,
+          isNaturalRoad ? 0x9aa4b2 : 0xf5b800,
+          point(dEnd, s * (whE + 0.22), 0.46),
+          0.34,
+          0.92,
+          0.34,
+          yaw(dEnd),
+        );
+      }
+    };
+
+    for (const s of [-1, 1]) {
+      let inRun = false;
+      let runStart = 0;
+      for (let i = 0; i <= trackLength; i++) {
+        const dm = i % trackLength;
+        const active =
+          i < trackLength &&
+          hasGuardrail(track, dm, s) &&
+          !inTunnel(track, dm) &&
+          !onBridge(track, dm);
+        if (active && !inRun) {
+          inRun = true;
+          runStart = i;
+        } else if (!active && inRun) {
+          emitBarrierRun(s, runStart, i - 1);
+          inRun = false;
+        }
+      }
+    }
+    if (bPos.length) {
+      const bGeo = new T.BufferGeometry();
+      bGeo.setAttribute("position", new T.Float32BufferAttribute(bPos, 3));
+      bGeo.setAttribute("uv", new T.Float32BufferAttribute(bUv, 2));
+      bGeo.setAttribute("color", new T.Float32BufferAttribute(bCol, 3));
+      bGeo.setIndex(bIdx);
+      bGeo.computeVertexNormals();
+      const bMat = isNaturalRoad
+        ? new T.MeshStandardMaterial({
+            vertexColors: true,
+            roughness: 0.44,
+            metalness: 0.62,
+            side: T.DoubleSide,
+          })
+        : new T.MeshStandardMaterial({
+            vertexColors: true,
+            map: concreteTex,
+            roughness: 0.78,
+            metalness: 0.08,
+            side: T.DoubleSide,
+          });
+      const bMesh = new T.Mesh(bGeo, bMat);
+      bMesh.castShadow = true;
+      bMesh.receiveShadow = true;
+      trackGroup.add(bMesh);
+    }
+
+    // 4C. Galvanized I-Beam Guardrail Support Posts, Post Reflectors & Cat's-Eye Edge Studs
+    for (const s of [-1, 1]) {
+      for (let i = 0; i < trackLength; i += 3) {
+        const a = yaw(i);
+        const sl = Math.atan2(elevAt(i + 2) - elevAt(i - 2), 4);
+        const rh = roadHalfArr[i] || rHalf;
+        const wh = Math.max(wHalf, rh + 4.8);
+        const b = Math.abs(track.bend(i));
+
+        // Retroreflective cat's-eye road studs along curves, night & rain/winter edges
+        if (i % 9 === 0 && !inPlazaThroat(track, i, s) && (b > 0.92 || isNight || isWetNow || isWinter)) {
+          put(
+            sharedBox,
+            b > 1.4 ? 0xff9e2c : s > 0 ? 0xf8fafc : 0xffd166,
+            point(i, s * (rh - 0.14), 0.018),
+            0.14,
+            0.03,
+            0.22,
+            a,
+            -bankAt(i),
+            true,
+            sl,
+          );
+        }
+
+        if (!hasGuardrail(track, i, s) || inTunnel(track, i) || onBridge(track, i)) continue;
+        if (isNaturalRoad) {
+          put(sharedBox, 0x3b434f, point(i, s * (wh + 0.36), 0.44), 0.11, 0.90, 0.12, a, 0, false, sl);
+          if (isEifel && i % 12 === 0) {
+            put(sharedBox, 0x47515e, point(i, s * (wh + 1.15), 1.5), 0.08, 3.0, 0.08, a);
+          }
+        }
+        if (i % 6 === 0 && (isNight || isWinter || b > 1.25)) {
+          put(
+            sharedBox,
+            b > 1.45 ? 0xff4938 : s > 0 ? 0x55dfff : 0xf4f4f2,
+            point(i, s * (wh + 0.12), isNaturalRoad ? 0.80 : 0.98),
+            0.09,
+            0.12,
+            0.34,
+            a,
+            0,
+            true,
+          );
+        }
+      }
+    }
+
+    // 4D. Outer-Bend Corner Tire Walls (1:1 synced with plan.cornerTireStacks solid colliders!)
+    for (const ct of plan.cornerTireStacks || []) {
+      put(sharedCyl, ct.color, point(ct.d, ct.lat, 0.42), 0.88, 0.86, 0.88, ct.yaw);
     }
   }
 
-  // Checkered Start/Finish Line + Grid Boxes + Start Timing Gantry
+  // Yellow/Black Corner Chevron Signs (Breakaway 3D Groups — 1:1 synced with plan.chevronSigns!)
+  for (const ch of plan.chevronSigns) {
+    const gCh = new T.Group();
+    gCh.position.copy(point(ch.d, ch.outSide * (wHalf + 0.65), 0));
+    gCh.rotation.y = -ch.yaw;
+    const chPost = new T.Mesh(signPostGeo, poleMatShared);
+    chPost.position.y = 0.72;
+    gCh.add(chPost);
+    const chevronMesh = new T.Mesh(
+      new T.BoxGeometry(2.2, 0.85, 0.08),
+      new T.MeshStandardMaterial({
+        map: ch.bVal > 0 ? chevronRightTex : chevronLeftTex,
+        roughness: 0.35,
+        metalness: 0.1,
+      }),
+    );
+    chevronMesh.position.y = 1.55;
+    gCh.add(chevronMesh);
+    trackGroup.add(gCh);
+    registerBreakaway(ch.colId, gCh, ch.wx, ch.wz, -ch.yaw);
+  }
+
+  // Start/Finish Checkered Line & Grid Boxes raised cleanly to crowned road y (+0.044)
   const startSlope = Math.atan2(elevAt(2) - elevAt(-2), 4);
   const startBank = -bankAt(0);
   for (let i = 0; i < 28; i++) {
@@ -3394,7 +3711,7 @@ export function setTrack(trackId = "nurburgring") {
       put(
         sharedBox,
         (i + j) % 2 ? 0x12151c : 0xf4f1ea,
-        point(j * 0.5, (i - 13.5) * 0.5, 0.025),
+        point(j * 0.5, (i - 13.5) * 0.5, 0.044),
         0.5,
         0.014,
         0.5,
@@ -3411,16 +3728,17 @@ export function setTrack(trackId = "nurburgring") {
     const ga = yaw(gd);
     const gs = Math.atan2(elevAt(gd + 2) - elevAt(gd - 2), 4);
     const gb = -bankAt(gd);
-    put(sharedBox, 0xf2f0ea, point(gd + 2.4, gx, 0.022), 2.3, 0.01, 0.14, ga, gb, false, gs);
-    put(sharedBox, 0xf2f0ea, point(gd + 1.4, gx - 1.15, 0.022), 0.14, 0.01, 2.0, ga, gb, false, gs);
-    put(sharedBox, 0xf2f0ea, point(gd + 1.4, gx + 1.15, 0.022), 0.14, 0.01, 2.0, ga, gb, false, gs);
+    put(sharedBox, 0xf2f0ea, point(gd + 2.4, gx, 0.042), 2.3, 0.01, 0.14, ga, gb, false, gs);
+    put(sharedBox, 0xf2f0ea, point(gd + 1.4, gx - 1.15, 0.042), 0.14, 0.01, 2.0, ga, gb, false, gs);
+    put(sharedBox, 0xf2f0ea, point(gd + 1.4, gx + 1.15, 0.042), 0.14, 0.01, 2.0, ga, gb, false, gs);
   }
 
-  for (const s of [-1, 1]) {
-    put(sharedBox, 0x26303d, point(0, s * (rHalf + 2.2), 4.1), 0.68, 8.2, 0.68, yaw(0));
+  const rhStart = Math.max(rHalf, roadHalfArr[0] || rHalf);
+  for (const sp of plan.startGantryPillars) {
+    put(sharedBox, 0x26303d, point(0, sp.lat, 4.1), 0.68, 8.2, 0.68, sp.yaw);
   }
   const archBoard = new T.Mesh(
-    new T.BoxGeometry(rHalf * 2 + 4.8, 1.7, 0.85),
+    new T.BoxGeometry(rhStart * 2 + 4.8, 1.7, 0.85),
     new T.MeshStandardMaterial({ map: archTex, roughness: 0.38, metalness: 0.25 }),
   );
   archBoard.position.copy(point(0, 0, 7.65));
@@ -3442,79 +3760,74 @@ export function setTrack(trackId = "nurburgring") {
     startLightMeshes.push(lm);
   }
 
-  // Spectator Grandstands & Waving Festival Flags
-  for (const dStand of [20, 56]) {
-    const a = yaw(dStand);
-    const gx = -(wHalf + 6.5);
-    const sp = point(dStand, gx, 0);
-    if (minDistToTrackFast(sp.x, sp.z) >= wHalf + 4.5) {
-      for (let tier = 0; tier < 4; tier++) {
-        put(sharedBox, 0x2c3543, point(dStand, gx - tier * 1.15, 0.7 + tier * 0.85), 1.15, 0.75, 22, a);
-        put(sharedBox, tier % 2 ? 0xff8c1a : 0x14d8b4, point(dStand, gx - tier * 1.15 + 0.15, 1.2 + tier * 0.85), 0.4, 0.38, 20.5, a);
-      }
-      put(sharedBox, 0x1c2430, point(dStand, gx - 2.0, 6.2), 6.2, 0.24, 23.5, a, 0.12);
-      for (const ez of [-10, 0, 10]) {
-        put(sharedBox, 0x455061, point(dStand + ez, gx - 4.4, 3.1), 0.22, 6.2, 0.22, a);
-      }
+  // Spectator Grandstands (1:1 synced with plan.grandstands!)
+  for (const gs of plan.grandstands) {
+    const dStand = gs.d;
+    const a = gs.yaw;
+    const gx = gs.gx;
+    for (let tier = 0; tier < 4; tier++) {
+      put(sharedBox, 0x2c3543, point(dStand, gx - tier * 1.15, 0.7 + tier * 0.85), 1.15, 0.75, 22, a);
+      put(sharedBox, tier % 2 ? 0xff8c1a : 0x14d8b4, point(dStand, gx - tier * 1.15 + 0.15, 1.2 + tier * 0.85), 0.4, 0.38, 20.5, a);
+    }
+    put(sharedBox, 0x1c2430, point(dStand, gx - 2.0, 6.2), 6.2, 0.24, 23.5, a, 0.12);
+    for (const ez of [-10, 0, 10]) {
+      put(sharedBox, 0x455061, point(dStand + ez, gx - 4.4, 3.1), 0.22, 6.2, 0.22, a);
     }
   }
 
   const flagCols = [0xff8c1a, 0x14d8b4, 0xe63329, 0xfacc15];
-  for (let i = -30; i <= 90; i += 15) {
-    for (const s of [-1, 1]) {
-      const d = wrap(i);
-      const a = yaw(d);
-      const base = point(d, s * (wHalf + 1.5), 0);
-      put(sharedCyl, 0x627084, base.clone().add(V(0, 3.2, 0)), 0.08, 6.4, 0.08, a);
-      const flag = new T.Mesh(
-        new T.PlaneGeometry(0.95, 2.8, 1, 4),
-        new T.MeshStandardMaterial({
-          color: flagCols[Math.abs(i / 15 + (s > 0 ? 1 : 0)) % flagCols.length],
-          roughness: 0.55,
-          side: T.DoubleSide,
-        }),
-      );
-      flag.position.copy(base.clone().add(V(0, 4.7, 0)));
-      flag.rotation.y = -a + Math.PI / 2;
-      flag.userData.phase = i * 0.23 + s;
-      trackGroup.add(flag);
-      festivalFlags.push(flag);
-    }
+  for (const sf of plan.startFlags || []) {
+    const base = point(sf.d, sf.side * (wHalf + 1.5), 0);
+    const gFlag = new T.Group();
+    gFlag.position.copy(base);
+    gFlag.rotation.y = -sf.yaw;
+    const pole = new T.Mesh(flagPoleGeo, poleMatShared);
+    pole.position.y = 3.2;
+    gFlag.add(pole);
+    const flag = new T.Mesh(
+      new T.PlaneGeometry(0.95, 2.8, 1, 4),
+      new T.MeshStandardMaterial({
+        color: flagCols[Math.abs(sf.i / 15 + (sf.side > 0 ? 1 : 0)) % flagCols.length],
+        roughness: 0.55,
+        side: T.DoubleSide,
+      }),
+    );
+    flag.position.set(0, 4.7, 0);
+    flag.rotation.y = Math.PI / 2;
+    flag.userData.phase = sf.i * 0.23 + sf.side;
+    gFlag.add(flag);
+    trackGroup.add(gFlag);
+    festivalFlags.push(flag);
+    registerBreakaway(sf.colId, gFlag, sf.wx, sf.wz, -sf.yaw);
   }
 
-  // 5. ICONIC LANDMARKS: Sakura Summit Pagoda/Teahouse/Lanterns/River, Tokyo Tower, Pacific Lighthouse & Alpine Snow Berms
+  // 5. ICONIC LANDMARKS (1:1 synced with plan!)
   if (isSakura) {
-    // 5-tier Vermilion Japanese Pagoda framing the start straight vista right beside the road!
-    const pagPos = pointOnGround(195, wHalf + 17.5, -0.3);
-    if (minDistToTrackFast(pagPos.x, pagPos.z) > wHalf + 9) {
+    if (plan.pagoda) {
+      const pagPos = gPos(plan.pagoda.wx, plan.pagoda.wz, -0.3);
       const pag = buildPagodaLandmark(pagPos);
-      pag.rotation.y = -yaw(195) - 0.25;
+      pag.rotation.y = -plan.pagoda.yaw;
       trackGroup.add(pag);
     }
-    // Traditional Timber Mountain Teahouse + Stone Toro Lanterns at Crimson Gate overlook
-    const teaPos = pointOnGround(540, -(wHalf + 14.5), -0.1);
-    if (minDistToTrackFast(teaPos.x, teaPos.z) > wHalf + 7) {
-      const ta = yaw(540);
+    if (plan.teahouse) {
+      const teaPos = gPos(plan.teahouse.wx, plan.teahouse.wz, -0.1);
+      const ta = plan.teahouse.yaw;
       put(sharedBox, 0x4b3526, teaPos.clone().add(V(0, 2.1, 0)), 11.5, 4.2, 7.6, ta);
       put(sharedBox, 0xf5ebd8, teaPos.clone().add(V(0, 2.1, 0)), 10.2, 3.6, 7.8, ta);
       put(sharedBox, 0xffd28a, teaPos.clone().add(V(0, 2.1, 0)), 8.2, 1.8, 7.95, ta, 0, true);
       put(sharedBox, 0x202630, teaPos.clone().add(V(0, 4.65, 0)), 14.2, 0.75, 10.2, ta);
     }
-    // Carved Stone Toro Lanterns & Japanese Touge Utility Poles + Convex Hairpin Mirrors
-    for (let dL = 70; dL < trackLength - 60; dL += 95) {
-      const la = yaw(dL);
-      for (const s of [-1, 1]) {
-        const lp = pointOnGround(dL, s * (wHalf + 1.8), 0);
-        put(sharedBox, 0x767c82, lp.clone().add(V(0, 0.85, 0)), 0.44, 1.7, 0.44, la);
-        put(sharedBox, 0xffcc72, lp.clone().add(V(0, 1.85, 0)), 0.34, 0.34, 0.34, la, 0, true);
-        put(sharedBox, 0x5c626a, lp.clone().add(V(0, 2.18, 0)), 0.78, 0.24, 0.78, la);
-      }
-      // Wooden Japanese utility pole on right hillside
-      const up = pointOnGround(dL + 35, wHalf + 3.1, 0);
-      put(sharedCyl, 0x3b2e24, up.clone().add(V(0, 4.8, 0)), 0.24, 9.6, 0.24, la);
-      put(sharedBox, 0x4b3b2f, up.clone().add(V(0, 8.9, 0)), 2.2, 0.14, 0.14, la);
+    for (const tl of plan.toroLanterns) {
+      const lp = gPos(tl.wx, tl.wz, 0);
+      put(sharedBox, 0x767c82, lp.clone().add(V(0, 0.85, 0)), 0.44, 1.7, 0.44, tl.yaw);
+      put(sharedBox, 0xffcc72, lp.clone().add(V(0, 1.85, 0)), 0.34, 0.34, 0.34, tl.yaw, 0, true);
+      put(sharedBox, 0x5c626a, lp.clone().add(V(0, 2.18, 0)), 0.78, 0.24, 0.78, tl.yaw);
     }
-    // Mountain river ribbon gleaming directly under the Sakura Crimson Arch Bridge!
+    for (const upRec of plan.utilityPoles) {
+      const up = gPos(upRec.wx, upRec.wz, 0);
+      put(sharedCyl, 0x3b2e24, up.clone().add(V(0, 4.8, 0)), 0.24, 9.6, 0.24, upRec.yaw);
+      put(sharedBox, 0x4b3b2f, up.clone().add(V(0, 8.9, 0)), 2.2, 0.14, 0.14, upRec.yaw);
+    }
     const brMid = point(990, 0, -14.5);
     const riverMesh = new T.Mesh(
       new T.PlaneGeometry(34, 340),
@@ -3525,78 +3838,86 @@ export function setTrack(trackId = "nurburgring") {
     riverMesh.position.copy(brMid);
     trackGroup.add(riverMesh);
 
-    for (const dTorii of [150, 560, 1140, 1680]) {
-      const a = yaw(dTorii);
+    for (const tg of plan.toriiGates) {
+      const dTorii = tg.d;
+      const a = tg.yaw;
+      const rhT = tg.rh;
       for (const s of [-1, 1]) {
-        put(sharedCyl, 0xc8241b, point(dTorii, s * (rHalf + 2.4), 4.8), 0.72, 9.6, 0.72, a);
-        put(sharedCyl, 0x1e2228, point(dTorii, s * (rHalf + 2.4), 0.85), 0.92, 1.7, 0.92, a);
+        put(sharedCyl, 0xc8241b, point(dTorii, s * (rhT + 2.4), 4.8), 0.72, 9.6, 0.72, a);
+        put(sharedCyl, 0x1e2228, point(dTorii, s * (rhT + 2.4), 0.85), 0.92, 1.7, 0.92, a);
       }
-      put(sharedBox, 0xc8241b, point(dTorii, 0, 8.2), rHalf * 2 + 6.4, 0.55, 0.55, a);
-      put(sharedBox, 0xc8241b, point(dTorii, 0, 9.7), rHalf * 2 + 9.0, 0.7, 0.78, a);
-      put(sharedBox, 0x181c22, point(dTorii, 0, 10.12), rHalf * 2 + 9.4, 0.26, 0.92, a);
+      put(sharedBox, 0xc8241b, point(dTorii, 0, 8.2), rhT * 2 + 6.4, 0.55, 0.55, a);
+      put(sharedBox, 0xc8241b, point(dTorii, 0, 9.7), rhT * 2 + 9.0, 0.7, 0.78, a);
+      put(sharedBox, 0x181c22, point(dTorii, 0, 10.12), rhT * 2 + 9.4, 0.26, 0.92, a);
       put(sharedBox, 0x181c22, point(dTorii, 0, 9.0), 1.0, 1.25, 0.65, a);
     }
   }
-  if (track.id === "bayside") {
-    const lhPos = pointOnGround(320, -(wHalf + 22), -0.4);
-    if (minDistToTrackFast(lhPos.x, lhPos.z) > wHalf + 10) {
-      trackGroup.add(buildLighthouseLandmark(lhPos));
-    }
+  if (plan.lighthouse) {
+    trackGroup.add(buildLighthouseLandmark(gPos(plan.lighthouse.wx, plan.lighthouse.wz, -0.4)));
   }
-  if (isWinter) {
-    // 3D Sculpted Roadside Snow Berms along Alpine Rush pass
-    for (let i = 24; i < trackLength; i += 14) {
-      if (inTunnel(track, i) || onBridge(track, i)) continue;
-      const a = yaw(i);
-      for (const s of [-1, 1]) {
-        put(sharedRock, 0xebf4fc, pointOnGround(i, s * (wHalf + 1.8), 0.35), 2.2, 0.85, 6.2, a);
-      }
-    }
+  for (const sb of plan.snowBerms) {
+    put(sharedRock, 0xebf4fc, gPos(sb.wx, sb.wz, 0.35), 2.2, 0.85, 6.2, sb.yaw);
   }
-  if (isDay) {
-    // Dry-stone countryside walls along Emerald Valley bends
-    for (let i = 30; i < trackLength; i += 10) {
-      if (onBridge(track, i)) continue;
-      const a = yaw(i);
-      for (const s of [-1, 1]) {
-        put(sharedBox, 0x7b7e76, pointOnGround(i, s * (wHalf + 2.2), 0.55), 0.65, 1.1, 9.8, a);
-      }
-    }
+  for (const sw of plan.stoneWalls) {
+    put(sharedBox, 0x7b7e76, gPos(sw.wx, sw.wz, 0.55), 0.65, 1.1, 9.8, sw.yaw);
   }
-  if (isNight) {
-    const c1Vista = point(615, -148, 0);
-    const towerPos =
-      minDistToTrackFast(c1Vista.x, c1Vista.z) > wHalf + 76 ? c1Vista : V(cx - 110, 0, cz - 140);
-    const tt = buildTokyoTower(towerPos);
+  if (plan.tokyoTower) {
+    const tt = buildTokyoTower(V(plan.tokyoTower.wx, 0, plan.tokyoTower.wz));
     tt.scale.setScalar(1.08);
     trackGroup.add(tt);
   }
-
-  // Brake distance marker boards
-  let lastBoardD = -220;
-  for (let i = 180; i < trackLength - 100; i += 10) {
-    const bNow = Math.abs(track.bend(i));
-    const bPrev = Math.abs(track.bend(i - 10));
-    const bNext = Math.abs(track.bend(i + 10));
-    if (bNow > 1.48 && bNow >= bPrev && bNow >= bNext && i - lastBoardD > 250) {
-      lastBoardD = i;
-      const outSide = track.bend(i) > 0 ? -1 : 1;
-      for (const dist of [150, 100, 50]) {
-        const bd = wrap(i - dist);
-        const ba = yaw(bd);
-        const boardMesh = new T.Mesh(
-          new T.BoxGeometry(1.45, 0.92, 0.08),
-          new T.MeshStandardMaterial({ map: brakeBoardTex[dist], roughness: 0.4, metalness: 0.1 }),
-        );
-        boardMesh.position.copy(point(bd, outSide * (wHalf + 0.9), 1.45));
-        boardMesh.rotation.y = -ba;
-        trackGroup.add(boardMesh);
-        put(sharedBox, 0x3b4452, point(bd, outSide * (wHalf + 0.9), 0.6), 0.1, 1.2, 0.1, ba);
-      }
+  for (const sg of plan.shutoSigns) {
+    const dSign = sg.d;
+    const sa = sg.yaw;
+    const sRh = sg.rh;
+    for (const s of [-1, 1]) {
+      put(sharedBox, 0x3b4554, point(dSign, s * (sRh + 2.0), 4.0), 0.45, 8.0, 0.45, sa);
     }
+    put(sharedBox, 0x2c3442, point(dSign, 0, 7.6), sRh * 2 + 4.4, 0.52, 0.52, sa);
+    put(sharedBox, 0x0f6b47, point(dSign, -3.4, 7.35), 6.2, 1.55, 0.16, sa, 0, true);
+    put(sharedBox, 0x0f6b47, point(dSign, 3.6, 7.35), 5.6, 1.55, 0.16, sa, 0, true);
+  }
+  for (const sl of plan.shutoLamps) {
+    put(sharedCyl, 0x454f5e, point(sl.d, sl.side * (sl.lWh + 0.6), 4.8), 0.16, 9.6, 0.16, sl.yaw);
+    put(sharedBox, 0x454f5e, point(sl.d, sl.side * (sl.lWh - 0.7), 9.4), 2.8, 0.14, 0.14, sl.yaw);
+    put(sharedBox, 0xffd28a, point(sl.d, sl.side * (sl.lWh - 1.9), 9.28), 0.85, 0.12, 0.34, sl.yaw, 0, true);
+  }
+  for (const pg of plan.pitGarages) {
+    const pp = gPos(pg.wx, pg.wz, 0);
+    const pa = pg.yaw;
+    put(sharedBox, 0x262c36, pp.clone().add(V(0, 3.2, 0)), 10.5, 6.4, 18.6, pa);
+    put(sharedBox, 0x161a22, pp.clone().add(V(-4.8, 1.8, 0)), 1.2, 3.4, 14.5, pa);
+    put(sharedBox, 0xd8dce4, pp.clone().add(V(-5.1, 4.9, 0)), 0.35, 1.4, 17.4, pa);
+    put(sharedBox, 0xff4938, pp.clone().add(V(-5.3, 6.2, 0)), 0.32, 0.42, 18.8, pa, 0, true);
+    put(sharedBox, 0x2e3744, pp.clone().add(V(0, 6.8, 0)), 12.4, 0.65, 19.4, pa);
+  }
+  if (plan.controlTower) {
+    const ct = plan.controlTower;
+    const ctrlPos = gPos(ct.wx, ct.wz, 0);
+    put(sharedBox, 0xd4d8de, ctrlPos.clone().add(V(0, 7.5, 0)), 7.2, 15.0, 7.2, ct.yaw);
+    put(sharedBox, 0x1e2c3e, ctrlPos.clone().add(V(0, 12.6, 0)), 7.6, 2.8, 7.6, ct.yaw);
+    put(sharedBox, 0xff4938, ctrlPos.clone().add(V(0, 15.2, 0)), 7.8, 0.48, 7.8, ct.yaw, 0, true);
   }
 
-  // 6. TRACKSIDE ARCHITECTURE (Eifel Pit Boxes, Pavilions, Chalets, Tokyo Neon Skyline)
+  // Brake distance marker boards (Breakaway 3D Groups — 1:1 synced with plan.brakeBoards!)
+  for (const bb of plan.brakeBoards) {
+    const gBb = new T.Group();
+    gBb.position.copy(point(bb.d, bb.outSide * (wHalf + 0.9), 0));
+    gBb.rotation.y = -bb.yaw;
+    const bbPost = new T.Mesh(signPostGeo, poleMatShared);
+    bbPost.position.y = 0.6;
+    gBb.add(bbPost);
+    const boardMesh = new T.Mesh(
+      new T.BoxGeometry(1.45, 0.92, 0.08),
+      new T.MeshStandardMaterial({ map: brakeBoardTex[bb.dist], roughness: 0.4, metalness: 0.1 }),
+    );
+    boardMesh.position.y = 1.45;
+    gBb.add(boardMesh);
+    trackGroup.add(gBb);
+    registerBreakaway(bb.colId, gBb, bb.wx, bb.wz, -bb.yaw);
+  }
+
+  // 6. TRACKSIDE ARCHITECTURE (1:1 synced with plan.buildings!)
   const bldgMat = new T.MeshStandardMaterial({
     map: bldgTex.map,
     emissive: new T.Color(0xffd296),
@@ -3607,85 +3928,73 @@ export function setTrack(trackId = "nurburgring") {
   });
   const bldgMatrices = [];
   const bldgColors = [];
+  const signPalette = [0xff8c1a, 0x38bdf8, 0x14d8b4, 0xf43f5e, 0xfacc15];
 
-  const bldgStep = isNaturalRoad ? 68 : 24;
-  for (let i = 0; i < trackLength; i += bldgStep) {
-    const a = yaw(i);
-    for (const s of [-1, 1]) {
-      if (isNaturalRoad && i > 160 && i < trackLength - 140 && rand() < 0.64) continue;
-      if (track.id === "bayside" && s === 1 && rand() < 0.45) continue;
-      if (rand() < 0.18) continue;
-
-      const dist = wHalf + 18 + rand() * 34;
-      const w = isNaturalRoad ? 9.5 + rand() * 5.5 : 12 + rand() * 15;
-      const h = isNight ? 32 + rand() * 82 : isNaturalRoad ? 4.6 + rand() * 3.2 : 15 + rand() * 44;
-      const d = isNaturalRoad ? 8 + rand() * 4.5 : 12 + rand() * 15;
-      const basePos = point(i, s * dist, h * 0.5 - 0.14);
-
-      const objRadius = Math.hypot(w, d) * 0.5;
-      if (minDistToTrackFast(basePos.x, basePos.z) < wHalf + objRadius + 6.5) continue;
-      if (isNearAnyPlaza(basePos.x, basePos.z, objRadius + 6.0)) continue;
-      if (!isNight && !isEifel && basePos.x < minX - 82) continue;
-
-      if (isNaturalRoad) {
-        // Textured architectural pit halls, timber chalets & mountain pavilions (no bare grey pyramid boxes!)
-        const wallHue = isEifel
-          ? rand() > 0.5
-            ? 0x2a303a
-            : 0xd8d5ce
-          : isSakura
-            ? rand() > 0.5
-              ? 0xe8dfd0
-              : 0x6b4c35
+  for (const b of plan.buildings) {
+    const baseY = b.elev + b.h * 0.5 - 0.14;
+    const basePos = V(b.wx, baseY, b.wz);
+    if (isNaturalRoad) {
+      const wallHue = isEifel
+        ? b.hueRand > 0.5 ? 0x2a303a : 0xd8d5ce
+        : isSakura
+          ? b.hueRand > 0.5 ? 0xe8dfd0 : 0x6b4c35
+          : isSunset
+            ? b.hueRand > 0.45 ? 0xf0e2ce : 0xe2c7a8
             : isWinter
-              ? rand() > 0.5
-                ? 0x6e533e
-                : 0x9b8d7e
+              ? b.hueRand > 0.5 ? 0x6e533e : 0x9b8d7e
               : isDesert
                 ? 0x9e6e4a
                 : 0xc8bba4;
-        put(sharedBox, wallHue, basePos, w, h, d, a);
-        // Dark timber/steel structural cornice & warm recessed glass strip
-        put(sharedBox, 0x1f242c, point(i, s * dist, h + 0.35), w + 1.2, 0.55, d + 1.2, a);
-        put(sharedBox, isNight || isWinter ? 0xffd28a : 0x3b4e63, point(i, s * (dist - w * 0.46), h * 0.55), 0.16, h * 0.36, d * 0.68, a, 0, isNight || isWinter || isSakura);
-        if (isSakura || isWinter || isDay) {
-          // Layered pitched dark-slate/snow overhang roof (architectural tiered slab instead of sharp cone)
-          put(sharedBox, isWinter ? 0xedf6ff : 0x222933, point(i, s * dist, h + 1.1), w + 2.2, 0.75, d + 2.2, a);
-          put(sharedBox, isWinter ? 0xe0effc : 0x1a2029, point(i, s * dist, h + 1.85), w * 0.72, 0.75, d * 0.72, a);
-        }
-      } else {
-        dummy.position.copy(basePos);
-        dummy.scale.set(w, h, d);
-        dummy.rotation.set(0, -a, 0);
-        dummy.updateMatrix();
-        bldgMatrices.push(dummy.matrix.clone());
-        bldgColors.push(
-          new T.Color(
-            isNight
-              ? rand() > 0.5
-                ? 0x4b586d
-                : 0x394557
-              : rand() > 0.55
-                ? 0xb89c84
-                : 0x7c8c9e,
-          ),
+      put(sharedBox, wallHue, basePos, b.w, b.h, b.d, b.yaw);
+      put(sharedBox, isSunset ? 0x9e452a : 0x1f242c, V(b.wx, b.elev + b.h + 0.35, b.wz), b.w + 1.2, 0.55, b.d + 1.2, b.yaw);
+      put(
+        sharedBox,
+        isNight || isWinter || isSunset ? 0xffd28a : 0x3b4e63,
+        point(b.i, b.side * (b.dist - b.w * 0.46), b.h * 0.55),
+        0.16,
+        b.h * 0.36,
+        b.d * 0.68,
+        b.yaw,
+        0,
+        isNight || isWinter || isSakura || isSunset,
+      );
+      if (isSakura || isWinter || isDay || isSunset) {
+        const rCol1 = isWinter ? 0xedf6ff : isSunset ? 0xa8482c : 0x222933;
+        const rCol2 = isWinter ? 0xe0effc : isSunset ? 0x8f3a21 : 0x1a2029;
+        put(sharedBox, rCol1, V(b.wx, b.elev + b.h + 1.1, b.wz), b.w + 2.2, 0.75, b.d + 2.2, b.yaw);
+        put(sharedBox, rCol2, V(b.wx, b.elev + b.h + 1.85, b.wz), b.w * 0.72, 0.75, b.d * 0.72, b.yaw);
+      }
+    } else {
+      dummy.position.copy(basePos);
+      dummy.scale.set(b.w, b.h, b.d);
+      dummy.rotation.set(0, -b.yaw, 0);
+      dummy.updateMatrix();
+      bldgMatrices.push(dummy.matrix.clone());
+      bldgColors.push(
+        new T.Color(
+          isNight
+            ? b.hueRand > 0.5 ? 0x4b586d : 0x394557
+            : b.hueRand > 0.55 ? 0xb89c84 : 0x7c8c9e,
+        ),
+      );
+      put(sharedBox, isNight ? 0x262f3d : 0x4a515c, V(b.wx, b.elev + b.h + 0.3, b.wz), b.w + 0.7, 0.95, b.d + 0.7, b.yaw);
+      if (b.h > 42) {
+        put(sharedBox, 0x222a38, V(b.wx, b.elev + b.h + 4.8, b.wz), b.w * 0.62, 8.2, b.d * 0.62, b.yaw);
+        put(sharedCyl, 0x7a889c, V(b.wx, b.elev + b.h + 13.5, b.wz), 0.22, 9.0, 0.22, b.yaw);
+        put(sharedBox, 0xff3b30, V(b.wx, b.elev + b.h + 18.0, b.wz), 0.45, 0.45, 0.45, b.yaw, 0, true);
+      }
+      if (isNight && b.signRand > 0.45) {
+        put(
+          sharedBox,
+          signPalette[b.signColorIdx % signPalette.length],
+          point(b.i, b.side * (b.dist - b.w * 0.54), b.signY),
+          0.32,
+          b.signH,
+          2.4,
+          b.yaw,
+          0,
+          true,
         );
-        put(sharedBox, isNight ? 0x262f3d : 0x4a515c, point(i, s * dist, h + 0.3), w + 0.7, 0.95, d + 0.7, a);
-        if (isNight && rand() > 0.45) {
-          const signPalette = [0xff8c1a, 0x38bdf8, 0x14d8b4, 0xf43f5e, 0xfacc15];
-          const sCol = signPalette[Math.floor(rand() * signPalette.length)];
-          put(
-            sharedBox,
-            sCol,
-            point(i, s * (dist - w * 0.54), Math.min(h * 0.65, 22 + rand() * 14)),
-            0.32,
-            8 + rand() * 9,
-            2.4,
-            a,
-            0,
-            true,
-          );
-        }
       }
     }
   }
@@ -3698,6 +4007,14 @@ export function setTrack(trackId = "nurburgring") {
       bm.setColorAt(idx, bldgColors[idx]);
     });
     trackGroup.add(bm);
+  }
+
+  // Stratified Flat-Top Red-Rock Canyon Mesas & Buttes (1:1 synced with plan.mesas!)
+  for (const m of plan.mesas) {
+    const mp = gPos(m.wx, m.wz, -1.2);
+    put(sharedBox, 0x9c4b2c, mp.clone().add(V(0, m.mh * 0.22, 0)), m.mw * 1.24, m.mh * 0.44, m.md * 1.24, m.mRot);
+    put(sharedBox, 0xb85e38, mp.clone().add(V(0, m.mh * 0.60, 0)), m.mw * 0.94, m.mh * 0.36, m.md * 0.94, m.mRot);
+    put(sharedBox, 0x82371f, mp.clone().add(V(0, m.mh * 0.88, 0)), m.mw * 0.82, m.mh * 0.22, m.md * 0.82, m.mRot);
   }
 
   // 7. 8-SECTOR PROGRESSIVE CHUNKED SCENERY STREAMING — REAL 3D BRANCHING BOTANICAL FORESTS (ZERO CONES!)
@@ -3799,88 +4116,61 @@ export function setTrack(trackId = "nurburgring") {
     const rockMatrices = [];
     const rockColors = [];
 
-    // Stratified Rock Outcrops, Coastal Sea Stacks & Desert Sandstone Mesas
-    const rockStep = isDesert ? 15 : isWinter || track.id === "bayside" || isSakura ? 24 : 38;
-    for (let i = Math.max(12, startI); i < endI; i += rockStep) {
-      const a = yaw(i);
-      for (const s of [-1, 1]) {
-        if (!isDesert && cRand() < 0.42) continue;
-        const rDist = wHalf + 7.5 + cRand() * 42;
-        const rp = pointOnGround(i, s * rDist, 0);
-        if (minDistToTrackFast(rp.x, rp.z) < wHalf + 5.5 || isNearAnyPlaza(rp.x, rp.z, 8.0)) continue;
-        const rx = isDesert ? 4.8 + cRand() * 14 : 2.2 + cRand() * 5.8;
-        const ry = isDesert ? 5.2 + cRand() * 22 : 1.6 + cRand() * 5.2;
-        const rz = isDesert ? 4.8 + cRand() * 14 : 2.2 + cRand() * 5.8;
-        dummy.position.set(rp.x, rp.y + ry * 0.3, rp.z);
-        dummy.rotation.set(cRand() * 0.25, a + cRand() * Math.PI, cRand() * 0.25);
-        dummy.scale.set(rx, ry, rz);
-        dummy.updateMatrix();
-        rockMatrices.push(dummy.matrix.clone());
-        rockColors.push(
-          new T.Color(
-            isDesert
-              ? cRand() > 0.5
-                ? 0xc86b3f
-                : 0x9c4b2c
-              : isWinter
-                ? 0x8696a8
-                : 0x747c86,
-          ),
-        );
-      }
+    // Stratified Rock Outcrops & Rounded Boulders (1:1 synced with plan.chunks[cIdx].rocks!)
+    const chunkRec = plan.chunks[cIdx] || { rocks: [], trees: [] };
+    for (const r of chunkRec.rocks) {
+      const ryBase = sampleTerrainMeshHeight(r.wx, r.wz);
+      dummy.position.set(r.wx, ryBase + r.ry * 0.3, r.wz);
+      dummy.rotation.set(r.rotX, r.rotY, r.rotZ);
+      dummy.scale.set(r.rx, r.ry, r.rz);
+      dummy.updateMatrix();
+      rockMatrices.push(dummy.matrix.clone());
+      rockColors.push(
+        new T.Color(
+          isDesert
+            ? r.colChoice > 0.5 ? 0xc86b3f : 0x9c4b2c
+            : isWinter
+              ? 0x8696a8
+              : 0x747c86,
+        ),
+      );
     }
 
-    // Dense Real 3D Branching Forests (Sakura + Maple + Hinoki Cedar, Eifel Beech + Spruce, Alpine Snow Spruce!)
-    const treeStep = isDesert ? 26 : isSakura ? 7 : isEifel ? 8 : isNaturalRoad ? 10 : 16;
-    for (let i = Math.max(10, startI); i < endI; i += treeStep) {
-      const a = yaw(i);
-      for (const s of [-1, 1]) {
-        if (cRand() < (isNight ? 0.72 : isDesert ? 0.48 : 0.12)) continue;
-        const dist = wHalf + 4.4 + cRand() * (isNaturalRoad ? 38 : 12);
-        const base = pointOnGround(i, s * dist, -0.22);
-        if (minDistToTrackFast(base.x, base.z) < wHalf + 3.6 || isNearAnyPlaza(base.x, base.z, 6.5)) continue;
-        if (!isNight && !isEifel && !isDesert && base.x < minX - 80) continue;
+    // Dense Real 3D Branching Forests (1:1 synced with plan.chunks[cIdx].trees — physical trunk collider at exact (wx, wz)!)
+    for (const tr of chunkRec.trees) {
+      const tyBase = sampleTerrainMeshHeight(tr.wx, tr.wz) - 0.22;
+      dummy.position.set(tr.wx, tyBase, tr.wz);
+      dummy.rotation.set(tr.rotX, tr.rotY, tr.rotZ);
+      dummy.scale.set(tr.sc, tr.sy, tr.sc);
+      dummy.updateMatrix();
+      const mtx = dummy.matrix.clone();
 
-        const sc = (0.85 + cRand() * 0.65) * (isSakura ? 1.12 : 1.05);
-        dummy.position.set(base.x, base.y, base.z);
-        dummy.rotation.set((cRand() - 0.5) * 0.06, cRand() * Math.PI * 2, (cRand() - 0.5) * 0.06);
-        dummy.scale.set(sc, sc * (0.92 + cRand() * 0.28), sc);
-        dummy.updateMatrix();
-        const mtx = dummy.matrix.clone();
-
-        if (isWinter || (isEifel && cRand() < 0.44) || (isSakura && dist > wHalf + 18 && cRand() < 0.36)) {
-          coniferWoodM.push(mtx);
-          coniferCrownM.push(mtx);
-          coniferCrownC.push(new T.Color(isWinter ? 0xf2f7fc : cRand() > 0.5 ? 0xd2e4cc : 0xb8d0b6));
-        } else if (isDesert) {
-          // Branching desert scrub & Joshua silhouette
-          broadWoodM.push(mtx);
-          bushM.push(mtx);
-          bushC.push(new T.Color(0x6d7d4d));
-        } else if (isSakura && cRand() < 0.22) {
-          // Japanese Crimson Momiji Maple accents nestled among Sakura blossoms!
-          accentWoodM.push(mtx);
-          accentCrownM.push(mtx);
-          accentCrownC.push(new T.Color(0xffe0d6));
-        } else {
-          broadWoodM.push(mtx);
-          broadCrownM.push(mtx);
-          broadCrownC.push(
-            new T.Color(
-              isSakura
-                ? cRand() > 0.25
-                  ? 0xfff2f6
-                  : 0xffd8e4
-                : isEifel
-                  ? cRand() > 0.45
-                    ? 0xe2eed0
-                    : 0xc8dcb4
-                  : isNight
-                    ? 0x465e54
-                    : 0xeaf0d8,
-            ),
-          );
-        }
+      if (tr.kind === "conifer") {
+        coniferWoodM.push(mtx);
+        coniferCrownM.push(mtx);
+        coniferCrownC.push(new T.Color(isWinter ? 0xf2f7fc : tr.shadeRoll > 0.5 ? 0xd2e4cc : 0xb8d0b6));
+      } else if (tr.kind === "scrub") {
+        broadWoodM.push(mtx);
+        bushM.push(mtx);
+        bushC.push(new T.Color(0x6d7d4d));
+      } else if (tr.kind === "accent") {
+        accentWoodM.push(mtx);
+        accentCrownM.push(mtx);
+        accentCrownC.push(new T.Color(0xffe0d6));
+      } else {
+        broadWoodM.push(mtx);
+        broadCrownM.push(mtx);
+        broadCrownC.push(
+          new T.Color(
+            isSakura
+              ? tr.shadeRoll > 0.25 ? 0xfff2f6 : 0xffd8e4
+              : isEifel
+                ? tr.shadeRoll > 0.45 ? 0xe2eed0 : 0xc8dcb4
+                : isNight
+                  ? 0x465e54
+                  : 0xeaf0d8,
+          ),
+        );
       }
     }
 
@@ -3967,33 +4257,30 @@ export function setTrack(trackId = "nurburgring") {
     pendingChunkQueue.push(c);
   }
 
-  // Streetlamps & Overhead Highway Sign Gantries
-  const lampStep = isNaturalRoad ? 64 : 30;
-  for (let i = 20; i < trackLength; i += lampStep) {
-    const a = yaw(i);
-    for (const s of [-1, 1]) {
-      put(sharedBox, 0x3d4654, point(i, s * (wHalf + 0.95), 4.2), 0.18, 8.4, 0.18, a);
-      put(sharedBox, 0x3d4654, point(i, s * (wHalf - 0.35), 8.25), 2.5, 0.14, 0.18, a);
-      put(
-        sharedBox,
-        isNight ? 0xffcb78 : 0xfff6e5,
-        point(i, s * (wHalf - 1.35), 8.1),
-        0.95,
-        0.12,
-        0.34,
-        a,
-        0,
-        true,
-      );
-    }
+  // Streetlamps & Overhead Highway Sign Gantries (1:1 synced with solid plan.streetlamps!)
+  for (const sl of plan.streetlamps) {
+    const poleLat = sl.lat !== undefined ? sl.lat : sl.side * (wHalf + 1.45);
+    const armLat = poleLat - sl.side * 1.30;
+    const headLat = poleLat - sl.side * 2.30;
+    put(sharedBox, 0x3d4654, point(sl.d, poleLat, 4.2), 0.22, 8.4, 0.22, sl.yaw);
+    put(sharedBox, 0x3d4654, point(sl.d, armLat, 8.25), 2.5, 0.14, 0.18, sl.yaw);
+    put(
+      sharedBox,
+      isNight ? 0xffcb78 : 0xfff6e5,
+      point(sl.d, headLat, 8.1),
+      0.95,
+      0.12,
+      0.34,
+      sl.yaw,
+      0,
+      true,
+    );
   }
 
-  const gantryStart = isNight ? 260 : 540;
-  const gantryStep = isNight ? 280 : 580;
-  for (let i = gantryStart; i < trackLength; i += gantryStep) {
-    const a = yaw(i);
+  for (const hg of plan.highwayGantries) {
+    const rhG = hg.rh;
     for (const s of [-1, 1]) {
-      put(sharedBox, 0x313a47, point(i, s * (rHalf + 2.2), 4.1), 0.48, 8.2, 0.48, a);
+      put(sharedBox, 0x313a47, point(hg.d, s * (rhG + 2.2), 4.1), 0.48, 8.2, 0.48, hg.yaw);
     }
     const gBoard = new T.Mesh(
       new T.BoxGeometry(11.4, 1.5, 0.5),
@@ -4004,25 +4291,16 @@ export function setTrack(trackId = "nurburgring") {
         roughness: 0.4,
       }),
     );
-    gBoard.position.copy(point(i, 0, 7.6));
-    gBoard.rotation.y = -a;
+    gBoard.position.copy(point(hg.d, 0, 7.6));
+    gBoard.rotation.y = -hg.yaw;
     trackGroup.add(gBoard);
-    put(sharedBox, 0x202834, point(i, 0, 7.6), rHalf * 2 + 5.2, 0.45, 0.42, a);
+    put(sharedBox, 0x202834, point(hg.d, 0, 7.6), rhG * 2 + 5.2, 0.45, 0.42, hg.yaw);
   }
 
-  // Park Forge Safety Trucks & Sedans in paddock bays
-  for (const [dSpot, side, kind] of [
-    [42, -1, "truck"],
-    [68, 1, "sedan"],
-    [720, -1, "truck"],
-    [1380, -1, "sedan"],
-  ]) {
-    if (dSpot < trackLength) {
-      const sp = point(dSpot, side * (wHalf + 3.2), 0);
-      if (minDistToTrackFast(sp.x, sp.z) >= wHalf + 2.4) {
-        paddockSpots.push({ pos: sp, rotY: -yaw(dSpot) + side * -0.18, kind, attached: false });
-      }
-    }
+  // Park Forge Safety Trucks & Sedans in paddock bays (1:1 synced with plan.paddockVehicles!)
+  for (const pv of plan.paddockVehicles) {
+    const sp = gPos(pv.wx, pv.wz, 0);
+    paddockSpots.push({ pos: sp, rotY: pv.rotY, kind: pv.kind, attached: false });
   }
   attachPaddockVehicles();
 
@@ -4055,6 +4333,7 @@ export function setTrack(trackId = "nurburgring") {
 
   // Freeze static track world matrices so Three.js skips redundant per-frame matrix math!
   const animatedTrackObjs = new Set([...festivalFlags, ...startLightMeshes]);
+  for (const bp of breakawayProps.values()) animatedTrackObjs.add(bp.group);
   trackGroup.traverse((obj) => {
     if (obj !== trackGroup && !animatedTrackObjs.has(obj)) {
       obj.updateMatrix();
@@ -4353,12 +4632,18 @@ function buildWheelAssembly(rimHex, caliperHex, wheelStyle, isLeft, sharedDiscMa
   caliper.position.set(sideSign * 0.074 * sc, 0.052 * sc, 0.128 * sc);
   knuckle.add(caliper);
 
-  // Visible upper & lower suspension control arms linking knuckle upright inward into wheel well
+  // Articulated upper & lower double-wishbone control arms pivoting at knuckle ball-joints!
+  const suspArms = [];
   for (const armY of [-0.08, 0.09]) {
-    const arm = new T.Mesh(new T.CylinderGeometry(0.014, 0.014, 0.26, 6), sharedSuspArmMat);
-    arm.rotation.z = Math.PI / 2;
-    arm.position.set(-sideSign * 0.14 * sc, armY * sc, 0);
-    knuckle.add(arm);
+    const armPivot = new T.Group();
+    armPivot.position.set(0, armY * sc, 0);
+    const armGeo = new T.CylinderGeometry(0.014, 0.014, 0.28 * sc, 6);
+    armGeo.rotateZ(Math.PI / 2);
+    armGeo.translate(-sideSign * 0.14 * sc, 0, 0);
+    const armMesh = new T.Mesh(armGeo, sharedSuspArmMat);
+    armPivot.add(armMesh);
+    knuckle.add(armPivot);
+    suspArms.push(armPivot);
   }
 
   // Dedicated per-wheel tyre contact patch AO decal (grounds each tyre onto tarmac!)
@@ -4375,7 +4660,7 @@ function buildWheelAssembly(rimHex, caliperHex, wheelStyle, isLeft, sharedDiscMa
   contactAo.position.y = -outerR + 0.018;
   knuckle.add(contactAo);
 
-  return { knuckle, spinGroup, detailGroup, lodDisc, contactAo };
+  return { knuckle, spinGroup, detailGroup, lodDisc, contactAo, suspArms };
 }
 
 function applyLiveryShader(mat, pat, accentHex) {
@@ -4412,47 +4697,66 @@ function buildLiveryOverlay() {
   return new T.Group();
 }
 
+// Exact per-vehicle fitment specs across ALL 10 selectable cars (0-4 PBR masters, 5-9 Blender 5.2.3 rebuilt)
+const CAR_FITMENT_SPECS = [
+  { frontLipZ: -2.14, frontLipW: 1.88, sillY: 0.14, skirtX: 0.92, skirtLen: 2.25, deckY: 0.88, deckZ: 1.94, wingW: 1.84, plateY: 0.44, plateZ: 2.17, exX: 0.18, exY: 0.34, exZ: 2.14 }, // 0: Apex GT3 RS
+  { frontLipZ: -2.14, frontLipW: 1.94, sillY: 0.13, skirtX: 0.96, skirtLen: 2.30, deckY: 0.82, deckZ: 1.96, wingW: 1.86, plateY: 0.44, plateZ: 2.17, exX: 0.18, exY: 0.72, exZ: 2.12 }, // 1: Vendetta V8 GT
+  { frontLipZ: -2.12, frontLipW: 1.84, sillY: 0.15, skirtX: 0.90, skirtLen: 2.32, deckY: 0.96, deckZ: 1.94, wingW: 1.80, plateY: 0.56, plateZ: 2.18, exX: 0.48, exY: 0.34, exZ: 2.12 }, // 2: Raijin AWD-R
+  { frontLipZ: -2.08, frontLipW: 1.86, sillY: 0.14, skirtX: 0.91, skirtLen: 2.20, deckY: 0.84, deckZ: 1.86, wingW: 1.80, plateY: 0.44, plateZ: 2.13, exX: 0.46, exY: 0.33, exZ: 2.06 }, // 3: Kitsune Coupe
+  { frontLipZ: -2.18, frontLipW: 1.92, sillY: 0.13, skirtX: 0.94, skirtLen: 2.36, deckY: 0.82, deckZ: 1.98, wingW: 1.88, plateY: 0.56, plateZ: 2.17, exX: 0.28, exY: 0.48, exZ: 2.12 }, // 4: Voltara Hyper-EV
+  { frontLipZ: -2.18, frontLipW: 1.80, sillY: 0.19, skirtX: 0.85, skirtLen: 2.26, deckY: 0.84, deckZ: 2.02, wingW: 1.72, plateY: 0.48, plateZ: 2.32, exX: 0.47, exY: 0.26, exZ: 2.31 }, // 5: Ironclad 427
+  { frontLipZ: -1.96, frontLipW: 1.76, sillY: 0.22, skirtX: 0.83, skirtLen: 2.04, deckY: 1.38, deckZ: 1.56, wingW: 1.58, plateY: 0.50, plateZ: 2.02, exX: 0.17, exY: 0.30, exZ: 2.00 }, // 6: Mistral Rally RS
+  { frontLipZ: -2.16, frontLipW: 1.86, sillY: 0.34, skirtX: 0.89, skirtLen: 2.26, deckY: 1.66, deckZ: 1.64, wingW: 1.66, plateY: 0.50, plateZ: 2.31, exX: 0.52, exY: 0.40, exZ: 2.29 }, // 7: Nomad Trail X
+  { frontLipZ: -2.06, frontLipW: 1.70, sillY: 0.19, skirtX: 0.81, skirtLen: 2.10, deckY: 0.72, deckZ: 1.92, wingW: 1.62, plateY: 0.44, plateZ: 2.21, exX: 0.40, exY: 0.26, exZ: 2.20 }, // 8: Monza 68 Classic
+  { frontLipZ: -2.16, frontLipW: 1.82, sillY: 0.15, skirtX: 0.86, skirtLen: 2.22, deckY: 0.78, deckZ: 1.98, wingW: 1.76, plateY: 0.42, plateZ: 2.30, exX: 0.14, exY: 0.50, exZ: 2.28 }, // 9: Aether Concept X
+];
+
 function buildAeroWing(wingIdx, modelIdx, aeroKit = 0) {
   const g = new T.Group();
+  const fit = CAR_FITMENT_SPECS[modelIdx] || CAR_FITMENT_SPECS[0];
   const carbon = new T.MeshStandardMaterial({ map: carbonWeaveTex, roughness: 0.3, metalness: 0.48 });
 
   if (aeroKit) {
-    const frontLip = new T.Mesh(new T.BoxGeometry(2.02, 0.045, 0.42), carbon);
-    frontLip.position.set(0, 0.15, -2.18);
+    const frontLip = new T.Mesh(new T.BoxGeometry(fit.frontLipW, 0.042, 0.38), carbon);
+    frontLip.position.set(0, fit.sillY, fit.frontLipZ);
     g.add(frontLip);
     for (const sx of [-1, 1]) {
-      const skirt = new T.Mesh(new T.BoxGeometry(0.12, 0.045, 2.35), carbon);
-      skirt.position.set(sx * 0.98, 0.16, 0.0);
+      const skirt = new T.Mesh(new T.BoxGeometry(0.11, 0.042, fit.skirtLen), carbon);
+      skirt.position.set(sx * fit.skirtX, fit.sillY + 0.01, 0.0);
       g.add(skirt);
     }
   }
 
   if (wingIdx === 0) return g;
-  const deckY = modelIdx === 7 ? 1.56 : modelIdx === 2 || modelIdx === 6 ? 0.98 : modelIdx === 4 || modelIdx === 9 ? 0.84 : 0.9;
-  const deckZ = modelIdx === 3 || modelIdx === 6 ? 1.84 : 1.92;
+  const deckY = fit.deckY;
+  const deckZ = fit.deckZ;
+  const wW = fit.wingW;
+  const pylonX = wW * 0.24;
+  const endX = wW * 0.5;
+  const isRoofMount = modelIdx === 6 || modelIdx === 7;
+  const hMain = isRoofMount ? 0.14 : 0.30;
   if (wingIdx === 1 || wingIdx === 3) {
-    const blade = new T.Mesh(new T.BoxGeometry(1.88, 0.055, 0.34), carbon);
-    blade.position.set(0, deckY + 0.32, deckZ);
+    const blade = new T.Mesh(new T.BoxGeometry(wW, 0.05, 0.32), carbon);
+    blade.position.set(0, deckY + hMain, deckZ);
     blade.rotation.x = 0.12;
     g.add(blade);
     if (wingIdx === 3) {
-      // Dual-Element Time-Attack upper Gurney plane
-      const blade2 = new T.Mesh(new T.BoxGeometry(1.84, 0.045, 0.24), carbon);
-      blade2.position.set(0, deckY + 0.48, deckZ + 0.1);
+      const blade2 = new T.Mesh(new T.BoxGeometry(wW * 0.97, 0.042, 0.22), carbon);
+      blade2.position.set(0, deckY + hMain + 0.15, deckZ + 0.09);
       blade2.rotation.x = 0.22;
       g.add(blade2);
     }
     for (const s of [-1, 1]) {
-      const pylon = new T.Mesh(new T.BoxGeometry(0.045, 0.36, 0.2), carbon);
-      pylon.position.set(s * 0.44, deckY + 0.16, deckZ - 0.03);
+      const pylon = new T.Mesh(new T.BoxGeometry(0.042, hMain + 0.04, 0.18), carbon);
+      pylon.position.set(s * pylonX, deckY + hMain * 0.5, deckZ - 0.03);
       g.add(pylon);
-      const endplate = new T.Mesh(new T.BoxGeometry(0.035, wingIdx === 3 ? 0.44 : 0.28, 0.44), carbon);
-      endplate.position.set(s * 0.94, deckY + (wingIdx === 3 ? 0.36 : 0.3), deckZ);
+      const endplate = new T.Mesh(new T.BoxGeometry(0.032, wingIdx === 3 ? 0.38 : 0.24, 0.40), carbon);
+      endplate.position.set(s * endX, deckY + hMain + (wingIdx === 3 ? 0.05 : -0.01), deckZ);
       g.add(endplate);
     }
   } else {
-    const duck = new T.Mesh(new T.BoxGeometry(1.64, 0.08, 0.28), carbon);
-    duck.position.set(0, deckY + 0.08, deckZ + 0.04);
+    const duck = new T.Mesh(new T.BoxGeometry(wW * 0.86, 0.072, 0.24), carbon);
+    duck.position.set(0, deckY + 0.06, deckZ + 0.03);
     duck.rotation.x = 0.36;
     g.add(duck);
   }
@@ -4619,8 +4923,8 @@ function buildCarRig(cfgRaw, isPlayerSlot = false) {
                 metalness: fin.metalness,
                 roughness: fin.roughness,
                 clearcoat: fin.clearcoat,
-                clearcoatRoughness: Math.max(0.06, fin.clearcoatRoughness),
-                envMapIntensity: fin.env * 1.15,
+                clearcoatRoughness: Math.max(0.07, fin.clearcoatRoughness),
+                envMapIntensity: fin.env * 0.96,
               })
             : new T.MeshStandardMaterial({
                 map: mapTex || null,
@@ -4628,7 +4932,7 @@ function buildCarRig(cfgRaw, isPlayerSlot = false) {
                 color: tintCol,
                 metalness: fin.metalness * 0.9,
                 roughness: Math.max(0.18, fin.roughness),
-                envMapIntensity: fin.env * 0.95,
+                envMapIntensity: fin.env * 0.85,
               });
           const liveryAccent = cfg.paint === 1 || cfg.paint === 5 ? 0xf4f4f2 : 0xff4938;
           applyLiveryShader(node.material, cfg.pattern || 0, liveryAccent);
@@ -4652,14 +4956,13 @@ function buildCarRig(cfgRaw, isPlayerSlot = false) {
   mountBodyMesh();
 
   // Dynamic 3D Driver Number & Name Plate mounted cleanly flush on rear bumper recess (zero clipping on all 10 cars!)
+  const carFit = CAR_FITMENT_SPECS[modelIdx] || CAR_FITMENT_SPECS[0];
   if (isPlayerSlot) {
-    const plateZ = [2.17, 2.17, 2.18, 2.13, 2.17, 2.295, 2.10, 2.28, 2.18, 2.265][modelIdx] ?? 2.17;
-    const plateY = [0.44, 0.44, 0.56, 0.44, 0.56, 0.46, 0.50, 0.62, 0.44, 0.42][modelIdx] ?? 0.44;
     const plateMesh = new T.Mesh(
       new T.PlaneGeometry(0.46, 0.115),
       new T.MeshBasicMaterial({ map: plateTex }),
     );
-    plateMesh.position.set(0, plateY, plateZ);
+    plateMesh.position.set(0, carFit.plateY, carFit.plateZ);
     chassis.add(plateMesh);
   }
 
@@ -4671,18 +4974,18 @@ function buildCarRig(cfgRaw, isPlayerSlot = false) {
     metalness: 0.9,
   });
 
-  // Exact per-model tire contact centers for all 10 vehicles (0-4 GLB, 5-9 sculpted archetypes)
+  // Exact per-model flush wheel track & hub centers for all 10 vehicles (0-4 PBR masters, 5-9 Blender 5.2.3 rebuilt)
   const hubSpecs = [
     { zF: -1.22, zR: 1.185, xF: 0.792, xR: 0.808, yF: 0.34, yR: 0.345 }, // 0: Apex GT3 RS
     { zF: -1.13, zR: 1.365, xF: 0.785, xR: 0.81, yF: 0.33, yR: 0.34 },   // 1: Vendetta V8 GT
     { zF: -1.31, zR: 1.2, xF: 0.725, xR: 0.745, yF: 0.335, yR: 0.34 },   // 2: Raijin AWD-R
     { zF: -1.275, zR: 1.22, xF: 0.765, xR: 0.772, yF: 0.325, yR: 0.33 }, // 3: Kitsune Coupe
     { zF: -1.24, zR: 1.48, xF: 0.8, xR: 0.8, yF: 0.335, yR: 0.345 },     // 4: Voltara Hyper-EV
-    { zF: -1.32, zR: 1.32, xF: 0.86, xR: 0.88, yF: 0.35, yR: 0.36 },     // 5: Ironclad 427 Muscle
-    { zF: -1.2, zR: 1.2, xF: 0.82, xR: 0.82, yF: 0.35, yR: 0.35 },       // 6: Mistral Rally RS
-    { zF: -1.34, zR: 1.34, xF: 0.88, xR: 0.88, yF: 0.42, yR: 0.42 },     // 7: Nomad Trail X SUV
-    { zF: -1.22, zR: 1.22, xF: 0.8, xR: 0.82, yF: 0.335, yR: 0.34 },     // 8: Monza 68 Classic
-    { zF: -1.3, zR: 1.3, xF: 0.85, xR: 0.86, yF: 0.335, yR: 0.345 },     // 9: Aether Concept X
+    { zF: -1.32, zR: 1.32, xF: 0.83, xR: 0.85, yF: 0.35, yR: 0.355 },    // 5: Ironclad 427 Muscle
+    { zF: -1.2, zR: 1.2, xF: 0.81, xR: 0.82, yF: 0.348, yR: 0.348 },     // 6: Mistral Rally RS
+    { zF: -1.34, zR: 1.34, xF: 0.87, xR: 0.87, yF: 0.42, yR: 0.42 },     // 7: Nomad Trail X SUV
+    { zF: -1.22, zR: 1.22, xF: 0.79, xR: 0.81, yF: 0.335, yR: 0.34 },    // 8: Monza 68 Classic
+    { zF: -1.3, zR: 1.3, xF: 0.84, xR: 0.85, yF: 0.335, yR: 0.345 },     // 9: Aether Concept X
   ][modelIdx] || { zF: -1.24, zR: 1.24, xF: 0.78, xR: 0.8, yF: 0.335, yR: 0.34 };
   const wheelDefs = [
     { name: "FL", x: -hubSpecs.xF, y: hubSpecs.yF, z: hubSpecs.zF, front: true, left: true },
@@ -4768,9 +5071,9 @@ function buildCarRig(cfgRaw, isPlayerSlot = false) {
     revLamp.position.set(s * 0.22, modelIdx === 7 ? 0.78 : 0.60, modelIdx === 3 ? 2.06 : 2.10);
     chassis.add(revLamp);
 
-    const exX = s * (modelIdx === 0 || modelIdx === 1 ? 0.18 : modelIdx === 4 ? 0.28 : 0.5);
-    const exY = modelIdx === 1 ? 0.72 : modelIdx === 4 ? 0.48 : 0.34;
-    const exZ = modelIdx === 3 ? 2.06 : 2.12;
+    const exX = s * carFit.exX;
+    const exY = carFit.exY;
+    const exZ = carFit.exZ;
     const jetGroup = new T.Group();
     jetGroup.position.set(exX, exY, exZ);
     jetGroup.rotation.x = -Math.PI / 2;
@@ -5306,6 +5609,154 @@ export function capturePhotoPng(filename = "top-racing-photo.png") {
   });
 }
 
+// =========================================================================
+// V5.2 DEVELOPER COLLISION DEBUG OVERLAY (DISABLED BY DEFAULT, [Alt+C])
+// Displays vehicle OBB bounds, nearby static/prop/trigger colliders by
+// category, contact points & outward contact normal vectors.
+// =========================================================================
+let collisionDebugEnabled = false;
+const COLL_DBG_MAX_VERTS = 16384;
+const collDbgPos = new Float32Array(COLL_DBG_MAX_VERTS * 3);
+const collDbgCol = new Float32Array(COLL_DBG_MAX_VERTS * 3);
+const collDbgGeo = new T.BufferGeometry();
+collDbgGeo.setAttribute("position", new T.BufferAttribute(collDbgPos, 3));
+collDbgGeo.setAttribute("color", new T.BufferAttribute(collDbgCol, 3));
+collDbgGeo.setDrawRange(0, 0);
+const collDbgLines = new T.LineSegments(
+  collDbgGeo,
+  new T.LineBasicMaterial({ vertexColors: true, depthTest: false, transparent: true, opacity: 0.92 }),
+);
+collDbgLines.frustumCulled = false;
+collDbgLines.renderOrder = 999;
+collDbgLines.visible = false;
+scene.add(collDbgLines);
+
+const _dbgCandBuf = [];
+
+export function setCollisionDebug(on) {
+  collisionDebugEnabled = !!on;
+  collDbgLines.visible = collisionDebugEnabled;
+  if (!collisionDebugEnabled) collDbgGeo.setDrawRange(0, 0);
+}
+
+function updateCollisionDebugOverlay(cars, myId, playerPos) {
+  if (!collisionDebugEnabled || !activeTrackNet || !playerPos) {
+    collDbgLines.visible = false;
+    return;
+  }
+  collDbgLines.visible = true;
+  let vi = 0;
+  const pushSeg = (x1, y1, z1, x2, y2, z2, r, g, b) => {
+    if (vi + 2 > COLL_DBG_MAX_VERTS) return;
+    let p = vi * 3;
+    collDbgPos[p] = x1; collDbgPos[p + 1] = y1; collDbgPos[p + 2] = z1;
+    collDbgCol[p] = r;  collDbgCol[p + 1] = g;  collDbgCol[p + 2] = b;
+    p += 3;
+    collDbgPos[p] = x2; collDbgPos[p + 1] = y2; collDbgPos[p + 2] = z2;
+    collDbgCol[p] = r;  collDbgCol[p + 1] = g;  collDbgCol[p + 2] = b;
+    vi += 2;
+  };
+  const pushObb = (wx, wy, wz, cosA, sinA, hx, hz, hBox, r, g, b) => {
+    const ux = cosA * hx, uz = sinA * hx;
+    const vx = sinA * hz, vz = -cosA * hz;
+    const x0 = wx - ux - vx, z0 = wz - uz - vz;
+    const x1 = wx + ux - vx, z1 = wz + uz - vz;
+    const x2 = wx + ux + vx, z2 = wz + uz + vz;
+    const x3 = wx - ux + vx, z3 = wz - uz + vz;
+    const y0 = wy + 0.12, y1 = wy + hBox;
+    pushSeg(x0, y0, z0, x1, y0, z1, r, g, b);
+    pushSeg(x1, y0, z1, x2, y0, z2, r, g, b);
+    pushSeg(x2, y0, z2, x3, y0, z3, r, g, b);
+    pushSeg(x3, y0, z3, x0, y0, z0, r, g, b);
+    pushSeg(x0, y1, z0, x1, y1, z1, r, g, b);
+    pushSeg(x1, y1, z1, x2, y1, z2, r, g, b);
+    pushSeg(x2, y1, z2, x3, y1, z3, r, g, b);
+    pushSeg(x3, y1, z3, x0, y1, z0, r, g, b);
+    pushSeg(x0, y0, z0, x0, y1, z0, r, g, b);
+    pushSeg(x1, y0, z1, x1, y1, z1, r, g, b);
+    pushSeg(x2, y0, z2, x2, y1, z2, r, g, b);
+    pushSeg(x3, y0, z3, x3, y1, z3, r, g, b);
+  };
+  const pushCircle = (wx, wy, wz, rad, hCyl, r, g, b) => {
+    const segs = 12;
+    const y0 = wy + 0.14;
+    const y1 = wy + hCyl;
+    for (let k = 0; k < segs; k++) {
+      const a0 = (k / segs) * Math.PI * 2;
+      const a1 = ((k + 1) / segs) * Math.PI * 2;
+      const px0 = wx + Math.cos(a0) * rad, pz0 = wz + Math.sin(a0) * rad;
+      const px1 = wx + Math.cos(a1) * rad, pz1 = wz + Math.sin(a1) * rad;
+      pushSeg(px0, y0, pz0, px1, y0, pz1, r, g, b);
+      pushSeg(px0, y1, pz0, px1, y1, pz1, r, g, b);
+      if (k % 3 === 0) pushSeg(px0, y0, pz0, px0, y1, pz0, r, g, b);
+    }
+  };
+
+  // 1. Dynamic Vehicle OBB bounds + live contact points & normals
+  for (const c of cars) {
+    if (!Number.isFinite(c.wx) || !Number.isFinite(c.wz)) continue;
+    const veh = getVehicle(c.cfg?.model || 0);
+    const isMe = c.id === myId;
+    const gy = Number.isFinite(c.wy) ? c.wy : sampleTerrainMeshHeight(c.wx, c.wz);
+    pushObb(
+      c.wx,
+      gy,
+      c.wz,
+      Math.cos(c.psi || 0),
+      Math.sin(c.psi || 0),
+      veh.hullHalfW || 0.95,
+      veh.hullHalfL || 2.20,
+      1.35,
+      isMe ? 0.32 : 1.0,
+      isMe ? 0.86 : 0.69,
+      isMe ? 1.0 : 0.12,
+    );
+    if (c.lastContact) {
+      const lc = c.lastContact;
+      const cy = gy + 0.65;
+      pushSeg(lc.wx - 0.35, cy, lc.wz, lc.wx + 0.35, cy, lc.wz, 1, 1, 1);
+      pushSeg(lc.wx, cy, lc.wz - 0.35, lc.wx, cy, lc.wz + 0.35, 1, 1, 1);
+      pushSeg(lc.wx, cy, lc.wz, lc.wx + lc.nx * 2.6, cy, lc.wz + lc.nz * 2.6, 1, 0.25, 0.95);
+    }
+  }
+
+  // 2. Nearby Static & Lightweight Colliders within 95m via spatial hash broad phase
+  const rSearch = 95;
+  const nCand = queryColliderGrid(
+    activeTrackNet,
+    playerPos.x - rSearch,
+    playerPos.z - rSearch,
+    playerPos.x + rSearch,
+    playerPos.z + rSearch,
+    _dbgCandBuf,
+  );
+  for (let i = 0; i < nCand; i++) {
+    const col = activeTrackNet.colliders[_dbgCandBuf[i]];
+    if (!col) continue;
+    const isLight = col.cat === COLLIDER_CAT.LIGHTWEIGHT_PROP;
+    const r = isLight ? 0.98 : 1.0;
+    const g = isLight ? 0.80 : 0.28;
+    const b = isLight ? 0.08 : 0.20;
+    const gy = sampleTerrainMeshHeight(col.wx, col.wz);
+    if (col.shape === "circle") {
+      pushCircle(col.wx, gy, col.wz, col.r, isLight ? 1.8 : 2.8, r, g, b);
+    } else {
+      pushObb(col.wx, gy, col.wz, col.cosA, col.sinA, col.hx, col.hz, isLight ? 1.8 : 3.2, r, g, b);
+    }
+  }
+
+  // 3. Nearby Non-Solid Triggers (Checkpoints & Drift Zones in Emerald Green)
+  for (const tz of activeTrackNet.triggerZones || []) {
+    if (Math.hypot(tz.wx - playerPos.x, tz.wz - playerPos.z) > 120) continue;
+    const gy = sampleTerrainMeshHeight(tz.wx, tz.wz);
+    pushObb(tz.wx, gy, tz.wz, Math.cos(tz.yaw), Math.sin(tz.yaw), tz.hx, tz.hz, 2.2, 0.18, 0.90, 0.62);
+  }
+
+  collDbgGeo.attributes.position.needsUpdate = true;
+  collDbgGeo.attributes.color.needsUpdate = true;
+  collDbgGeo.setDrawRange(0, vi);
+}
+
 export function draw(
   cars,
   myId,
@@ -5475,6 +5926,24 @@ export function draw(
 
     const camDistToCar = cam.position.distanceTo(pos);
     const useLod1 = !menu && c.id !== myId && camDistToCar > 44;
+    const vehSpec = getVehicle(c.cfg?.model ?? 0);
+    const ackDelta = menu && garageFocus === "wheels" ? 0 : c.steerAngle || 0;
+    let ackLeft = ackDelta;
+    let ackRight = ackDelta;
+    if (Math.abs(ackDelta) > 0.002) {
+      const Lwb = vehSpec.wheelbase || 2.55;
+      const Trk = vehSpec.trackW || 1.62;
+      const Rturn = Lwb / Math.tan(Math.abs(ackDelta));
+      const angIn = Math.atan(Lwb / Math.max(0.45, Rturn - Trk * 0.5));
+      const angOut = Math.atan(Lwb / (Rturn + Trk * 0.5));
+      if (ackDelta > 0) {
+        ackRight = angIn;
+        ackLeft = angOut;
+      } else {
+        ackLeft = -angIn;
+        ackRight = -angOut;
+      }
+    }
     for (let wi = 0; wi < rig.wheels.length; wi++) {
       const w = rig.wheels[wi];
       const suspY = c.susp ? c.susp[wi] || 0 : 0;
@@ -5487,14 +5956,18 @@ export function draw(
       rig.wheelAngles[wi] -= wOmega * vfxDt;
       w.spinGroup.rotation.x = rig.wheelAngles[wi];
       w.knuckle.position.y = w.y + suspY;
+      if (w.suspArms && w.suspArms.length) {
+        const armTilt = (w.left ? -1 : 1) * Math.atan2(suspY, 0.26);
+        for (let ai = 0; ai < w.suspArms.length; ai++) w.suspArms[ai].rotation.z = armTilt;
+      }
       if (w.contactAo) w.contactAo.position.y = -(w.tyreOuterR || 0.34) - suspY + 0.018;
       if (w.detailGroup && w.lodDisc) {
         w.detailGroup.visible = !useLod1;
         w.lodDisc.visible = useLod1;
       }
       if (w.front) {
-        // True Ackermann front steering angle (zero synthetic yaw offset!)
-        w.knuckle.rotation.y = menu && garageFocus === "wheels" ? 0 : -(c.steerAngle || 0);
+        // True differential Ackermann front steering (inner wheel turns tighter than outer!)
+        w.knuckle.rotation.y = w.left ? -ackLeft : -ackRight;
       }
     }
 
@@ -5548,14 +6021,25 @@ export function draw(
     const flameLen = isNitro ? 1.15 + Math.sin(time * 92) * 0.2 : 0.42;
     for (const fm of rig.flameMeshes) fm.scale.set(1, flameLen, 1);
 
-    // Titanium Side-Swipe / Guardrail / Wipeout Sparks!
+    // Titanium Side-Swipe / Guardrail / Solid-Obstacle Sparks & Natural Impact Dust/Snow Puff!
     if (!menu && (c.sparkPower > 0.16 || c.wipeout > 0.35)) {
       const spPower = Math.max(c.sparkPower || 0, c.wipeout > 0.35 ? 0.85 : 0);
-      if (Math.random() < (c.wipeout > 0 ? 0.92 : 0.78)) {
+      const hitKind = c.lastContact?.kind || "";
+      const isNaturalHit =
+        hitKind === "tree_trunk" ||
+        hitKind === "rock_boulder" ||
+        hitKind === "sandstone_mesa" ||
+        hitKind === "snow_berm";
+      if (isNaturalHit && c.collided > 0.18 && Math.random() < 0.72) {
+        const hitPos = V(c.lastContact.wx, pos.y + 0.55, c.lastContact.wz);
+        spawnSmoke(hitPos, hitKind === "snow_berm" ? "snow" : hitKind === "sandstone_mesa" ? "sand" : "dirt", Math.min(0.85, c.collided * 0.9));
+      } else if (Math.random() < (c.wipeout > 0 ? 0.92 : 0.78)) {
         const sSide = c.sparkSide || c.wipeoutDir || 1;
         const rgtX = Math.cos(heading);
         const rgtZ = Math.sin(heading);
-        const spOrigin = V(pos.x + rgtX * sSide * 0.96, pos.y + 0.42 + wipeHop * 0.5, pos.z + rgtZ * sSide * 0.96);
+        const spOrigin = c.lastContact
+          ? V(c.lastContact.wx, pos.y + 0.44 + wipeHop * 0.5, c.lastContact.wz)
+          : V(pos.x + rgtX * sSide * 0.96, pos.y + 0.42 + wipeHop * 0.5, pos.z + rgtZ * sSide * 0.96);
         spawnSparks(
           spOrigin,
           -Math.sin(heading),
@@ -5630,6 +6114,66 @@ export function draw(
             spawnSmoke(_tmpWheelWorld, surf, smokeInt, vxB, vzB);
           }
         }
+      }
+    }
+  }
+
+  // 3D Breakaway Knock-Down Physics for Lightweight Trackside Signs & Flags (zero visual ghosting!)
+  if (!menu && breakawayProps.size > 0) {
+    for (const c of cars) {
+      const lc = c.lastPropContact || (c.lastContact && c.lastContact.cat === COLLIDER_CAT.LIGHTWEIGHT_PROP ? c.lastContact : null);
+      if (!lc) continue;
+      let rec = lc.colId >= 0 ? breakawayProps.get(lc.colId) : null;
+      if (!rec) {
+        for (const cand of breakawayProps.values()) {
+          if (!cand.active && Math.hypot(cand.wx - lc.wx, cand.wz - lc.wz) < 2.6) {
+            rec = cand;
+            break;
+          }
+        }
+      }
+      if (rec && !rec.active) {
+        const spd = Math.hypot(c.vx || 0, c.vz || 0);
+        const dirX = spd > 1 ? (c.vx || 0) / spd : Math.sin(c.psi || 0);
+        const dirZ = spd > 1 ? (c.vz || 0) / spd : -Math.cos(c.psi || 0);
+        const launch = Math.min(26, Math.max(8, spd * 0.52));
+        rec.active = true;
+        rec.timer = 0;
+        rec.vx = dirX * launch + (Math.random() - 0.5) * 3.0;
+        rec.vy = 3.6 + Math.min(5.2, spd * 0.075);
+        rec.vz = dirZ * launch + (Math.random() - 0.5) * 3.0;
+        rec.avx = (Math.random() > 0.5 ? 1 : -1) * (4.5 + Math.random() * 4.0);
+        rec.avz = (Math.random() > 0.5 ? 1 : -1) * (4.0 + Math.random() * 3.5);
+      }
+    }
+    const pRef = cars.find((v) => !v.traffic && v.id === myId) || cars[0];
+    for (const rec of breakawayProps.values()) {
+      if (!rec.active) continue;
+      rec.timer += vfxDt;
+      if (rec.timer < 3.2) {
+        rec.vy -= 18.5 * vfxDt;
+        rec.group.position.x += rec.vx * vfxDt;
+        rec.group.position.y += rec.vy * vfxDt;
+        rec.group.position.z += rec.vz * vfxDt;
+        const floorY = rec.basePos.y + 0.14;
+        if (rec.group.position.y <= floorY) {
+          rec.group.position.y = floorY;
+          rec.vy = Math.abs(rec.vy) > 2.0 ? -rec.vy * 0.25 : 0;
+          rec.vx *= Math.max(0, 1 - vfxDt * 6.5);
+          rec.vz *= Math.max(0, 1 - vfxDt * 6.5);
+          rec.avx *= Math.max(0, 1 - vfxDt * 7.5);
+          rec.avz *= Math.max(0, 1 - vfxDt * 7.5);
+        }
+        rec.rx += rec.avx * vfxDt;
+        rec.rz += rec.avz * vfxDt;
+        rec.group.rotation.set(rec.rx, rec.baseRotY, rec.rz);
+      } else if (rec.timer > 12.0 && (!pRef || Math.hypot((pRef.wx || 0) - rec.wx, (pRef.wz || 0) - rec.wz) > 38)) {
+        rec.active = false;
+        rec.timer = 0;
+        rec.rx = 0;
+        rec.rz = 0;
+        rec.group.position.copy(rec.basePos);
+        rec.group.rotation.set(0, rec.baseRotY, 0);
       }
     }
   }
@@ -5742,12 +6286,17 @@ export function draw(
   sunLight.target.position.set(snapX, snapY, snapZ);
   sunLight.target.updateMatrixWorld();
 
-  headSpot.intensity = isNight || player.inTunnel || wNorm === "fog" || wNorm === "sunset" || wNorm === "sunrise" || isWet ? 24 : 2.5;
+  headSpot.intensity =
+    isNight || player.inTunnel || wNorm === "fog" || isWet
+      ? 8.5
+      : wNorm === "sunset" || wNorm === "sunrise" || track.season === "golden-sunset"
+        ? 3.5
+        : 0;
   {
     const hfX = Math.sin(pPsi);
     const hfZ = -Math.cos(pPsi);
-    headSpot.position.set(playerPos.x + hfX * 1.8, playerPos.y + 0.75, playerPos.z + hfZ * 1.8);
-    headSpot.target.position.set(playerPos.x + hfX * 26, playerPos.y + 0.1, playerPos.z + hfZ * 26);
+    headSpot.position.set(playerPos.x + hfX * 1.85, playerPos.y + 0.78, playerPos.z + hfZ * 1.85);
+    headSpot.target.position.set(playerPos.x + hfX * 32, playerPos.y + 0.18, playerPos.z + hfZ * 32);
     headSpot.target.updateMatrixWorld();
   }
 
@@ -6003,6 +6552,8 @@ export function draw(
       cockpitGroup.quaternion.copy(cam.quaternion);
     }
   }
+
+  updateCollisionDebugOverlay(cars, myId, menu ? null : playerPos);
 
   cam.updateProjectionMatrix();
   sky.position.copy(cam.position);

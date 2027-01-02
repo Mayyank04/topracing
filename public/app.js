@@ -1,4 +1,5 @@
 import {
+  AI_PERSONALITIES,
   BOOSTERS,
   CALIPER_COLORS,
   CHECKPOINTS_PER_LAP,
@@ -20,6 +21,7 @@ import {
   computeCarStats,
   driftZoneAt,
   encodeCarConfig,
+  getAiPersonality,
   getBooster,
   getHandlingProfile,
   getLevel,
@@ -50,7 +52,9 @@ let capturePhotoPng,
   draw,
   getPhotoState,
   getTrackMapPoints,
+  resizeViewport,
   setBrakingLineVisible,
+  setCollisionDebug,
   setDriverPlate,
   setGarageFocus,
   setGraphicsQuality,
@@ -67,7 +71,9 @@ try {
     draw,
     getPhotoState,
     getTrackMapPoints,
+    resizeViewport,
     setBrakingLineVisible,
+    setCollisionDebug,
     setDriverPlate,
     setGarageFocus,
     setGraphicsQuality,
@@ -125,10 +131,10 @@ export const CAREER_EVENTS = [
   { id: "c06", tier: "Clubman", name: "Desert Mirage Rally", mode: "rally", track: "desert", weather: "golden", laps: 2, rivals: 3, level: 2, rewardCr: 3400, rewardXp: 500, req: "c04" },
   { id: "c07", tier: "Pro", name: "Alpine Snow Trial", mode: "timetrial", track: "frozen", weather: "snow", laps: 2, rivals: 0, level: 2, rewardCr: 3800, rewardXp: 560, req: "c05" },
   { id: "c08", tier: "Pro", name: "Rain Masters GP", mode: "circuit", track: "nurburgring", weather: "rain", laps: 3, rivals: 5, level: 3, rewardCr: 4400, rewardXp: 640, req: "c06" },
-  { id: "c09", tier: "Apex", name: "Ghost of Sakura", mode: "ghost", track: "hakone", weather: "sunrise", laps: 2, rivals: 0, level: 3, rewardCr: 4800, rewardXp: 700, req: "c07" },
-  { id: "c10", tier: "Apex", name: "Canyon Drift Masters", mode: "drift", track: "desert", weather: "sunset", laps: 2, rivals: 0, level: 3, rewardCr: 5200, rewardXp: 760, targetPts: 11000, req: "c08" },
-  { id: "c11", tier: "Legend", name: "Fog Summit Sprint", mode: "sprint", track: "derwent", weather: "fog", laps: 1, rivals: 5, level: 4, rewardCr: 6500, rewardXp: 900, req: "c09" },
-  { id: "c12", tier: "Legend", name: "Horizon Finale GP", mode: "circuit", track: "nurburgring", weather: "golden", laps: 3, rivals: 5, level: 4, rewardCr: 9000, rewardXp: 1200, req: "c10" },
+  { id: "c09", tier: "Apex", name: "Ghost of Sakura", mode: "ghost", track: "hakone", weather: "sunrise", laps: 2, rivals: 0, level: 4, rewardCr: 4800, rewardXp: 700, req: "c07" },
+  { id: "c10", tier: "Apex", name: "Canyon Drift Masters", mode: "drift", track: "desert", weather: "sunset", laps: 2, rivals: 0, level: 4, rewardCr: 5200, rewardXp: 760, targetPts: 11000, req: "c08" },
+  { id: "c11", tier: "Legend", name: "Fog Summit Sprint", mode: "sprint", track: "derwent", weather: "fog", laps: 1, rivals: 5, level: 5, rewardCr: 6500, rewardXp: 900, req: "c09" },
+  { id: "c12", tier: "Legend", name: "Horizon Finale GP", mode: "circuit", track: "nurburgring", weather: "golden", laps: 3, rivals: 5, level: 5, rewardCr: 9000, rewardXp: 1200, req: "c10" },
 ];
 
 export const ACHIEVEMENTS = [
@@ -253,6 +259,16 @@ const gameOpts = readJson("topracing_opts_v4", readJson("topracing_opts_v3", {
   graphics: "ultra",
   handlingProfile: "simcade",
   devTelemetry: false,
+  collisionDebug: false,
+  landscapeLock: true,
+  hudMode: "auto",
+  hudScale: 100,
+  touchMode: "buttons",
+  touchSize: 100,
+  touchOpacity: 78,
+  steerSensitivity: 100,
+  handedness: "right",
+  touchOffset: 10,
   tcs: "on",
   abs: "on",
   driftAssist: "on",
@@ -261,8 +277,6 @@ const gameOpts = readJson("topracing_opts_v4", readJson("topracing_opts_v3", {
   units: "kmh",
   brakingLine: false,
   textSize: 100,
-  touchMode: "pad",
-  touchOffset: 12,
   cameraShake: 75,
   deadzone: 7,
   reducedMotion: false,
@@ -279,7 +293,14 @@ if (!["performance", "low", "medium", "high", "ultra", "cinematic", "auto"].incl
 gameOpts.textSize = [92, 100, 114].includes(Number(gameOpts.textSize)) ? Number(gameOpts.textSize) : 100;
 gameOpts.cameraShake = clampNum(gameOpts.cameraShake, 0, 100, 75);
 gameOpts.deadzone = clampNum(gameOpts.deadzone, 2, 25, 7);
-gameOpts.touchOffset = clampNum(gameOpts.touchOffset, 0, 40, 12);
+gameOpts.touchOffset = clampNum(gameOpts.touchOffset, 0, 40, 10);
+gameOpts.hudScale = clampNum(gameOpts.hudScale, 80, 120, 100);
+gameOpts.touchSize = clampNum(gameOpts.touchSize, 80, 130, 100);
+gameOpts.touchOpacity = clampNum(gameOpts.touchOpacity, 35, 100, 78);
+gameOpts.steerSensitivity = clampNum(gameOpts.steerSensitivity, 60, 150, 100);
+if (!["auto", "minimal", "compact", "standard"].includes(gameOpts.hudMode)) gameOpts.hudMode = "auto";
+if (!["buttons", "pad", "wheel", "tilt"].includes(gameOpts.touchMode)) gameOpts.touchMode = "buttons";
+if (!["right", "left"].includes(gameOpts.handedness)) gameOpts.handedness = "right";
 
 const keybinds = { ...DEFAULT_KEYBINDS, ...readJson("topracing_binds_v1", DEFAULT_KEYBINDS) };
 
@@ -330,7 +351,7 @@ let activeCareerEvent = null;
 let selectedTrack = TRACKS[gameOpts.track] ? gameOpts.track : "nurburgring";
 let selectedWeather = normalizeWeather(gameOpts.weather);
 let selectedRivals = String(gameOpts.rivals ?? "3");
-let selectedLevel = clampNum(gameOpts.level, 1, 4, 2);
+let selectedLevel = clampNum(gameOpts.level, 1, 5, 3);
 let selectedLaps = clampNum(gameOpts.laps, 1, 10, 3);
 let trafficEnabled = !!gameOpts.traffic;
 let boostRuleEnabled = gameOpts.boostAllowed !== false;
@@ -376,6 +397,7 @@ let ids = [];
 let prevFrame = 0;
 let online = false;
 let optionsOpen = false;
+let pauseOpen = false;
 let photoModeOpen = false;
 let photoHideUi = false;
 let photoPrevWeather = "clear";
@@ -395,6 +417,9 @@ let sessionCollisionCount = 0;
 let sessionPeakSpeedKmh = 0;
 let sessionOffroadMeters = 0;
 let driftMilestoneStage = 0;
+let prevActiveDz = null;
+let prevDzScore = 0;
+let prevDzNewPb = false;
 let ghostRecSamples = [];
 let ghostLastRecT = -1;
 let activeGhostSamples = null;
@@ -584,8 +609,21 @@ function drawStaticCircuitCanvas(canvas, trackId) {
   ctx.stroke();
 
   ctx.lineWidth = w > 100 ? 3.2 : 2.2;
-  ctx.strokeStyle = "#ff4938";
+  ctx.strokeStyle = "#a7abb3";
   ctx.stroke();
+
+  // Highlight playable On-Map Drift Zones in vermilion-amber along the circuit preview!
+  for (const dz of map.driftZones || []) {
+    if (!dz.pts || dz.pts.length < 2) continue;
+    ctx.beginPath();
+    dz.pts.forEach(([nx, ny], i) => {
+      if (i === 0) ctx.moveTo(toX(nx), toY(ny));
+      else ctx.lineTo(toX(nx), toY(ny));
+    });
+    ctx.lineWidth = w > 100 ? 4.4 : 3.0;
+    ctx.strokeStyle = "#ff5a3c";
+    ctx.stroke();
+  }
 
   const start = map.project(0, 0);
   ctx.save();
@@ -650,6 +688,29 @@ function drawRotatingMinimap(canvas, trackId, activeCars, myId, ghostPt = null) 
   ctx.lineWidth = 5.5;
   ctx.strokeStyle = "#a7abb3";
   ctx.stroke();
+
+  // Highlight playable On-Map Drift Zones directly on the rotating player-up radar!
+  for (const dz of map.driftZones || []) {
+    if (!dz.pts || dz.pts.length < 2) continue;
+    ctx.beginPath();
+    dz.pts.forEach(([nx, ny], i) => {
+      if (i === 0) ctx.moveTo(nx * scale, ny * scale);
+      else ctx.lineTo(nx * scale, ny * scale);
+    });
+    ctx.lineWidth = 6.5;
+    ctx.strokeStyle = "#ff5a3c";
+    ctx.stroke();
+    const [ex, ey] = dz.pts[0];
+    const [fx, fy] = dz.pts[dz.pts.length - 1];
+    ctx.fillStyle = "#ff4938";
+    ctx.beginPath();
+    ctx.arc(ex * scale, ey * scale, 3.0, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.fillStyle = "#facc15";
+    ctx.beginPath();
+    ctx.arc(fx * scale, fy * scale, 3.0, 0, Math.PI * 2);
+    ctx.fill();
+  }
 
   // Sector checkpoint dots
   const tLen = getTrack(trackId).length;
@@ -976,17 +1037,99 @@ function syncAudioUi() {
   });
 }
 
+function resolveEffectiveHudMode() {
+  const pref = gameOpts.hudMode || "auto";
+  if (pref === "minimal" || pref === "compact" || pref === "standard") return pref;
+  return window.innerWidth <= 960 || window.innerHeight <= 520 ? "compact" : "standard";
+}
+
+function applyHudAndTouchCustomization() {
+  const effHud = resolveEffectiveHudMode();
+  const hudEl = $("hud");
+  if (hudEl) hudEl.dataset.hudMode = effHud;
+  const isTouchUi =
+    window.innerWidth <= 960 ||
+    window.innerHeight <= 520 ||
+    (navigator.maxTouchPoints > 0 && window.matchMedia?.("(pointer: coarse)").matches);
+  document.body.classList.toggle("touch-device", Boolean(isTouchUi));
+
+  const hudScale = clampNum(gameOpts.hudScale, 80, 120, 100);
+  const touchSize = clampNum(gameOpts.touchSize, 80, 130, 100);
+  const touchOp = clampNum(gameOpts.touchOpacity, 35, 100, 78);
+  const steerSens = clampNum(gameOpts.steerSensitivity, 60, 150, 100);
+  const touchOff = clampNum(gameOpts.touchOffset, 0, 40, 10);
+  const hand = gameOpts.handedness === "left" ? "left" : "right";
+  const tm = gameOpts.touchMode || "buttons";
+
+  document.documentElement.style.setProperty("--hud-scale", String(hudScale / 100));
+  document.documentElement.style.setProperty("--touch-scale", String(touchSize / 100));
+  document.documentElement.style.setProperty("--touch-opacity", String(touchOp / 100));
+  document.documentElement.style.setProperty("--touch-offset", `${touchOff}px`);
+  document.body.classList.toggle("left-handed-touch", hand === "left");
+
+  if ($("touch-steer-pad")) $("touch-steer-pad").hidden = tm !== "pad";
+  if ($("touch-steer-btns")) $("touch-steer-btns").hidden = tm !== "buttons";
+  if ($("touch-steer-wheel")) $("touch-steer-wheel").hidden = tm !== "wheel";
+  if ($("touch-tilt-badge")) $("touch-tilt-badge").hidden = tm !== "tilt";
+
+  if ($("hud-mode-active-meta")) {
+    $("hud-mode-active-meta").textContent =
+      (gameOpts.hudMode || "auto") === "auto"
+        ? `Auto (${effHud.charAt(0).toUpperCase() + effHud.slice(1)})`
+        : effHud.charAt(0).toUpperCase() + effHud.slice(1);
+  }
+  document.querySelectorAll("#opt-hud-mode [data-hudmode]").forEach((b) =>
+    b.setAttribute("aria-pressed", String(b.dataset.hudmode === (gameOpts.hudMode || "auto"))),
+  );
+  document.querySelectorAll("#pause-hud-mode [data-hudmode]").forEach((b) =>
+    b.setAttribute("aria-pressed", String(b.dataset.hudmode === effHud)),
+  );
+  document.querySelectorAll("#opt-handedness [data-hand]").forEach((b) =>
+    b.setAttribute("aria-pressed", String(b.dataset.hand === hand)),
+  );
+  if ($("opt-hud-scale")) $("opt-hud-scale").value = String(hudScale);
+  if ($("opt-hud-scale-val")) $("opt-hud-scale-val").textContent = `${hudScale}%`;
+  if ($("opt-touch-size")) $("opt-touch-size").value = String(touchSize);
+  if ($("opt-touch-size-val")) $("opt-touch-size-val").textContent = `${touchSize}%`;
+  if ($("opt-touch-opacity")) $("opt-touch-opacity").value = String(touchOp);
+  if ($("opt-touch-opacity-val")) $("opt-touch-opacity-val").textContent = `${touchOp}%`;
+  if ($("opt-steer-sens")) $("opt-steer-sens").value = String(steerSens);
+  if ($("opt-steer-sens-val")) $("opt-steer-sens-val").textContent = `${steerSens}%`;
+
+  // Update interactive Control-Layout Preview widget in Settings!
+  const previewRow = $("tp-bottom-row");
+  if (previewRow) {
+    previewRow.classList.toggle("left-handed", hand === "left");
+    previewRow.style.opacity = String(touchOp / 100);
+    const tpSteer = $("tp-steer");
+    if (tpSteer) {
+      tpSteer.style.transform = `scale(${(0.75 + (touchSize - 80) * 0.005).toFixed(2)})`;
+      tpSteer.innerHTML =
+        tm === "pad"
+          ? "<span>◀ ● ▶</span>"
+          : tm === "wheel"
+            ? "<span>◎ WHEEL</span>"
+            : tm === "tilt"
+              ? "<span>TILT</span>"
+              : "<span>◀</span><span>▶</span>";
+    }
+    const tpPedals = previewRow.querySelector(".tp-pedals");
+    if (tpPedals) tpPedals.style.transform = `scale(${(0.75 + (touchSize - 80) * 0.005).toFixed(2)})`;
+  }
+  if ($("touch-preview-meta")) {
+    const modeName = { buttons: "Buttons", pad: "Slide Pad", wheel: "Wheel", tilt: "Tilt" }[tm] || "Buttons";
+    $("touch-preview-meta").textContent = `${modeName} · ${hand === "left" ? "Left" : "Right"} · ${touchSize}%`;
+  }
+}
+
 function applyTouchControlMode() {
-  const tm = gameOpts.touchMode || "pad";
-  $("touch-steer-pad").hidden = tm !== "pad" && tm !== "tilt";
-  $("touch-steer-btns").hidden = tm !== "buttons";
-  $("touch-steer-wheel").hidden = tm !== "wheel";
-  document.documentElement.style.setProperty("--touch-offset", `${gameOpts.touchOffset}px`);
+  applyHudAndTouchCustomization();
 }
 
 function syncOptionsUi() {
   setGraphicsQuality(gameOpts.graphics);
   setBrakingLineVisible(gameOpts.brakingLine);
+  setCollisionDebug(!!gameOpts.collisionDebug);
   document.documentElement.style.setProperty("--ui-scale", String((gameOpts.textSize || 100) / 100));
   document.body.classList.toggle("reduced-motion", !!gameOpts.reducedMotion);
   document.body.classList.toggle("color-independent", !!gameOpts.colorIndependent);
@@ -997,12 +1140,16 @@ function syncOptionsUi() {
   $("opt-auto-nitro").checked = !!gameOpts.autoNitro;
   $("opt-slowmo").checked = gameOpts.cineSlowMo !== false;
   if ($("opt-telemetry")) $("opt-telemetry").checked = !!gameOpts.devTelemetry;
-  if ($("dev-telemetry")) $("dev-telemetry").hidden = !gameOpts.devTelemetry;
+  if ($("opt-collision-debug")) $("opt-collision-debug").checked = !!gameOpts.collisionDebug;
+  if ($("dev-telemetry")) $("dev-telemetry").hidden = !(gameOpts.devTelemetry || gameOpts.collisionDebug);
   $("opt-reduced-motion").checked = !!gameOpts.reducedMotion;
   $("opt-streaks").checked = gameOpts.speedStreaks !== false;
   $("opt-colorblind").checked = !!gameOpts.colorIndependent;
   $("opt-rumble").checked = gameOpts.rumble !== false;
   $("opt-hud-minimap").checked = gameOpts.hudMinimap !== false;
+
+  if ($("opt-landscape-lock")) $("opt-landscape-lock").checked = gameOpts.landscapeLock !== false;
+  syncFullscreenUi();
 
   $("opt-shake").value = String(gameOpts.cameraShake);
   $("opt-shake-val").textContent = `${gameOpts.cameraShake}%`;
@@ -1167,6 +1314,9 @@ function updateGarageCamera() {
 
 function setHubTab(tabId) {
   activeTab = tabId;
+  if ($("menu")) $("menu").dataset.activeTab = tabId;
+  document.body.classList.remove("dock-collapsed");
+  syncDockCollapseBtn();
   document.querySelectorAll("[data-tab]").forEach((b) => b.setAttribute("aria-selected", String(b.dataset.tab === tabId)));
   ["race", "career", "garage", "maps", "multi", "profile"].forEach((id) => {
     const el = $(`view-${id}`);
@@ -1178,6 +1328,23 @@ function setHubTab(tabId) {
   setStudioStageMode(mode === "menu" && tabId === "garage");
   updateMenuSpecs();
   updateGarageCamera();
+}
+
+function syncDockCollapseBtn() {
+  const btn = $("dock-collapse-btn");
+  if (!btn) return;
+  const collapsed = document.body.classList.contains("dock-collapsed");
+  btn.setAttribute("aria-expanded", String(!collapsed));
+  const lbl = btn.querySelector(".dock-toggle-lbl");
+  if (lbl) lbl.textContent = collapsed ? "Expand" : "View Car";
+}
+
+if ($("dock-collapse-btn")) {
+  $("dock-collapse-btn").onclick = () => {
+    document.body.classList.toggle("dock-collapsed");
+    syncDockCollapseBtn();
+    audio.playUiClick();
+  };
 }
 
 function setGarageSubTab(subId) {
@@ -1553,11 +1720,30 @@ function updateBuildDiagnostics(serverHealth = null) {
   el.textContent = `Build ${ENGINE_BUILD.release} · Physics ${ENGINE_BUILD.physicsVersion} · Assets ${ENGINE_BUILD.assetManifest} · Host ${hostTag} · ${srvTag}`;
 }
 
+let activeOptCategory = "graphics";
+function setOptionsCategory(cat) {
+  activeOptCategory = cat || "graphics";
+  document.querySelectorAll("#options-cat-tabs [data-optcat]").forEach((btn) => {
+    btn.setAttribute("aria-selected", String(btn.dataset.optcat === activeOptCategory));
+  });
+  document.querySelectorAll("#options-modal [data-optpanel]").forEach((panel) => {
+    panel.hidden = panel.dataset.optpanel !== activeOptCategory;
+  });
+}
+
+document.querySelectorAll("#options-cat-tabs [data-optcat]").forEach((btn) => {
+  btn.onclick = () => {
+    audio.playUiClick();
+    setOptionsCategory(btn.dataset.optcat);
+  };
+});
+
 function setOptionsOpen(open) {
   optionsOpen = !!open;
   listeningBindAction = null;
   $("options-backdrop").hidden = !optionsOpen;
   if (optionsOpen) {
+    setOptionsCategory(activeOptCategory);
     syncAudioUi();
     syncOptionsUi();
     updateBuildDiagnostics(null);
@@ -1572,6 +1758,173 @@ function setOptionsOpen(open) {
         .catch(() => updateBuildDiagnostics({ version: "unreachable", netProtocol: 0 }));
     }
   }
+}
+
+// =========================================================================
+// PHASE 03: ANDROID / BROWSER FULLSCREEN, LANDSCAPE LOCK, 100dvh & PAUSE MENU
+// =========================================================================
+
+function syncDynamicViewport() {
+  const vv = window.visualViewport;
+  const h = Math.max(240, Math.round(vv ? vv.height : window.innerHeight));
+  const w = Math.max(240, Math.round(vv ? vv.width : window.innerWidth));
+  document.documentElement.style.setProperty("--vvh", `${h}px`);
+  document.documentElement.style.setProperty("--vvw", `${w}px`);
+  if (typeof applyHudAndTouchCustomization === "function") applyHudAndTouchCustomization();
+  resizeViewport?.();
+}
+
+window.addEventListener("resize", syncDynamicViewport, { passive: true });
+window.addEventListener("orientationchange", () => {
+  syncDynamicViewport();
+  setTimeout(syncDynamicViewport, 180);
+}, { passive: true });
+if (window.visualViewport) {
+  window.visualViewport.addEventListener("resize", syncDynamicViewport, { passive: true });
+}
+syncDynamicViewport();
+
+function isFullscreenSupported() {
+  const el = document.documentElement;
+  return Boolean(
+    (document.fullscreenEnabled || document.webkitFullscreenEnabled) &&
+      (el.requestFullscreen || el.webkitRequestFullscreen),
+  );
+}
+
+function isFullscreenActive() {
+  return Boolean(document.fullscreenElement || document.webkitFullscreenElement);
+}
+
+function isPwaStandalone() {
+  return Boolean(
+    window.matchMedia?.("(display-mode: fullscreen)").matches ||
+      window.matchMedia?.("(display-mode: standalone)").matches ||
+      navigator.standalone === true,
+  );
+}
+
+function syncFullscreenUi() {
+  const active = isFullscreenActive();
+  const supported = isFullscreenSupported();
+  const pwa = isPwaStandalone();
+
+  const updateBtn = (id, onLabel, offLabel) => {
+    const btn = $(id);
+    if (!btn) return;
+    btn.setAttribute("aria-pressed", String(active));
+    const lbl = btn.querySelector(".fs-label");
+    if (lbl) lbl.textContent = active ? onLabel : offLabel;
+    else btn.textContent = active ? onLabel : offLabel;
+  };
+  updateBtn("btn-fullscreen", "Exit Full", "Fullscreen");
+  updateBtn("hud-fullscreen", "Exit", "Full");
+  updateBtn("pause-fullscreen", "Exit Fullscreen", "Enter Fullscreen");
+  updateBtn("opt-fullscreen-btn", "Exit Fullscreen", supported ? "Enter Fullscreen" : "Fullscreen Unavailable");
+
+  const meta = $("fullscreen-status-meta");
+  if (meta) {
+    meta.textContent = active
+      ? "Browser Fullscreen Active"
+      : pwa
+        ? "Installed PWA Standalone"
+        : supported
+          ? "Windowed · Supported"
+          : "Unavailable (Use Add to Home Screen)";
+  }
+}
+
+async function toggleFullscreen() {
+  audio.playUiClick();
+  if (!isFullscreenSupported()) {
+    const msg = isPwaStandalone()
+      ? "Running in Installed PWA mode"
+      : "Fullscreen API unavailable in this browser — rotate to landscape or Add to Home Screen.";
+    $("status").textContent = msg;
+    if (mode === "race") showEventToast("FULLSCREEN FALLBACK", "Rotate device or Add to Home Screen", 2.8);
+    syncFullscreenUi();
+    return false;
+  }
+  try {
+    if (isFullscreenActive()) {
+      const exitFn = document.exitFullscreen || document.webkitExitFullscreen;
+      if (exitFn) await exitFn.call(document);
+      try { screen.orientation?.unlock?.(); } catch {}
+    } else {
+      const el = document.documentElement;
+      if (el.requestFullscreen) {
+        await el.requestFullscreen({ navigationUI: "hide" }).catch(() => el.requestFullscreen());
+      } else if (el.webkitRequestFullscreen) {
+        el.webkitRequestFullscreen();
+      }
+      if (gameOpts.landscapeLock !== false && screen.orientation?.lock) {
+        try { await screen.orientation.lock("landscape"); } catch {}
+      }
+    }
+  } catch (err) {
+    const note = "Fullscreen request blocked by browser — tap again or rotate to landscape.";
+    $("status").textContent = note;
+    if (mode === "race") showEventToast("FULLSCREEN", "Blocked by browser policy", 2.2);
+  }
+  syncFullscreenUi();
+  syncDynamicViewport();
+  return isFullscreenActive();
+}
+
+const onFullscreenChanged = () => {
+  if (!isFullscreenActive()) {
+    try { screen.orientation?.unlock?.(); } catch {}
+  }
+  clearAllInputs();
+  syncFullscreenUi();
+  syncDynamicViewport();
+};
+document.addEventListener("fullscreenchange", onFullscreenChanged);
+document.addEventListener("webkitfullscreenchange", onFullscreenChanged);
+document.addEventListener("fullscreenerror", () => {
+  $("status").textContent = "Browser declined fullscreen request.";
+  syncFullscreenUi();
+});
+
+function setPauseOpen(open) {
+  if (open && mode !== "race") return;
+  pauseOpen = !!open;
+  if ($("pause-backdrop")) $("pause-backdrop").hidden = !pauseOpen;
+  if (pauseOpen) {
+    clearAllInputs();
+    if ($("pause-restart")) $("pause-restart").hidden = online;
+    if ($("pause-photo")) $("pause-photo").hidden = online;
+    if ($("pause-sub")) {
+      $("pause-sub").textContent = online
+        ? "Online race remains live while menu is open"
+        : "Race paused cleanly — adjust display, HUD or settings";
+    }
+    syncFullscreenUi();
+  }
+}
+
+if ($("btn-fullscreen")) $("btn-fullscreen").onclick = () => toggleFullscreen();
+if ($("hud-fullscreen")) $("hud-fullscreen").onclick = () => toggleFullscreen();
+if ($("pause-fullscreen")) $("pause-fullscreen").onclick = () => toggleFullscreen();
+if ($("opt-fullscreen-btn")) $("opt-fullscreen-btn").onclick = () => toggleFullscreen();
+
+if ($("hud-pause")) $("hud-pause").onclick = () => { audio.playUiClick(); setPauseOpen(true); };
+if ($("pause-resume")) $("pause-resume").onclick = () => { audio.playUiClick(); setPauseOpen(false); };
+if ($("pause-backdrop")) $("pause-backdrop").onclick = (e) => { if (e.target === $("pause-backdrop")) setPauseOpen(false); };
+if ($("pause-camera")) $("pause-camera").onclick = () => { cycleCamera(); };
+if ($("pause-options")) $("pause-options").onclick = () => { audio.playUiClick(); setPauseOpen(false); setOptionsOpen(true); };
+if ($("pause-photo")) $("pause-photo").onclick = () => { setPauseOpen(false); togglePhotoMode(true); };
+if ($("pause-restart")) $("pause-restart").onclick = () => { audio.playUiClick(); setPauseOpen(false); startSolo(); };
+if ($("pause-quit")) $("pause-quit").onclick = () => { audio.playUiClick(); setPauseOpen(false); goHome(); };
+
+// Register safe network-first versioned Service Worker (never traps stale builds!)
+if (
+  "serviceWorker" in navigator &&
+  (location.protocol === "https:" || location.hostname === "127.0.0.1" || location.hostname === "localhost")
+) {
+  window.addEventListener("load", () => {
+    navigator.serviceWorker.register("/sw.js").catch(() => {});
+  });
 }
 
 $("open-options").onclick = $("hud-options").onclick = () => {
@@ -1623,13 +1976,29 @@ const bindOptGroup = (sel, key, asNum = false) => {
       const raw = Object.values(b.dataset)[0];
       gameOpts[key] = asNum ? Number(raw) : raw;
       writeJson("topracing_opts_v4", gameOpts);
-      if (key === "touchMode" && raw === "tilt" && typeof DeviceOrientationEvent?.requestPermission === "function") {
-        try {
-          await DeviceOrientationEvent.requestPermission();
-        } catch {}
-      }
       audio.playUiClick();
       syncOptionsUi();
+      if (key === "touchMode" && raw === "tilt") {
+        let sensorNotice = "";
+        if (typeof window.DeviceOrientationEvent === "undefined") {
+          sensorNotice = "Tilt steering requires a device motion sensor — Buttons or Slide Pad work on all devices.";
+        } else if (typeof DeviceOrientationEvent.requestPermission === "function") {
+          try {
+            const perm = await DeviceOrientationEvent.requestPermission();
+            if (perm !== "granted") {
+              sensorNotice = "Motion sensor permission denied — switch to Buttons or Slide Pad if steering does not respond.";
+            }
+          } catch {
+            sensorNotice = "Tilt sensor unavailable in this browser context — Buttons or Slide Pad remain available.";
+          }
+        } else if (!("ontouchstart" in window || navigator.maxTouchPoints > 0)) {
+          sensorNotice = "Tilt steering enabled (requires mobile gyroscope; Buttons/Pad recommended on desktop).";
+        }
+        if (sensorNotice) {
+          $("status").textContent = sensorNotice;
+          if (mode === "race") showEventToast("TILT STEERING", "Requires mobile motion sensor", 2.4);
+        }
+      }
     };
   });
 };
@@ -1655,6 +2024,8 @@ bindOptCheck("opt-braking-line", "brakingLine");
 bindOptCheck("opt-auto-nitro", "autoNitro");
 bindOptCheck("opt-slowmo", "cineSlowMo");
 if ($("opt-telemetry")) bindOptCheck("opt-telemetry", "devTelemetry");
+if ($("opt-collision-debug")) bindOptCheck("opt-collision-debug", "collisionDebug");
+if ($("opt-landscape-lock")) bindOptCheck("opt-landscape-lock", "landscapeLock");
 bindOptCheck("opt-reduced-motion", "reducedMotion");
 bindOptCheck("opt-streaks", "speedStreaks");
 bindOptCheck("opt-colorblind", "colorIndependent");
@@ -1676,6 +2047,69 @@ $("opt-touch-offset").oninput = (e) => {
   writeJson("topracing_opts_v4", gameOpts);
   syncOptionsUi();
 };
+
+if ($("opt-hud-scale")) {
+  $("opt-hud-scale").oninput = (e) => {
+    gameOpts.hudScale = Number(e.target.value);
+    writeJson("topracing_opts_v4", gameOpts);
+    syncOptionsUi();
+  };
+}
+if ($("opt-touch-size")) {
+  $("opt-touch-size").oninput = (e) => {
+    gameOpts.touchSize = Number(e.target.value);
+    writeJson("topracing_opts_v4", gameOpts);
+    syncOptionsUi();
+  };
+}
+if ($("opt-touch-opacity")) {
+  $("opt-touch-opacity").oninput = (e) => {
+    gameOpts.touchOpacity = Number(e.target.value);
+    writeJson("topracing_opts_v4", gameOpts);
+    syncOptionsUi();
+  };
+}
+if ($("opt-steer-sens")) {
+  $("opt-steer-sens").oninput = (e) => {
+    gameOpts.steerSensitivity = Number(e.target.value);
+    writeJson("topracing_opts_v4", gameOpts);
+    syncOptionsUi();
+  };
+}
+
+document.querySelectorAll("[data-hudmode]").forEach((b) => {
+  b.onclick = () => {
+    gameOpts.hudMode = b.dataset.hudmode;
+    writeJson("topracing_opts_v4", gameOpts);
+    audio.playUiClick();
+    syncOptionsUi();
+  };
+});
+
+document.querySelectorAll("#opt-handedness [data-hand]").forEach((b) => {
+  b.onclick = () => {
+    gameOpts.handedness = b.dataset.hand === "left" ? "left" : "right";
+    writeJson("topracing_opts_v4", gameOpts);
+    audio.playUiClick();
+    syncOptionsUi();
+  };
+});
+
+if ($("reset-touch-controls")) {
+  $("reset-touch-controls").onclick = () => {
+    gameOpts.hudMode = "auto";
+    gameOpts.hudScale = 100;
+    gameOpts.touchMode = "buttons";
+    gameOpts.touchSize = 100;
+    gameOpts.touchOpacity = 78;
+    gameOpts.steerSensitivity = 100;
+    gameOpts.handedness = "right";
+    gameOpts.touchOffset = 10;
+    writeJson("topracing_opts_v4", gameOpts);
+    audio.playUiClick();
+    syncOptionsUi();
+  };
+}
 $("reset-binds").onclick = () => {
   Object.assign(keybinds, DEFAULT_KEYBINDS);
   writeJson("topracing_binds_v1", keybinds);
@@ -1734,6 +2168,7 @@ function goHome(note = "") {
   seatConfigs = {};
   playerNames = {};
   playerNums = {};
+  setPauseOpen(false);
   setOptionsOpen(false);
   showView("menu");
   updateCareerPill();
@@ -1952,7 +2387,7 @@ function renderPanel(isResults) {
       entry.id === me
         ? `${numStr} ${profile.name} (You)`
         : entry.bot
-          ? `${numStr} AI Driver ${entry.id}`
+          ? `${numStr} ${getAiPersonality(entry.id).name} · ${getAiPersonality(entry.id).style}`
           : `${numStr} ${playerNames[entry.id] || `Driver ${entry.id + 1}`}`;
     name.textContent = isResults ? `P${idx + 1}  ${label}` : label;
 
@@ -2008,6 +2443,9 @@ function resetRaceTriggers() {
   sessionPeakSpeedKmh = 0;
   sessionOffroadMeters = 0;
   driftMilestoneStage = 0;
+  prevActiveDz = null;
+  prevDzScore = 0;
+  prevDzNewPb = false;
   checkpointTimer = 28;
   lastCpAwarded = 0;
   ghostRecSamples = [];
@@ -2074,19 +2512,21 @@ function startSolo() {
   const otherPaints = LIVERIES.map((_, i) => i).filter((i) => i !== savedGarageCfg.paint);
   cars = [grid(0, false, savedGarageCfg)];
   for (let id = 1; id <= aiCount; id++) {
+    const pers = getAiPersonality(id);
+    const modelPick = pers.preferredModels[(id + selectedLevel) % pers.preferredModels.length] % VEHICLES.length;
     cars.push(
       grid(id, true, {
-        model: id % VEHICLES.length,
+        model: modelPick,
         paint: otherPaints[(id - 1) % otherPaints.length],
         finish: id % 3 === 0 ? 1 : 0,
         rim: id % RIM_COLORS.length,
         caliper: id % CALIPER_COLORS.length,
         wing: id % WINGS.length,
-        tune: 0,
+        tune: pers.id === "technical" || pers.id === "precision" ? 1 : pers.id === "aggressive" ? 2 : 0,
         stance: activeGameMode === "rally" ? 2 : 1,
         wheel: id % WHEEL_STYLES.length,
         booster: id % BOOSTERS.length,
-        tyre: activeGameMode === "rally" ? 3 : 0,
+        tyre: activeGameMode === "rally" ? 3 : selectedWeather === "rain" ? 2 : 0,
       }),
     );
   }
@@ -2743,14 +3183,14 @@ function cycleCamera() {
 }
 
 $("cam-btn").onclick = cycleCamera;
-$("touch-cam").onclick = cycleCamera;
+if ($("touch-cam")) $("touch-cam").onclick = cycleCamera;
 if ($("skip-intro")) {
   $("skip-intro").onclick = () => {
     audio.playUiClick();
     skipRaceIntro();
   };
 }
-$("touch-pause").onclick = () => setOptionsOpen(!optionsOpen);
+if ($("touch-pause")) $("touch-pause").onclick = () => { audio.playUiClick(); setPauseOpen(!pauseOpen); };
 $("sound").onclick = $("hud-sound").onclick = () => {
   audio.toggleSfx();
   syncAudioUi();
@@ -2810,14 +3250,16 @@ onkeydown = (e) => {
   if (e.code === "Escape") {
     if (photoModeOpen) togglePhotoMode(false);
     else if (optionsOpen) setOptionsOpen(false);
+    else if (pauseOpen) setPauseOpen(false);
     else if (replayActive) {
       replayActive = false;
       cameraMode = "chase";
       renderPanel(true);
-    } else if (mode !== "menu") goHome();
+    } else if (mode === "race") setPauseOpen(true);
+    else if (mode !== "menu") goHome();
     return;
   }
-  if (optionsOpen) return;
+  if (optionsOpen || pauseOpen) return;
   if (e.code === keybinds.photo && !e.repeat && (mode === "race" || mode === "menu")) {
     e.preventDefault();
     togglePhotoMode();
@@ -2838,6 +3280,13 @@ onkeydown = (e) => {
   if (((e.altKey && e.code === "KeyT") || e.code === "Backquote") && !e.repeat) {
     e.preventDefault();
     gameOpts.devTelemetry = !gameOpts.devTelemetry;
+    writeJson("topracing_opts_v4", gameOpts);
+    syncOptionsUi();
+    return;
+  }
+  if (e.altKey && e.code === "KeyC" && !e.repeat) {
+    e.preventDefault();
+    gameOpts.collisionDebug = !gameOpts.collisionDebug;
     writeJson("topracing_opts_v4", gameOpts);
     syncOptionsUi();
     return;
@@ -2880,12 +3329,34 @@ onkeyup = (e) => {
   if (heldCodes.delete(e.code)) rebuildKeys();
 };
 
+// Bulletproof Multi-Touch Pointer Tracking (Map<pointerId, { bit, el }>) + Long-Press Suppression
+const activeTouchPointers = new Map();
+const touchRootEl = $("touch-controls");
+if (touchRootEl) {
+  touchRootEl.addEventListener("contextmenu", (e) => e.preventDefault());
+}
+
+function recomputeTouchBits() {
+  let mask = 0;
+  for (const rec of activeTouchPointers.values()) mask |= rec.bit;
+  touchBits = mask;
+  rebuildKeys();
+}
+
 function clearAllInputs() {
   heldCodes.clear();
   reflexKeyHeld = false;
   touchSloMoHeld = false;
+  for (const rec of activeTouchPointers.values()) {
+    rec.el?.classList?.remove("pressed");
+  }
+  activeTouchPointers.clear();
   touchBits = 0;
   touchAnalogSteer = 0;
+  steerPointerId = null;
+  wheelPtrId = null;
+  if (steerKnob) steerKnob.style.left = "50%";
+  if (touchWheelRing) touchWheelRing.style.transform = "rotate(0deg)";
   rebuildKeys();
 }
 onblur = clearAllInputs;
@@ -2900,25 +3371,30 @@ let steerPointerId = null;
 
 function updateTouchSteer(clientX) {
   const rect = steerPad.getBoundingClientRect();
-  const norm = Math.max(-1, Math.min(1, ((clientX - rect.left) / rect.width) * 2 - 1));
-  touchAnalogSteer = Math.abs(norm) < 0.06 ? 0 : norm;
+  const sens = clampNum(gameOpts.steerSensitivity, 60, 150, 100) / 100;
+  const rawNorm = (((clientX - rect.left) / Math.max(1, rect.width)) * 2 - 1) / 0.82;
+  const norm = Math.max(-1, Math.min(1, rawNorm * sens));
+  touchAnalogSteer = Math.abs(norm) < 0.035 ? 0 : norm;
   steerKnob.style.left = `${50 + touchAnalogSteer * 34}%`;
 }
 
 steerPad.addEventListener("pointerdown", (e) => {
+  e.preventDefault();
   steerPointerId = e.pointerId;
-  steerPad.setPointerCapture(e.pointerId);
+  try { steerPad.setPointerCapture(e.pointerId); } catch {}
   updateTouchSteer(e.clientX);
 });
 steerPad.addEventListener("pointermove", (e) => {
   if (e.pointerId === steerPointerId) updateTouchSteer(e.clientX);
 });
-const resetTouchSteer = () => {
+const resetTouchSteer = (e) => {
+  if (e && steerPointerId !== null && e.pointerId !== steerPointerId) return;
   steerPointerId = null;
   touchAnalogSteer = 0;
   steerKnob.style.left = "50%";
 };
 steerPad.addEventListener("pointerup", resetTouchSteer);
+steerPad.addEventListener("pointercancel", resetTouchSteer);
 steerPad.addEventListener("lostpointercapture", resetTouchSteer);
 
 // Virtual Steering Wheel touch rotation
@@ -2927,38 +3403,50 @@ const touchWheelRing = $("touch-wheel-ring");
 let wheelPtrId = null;
 const updateWheelTouch = (cx, cy) => {
   const r = touchWheel.getBoundingClientRect();
+  const sens = clampNum(gameOpts.steerSensitivity, 60, 150, 100) / 100;
   const ang = Math.atan2(cx - (r.left + r.width * 0.5), -(cy - (r.top + r.height * 0.5)));
-  const norm = Math.max(-1, Math.min(1, ang / 1.45));
-  touchAnalogSteer = Math.abs(norm) < 0.06 ? 0 : norm;
+  const norm = Math.max(-1, Math.min(1, (ang / 1.22) * sens));
+  touchAnalogSteer = Math.abs(norm) < 0.035 ? 0 : norm;
   touchWheelRing.style.transform = `rotate(${Math.round(touchAnalogSteer * 110)}deg)`;
 };
 touchWheel.addEventListener("pointerdown", (e) => {
+  e.preventDefault();
   wheelPtrId = e.pointerId;
-  touchWheel.setPointerCapture(e.pointerId);
+  try { touchWheel.setPointerCapture(e.pointerId); } catch {}
   updateWheelTouch(e.clientX, e.clientY);
 });
 touchWheel.addEventListener("pointermove", (e) => {
   if (e.pointerId === wheelPtrId) updateWheelTouch(e.clientX, e.clientY);
 });
-const resetWheel = () => {
+const resetWheel = (e) => {
+  if (e && wheelPtrId !== null && e.pointerId !== wheelPtrId) return;
   wheelPtrId = null;
   touchAnalogSteer = 0;
   touchWheelRing.style.transform = "rotate(0deg)";
 };
 touchWheel.addEventListener("pointerup", resetWheel);
+touchWheel.addEventListener("pointercancel", resetWheel);
 touchWheel.addEventListener("lostpointercapture", resetWheel);
 
 document.querySelectorAll("[data-k]").forEach((btn) => {
   const bit = Number(btn.dataset.k);
-  btn.onpointerdown = (e) => {
-    btn.setPointerCapture(e.pointerId);
-    touchBits |= bit;
-    rebuildKeys();
+  const releasePtr = (e) => {
+    if (activeTouchPointers.delete(e.pointerId)) {
+      btn.classList.remove("pressed");
+      recomputeTouchBits();
+    }
   };
-  btn.onlostpointercapture = () => {
-    touchBits &= ~bit;
-    rebuildKeys();
-  };
+  btn.addEventListener("contextmenu", (e) => e.preventDefault());
+  btn.addEventListener("pointerdown", (e) => {
+    e.preventDefault();
+    try { btn.setPointerCapture(e.pointerId); } catch {}
+    activeTouchPointers.set(e.pointerId, { bit, el: btn });
+    btn.classList.add("pressed");
+    recomputeTouchBits();
+  });
+  btn.addEventListener("pointerup", releasePtr);
+  btn.addEventListener("pointercancel", releasePtr);
+  btn.addEventListener("lostpointercapture", releasePtr);
 });
 
 const sloMoBtn = $("touch-slomo");
@@ -3071,6 +3559,10 @@ function pollControls(playerCar) {
   let throttle = keys & 1 ? 1 : 0;
   let brake = keys & 2 ? 1 : 0;
   let steer = Number(!!(keys & 8)) - Number(!!(keys & 4));
+  if (steer !== 0 && (touchBits & 12)) {
+    const sens = clampNum(gameOpts.steerSensitivity, 60, 150, 100) / 100;
+    steer = Math.max(-1, Math.min(1, steer * sens));
+  }
   if (Math.abs(touchAnalogSteer) > Math.abs(steer)) steer = touchAnalogSteer;
   if (Math.abs(tiltSteerVal) > Math.abs(steer)) steer = tiltSteerVal;
 
@@ -3092,7 +3584,8 @@ function pollControls(playerCar) {
     const rawX = pad.axes[0] || 0;
     const dead = (gameOpts.deadzone || 7) / 100;
     const mag = Math.abs(rawX) > dead ? (Math.abs(rawX) - dead) / (1 - dead) : 0;
-    const curvedSteer = Math.sign(rawX) * Math.pow(Math.min(1, mag), 1.35);
+    const padSens = clampNum(gameOpts.steerSensitivity, 60, 150, 100) / 100;
+    const curvedSteer = Math.max(-1, Math.min(1, Math.sign(rawX) * Math.pow(Math.min(1, mag), 1.18) * padSens));
     const rt = pad.buttons[7]?.value || 0;
     const lt = pad.buttons[6]?.value || 0;
 
@@ -3237,6 +3730,10 @@ if (location.hostname === "127.0.0.1" || location.hostname === "localhost") {
     },
     setTelemetry(on) {
       gameOpts.devTelemetry = !!on;
+      syncOptionsUi();
+    },
+    setCollisionDebug(on) {
+      gameOpts.collisionDebug = !!on;
       syncOptionsUi();
     },
     setHandling(prof) {
@@ -3457,7 +3954,7 @@ function tickFrame(now) {
 
   // Solo Cinematic Slow-Mo & Event Toasts (never slows authoritative MP!)
   let reflexActive = false;
-  if (mode === "race" && !optionsOpen && !photoModeOpen && !online && clock > 0 && myCarNow && !myCarNow.time) {
+  if (mode === "race" && !optionsOpen && !pauseOpen && !photoModeOpen && !online && clock > 0 && myCarNow && !myCarNow.time) {
     takedownCooldown = Math.max(0, takedownCooldown - frameDt);
     toastTimer = Math.max(0, toastTimer - frameDt);
 
@@ -3530,7 +4027,7 @@ function tickFrame(now) {
 
   let ghostSampleNow = null;
 
-  if (mode === "race" && !optionsOpen && !photoModeOpen) {
+  if (mode === "race" && !optionsOpen && !pauseOpen && !photoModeOpen) {
     if (!online) {
       const scaledDt = frameDt * (clock < 0 ? 1.0 : timeScale);
       physicsState.clock = clock;
@@ -3687,7 +4184,7 @@ function tickFrame(now) {
     }
     prevPlayerPos = curPos;
 
-    if (!optionsOpen && !photoModeOpen) updateSkillChain(playerCar, frameDt);
+    if (!optionsOpen && !pauseOpen && !photoModeOpen) updateSkillChain(playerCar, frameDt);
 
     const letterboxOn =
       !gameOpts.reducedMotion &&
@@ -3735,19 +4232,53 @@ function tickFrame(now) {
     setText("hud-track", `${track.name} · ${WEATHER_LABELS[activeWeather] || "Clear"}`);
     setText("minimap-label", track.name.split(" ")[0].toUpperCase());
 
+    const curLapClock = Math.max(0, (playerCar.time || clock) - (playerCar.lapStart || 0));
     setText("timer", activeGameMode === "checkpoint" ? `${checkpointTimer.toFixed(2)}s` : fmtTime(playerCar.time || clock));
     setText("right-timing-lbl", activeGameMode === "checkpoint" ? "TIME LEFT" : "TOTAL");
-    setText("lap-timer", fmtTime(Math.max(0, (playerCar.time || clock) - (playerCar.lapStart || 0))));
+    setText("lap-timer", fmtTime(curLapClock));
+    setText("hud-compact-time", activeGameMode === "checkpoint" ? `${checkpointTimer.toFixed(1)}s` : fmtTime(curLapClock));
     setText("best-lap", playerCar.bestLap ? fmtTime(playerCar.bestLap) : "--:--.--");
 
-    // Mode objective / On-Map Drift Zone / Rally pace note banner
+    // Mode objective / On-Map Drift Zone / Rally pace note banner + completion awards!
     const objEl = $("mode-objective");
     const activeDz = clock > 0 ? driftZoneAt(activeTrackId, playerCar.d) : null;
-    if (activeDz && (activeGameMode === "freeroam" || activeGameMode === "drift")) {
+    const dzEnabledMode = activeGameMode === "freeroam" || activeGameMode === "drift";
+    if (prevActiveDz && (!activeDz || activeDz.id !== prevActiveDz.id)) {
+      if (dzEnabledMode && prevDzScore >= 500) {
+        const gPts = prevActiveDz.goldPts || 5000;
+        const tier =
+          prevDzScore >= gPts
+            ? { label: "GOLD ★★★", cr: 500 }
+            : prevDzScore >= gPts * 0.7
+              ? { label: "SILVER ★★", cr: 300 }
+              : prevDzScore >= gPts * 0.35
+                ? { label: "BRONZE ★", cr: 150 }
+                : { label: "COMPLETE", cr: 75 };
+        career.credits += tier.cr;
+        writeJson("topracing_career_v2", career);
+        updateCareerPill();
+        showEventToast(
+          `DRIFT ZONE · ${tier.label}`,
+          `${prevActiveDz.name} · ${prevDzScore.toLocaleString()} PTS${prevDzNewPb ? " · NEW PB!" : ""} · +${tier.cr} CR`,
+          2.6,
+        );
+        audio.playSkillChime();
+      }
+      prevActiveDz = null;
+      prevDzScore = 0;
+      prevDzNewPb = false;
+    }
+    if (activeDz && dzEnabledMode) {
       const dzPts = Math.round(playerCar.driftZoneScore || 0);
       const pbKey = `dz_${activeDz.id}`;
+      if (!prevActiveDz || prevActiveDz.id !== activeDz.id) {
+        prevActiveDz = activeDz;
+        prevDzNewPb = false;
+      }
+      prevDzScore = Math.max(prevDzScore, dzPts);
       if (dzPts > (career.bestDrift[pbKey] || 0)) {
         career.bestDrift[pbKey] = dzPts;
+        prevDzNewPb = true;
       }
       objEl.hidden = false;
       setText(
@@ -3770,7 +4301,7 @@ function tickFrame(now) {
 
     // Optional Developer Physics Telemetry Overlay (hidden by default; Alt+T / ` / Settings)
     lastFrameMs = lastFrameMs * 0.9 + frameDt * 1000 * 0.1;
-    if (gameOpts.devTelemetry && now - lastDevTelDrawAt >= 66) {
+    if ((gameOpts.devTelemetry || gameOpts.collisionDebug) && now - lastDevTelDrawAt >= 66) {
       lastDevTelDrawAt = now;
       const telEl = $("dev-telemetry");
       if (telEl) {
@@ -3784,9 +4315,13 @@ function tickFrame(now) {
           playerCar.tcsActive ? "TCS" : "tcs",
           playerCar.satActive ? "SAT" : "sat",
         ].join(" ");
+        const lc = playerCar.lastContact;
+        const contactLine = lc
+          ? `HIT ${lc.kind.toUpperCase()} [CAT ${lc.cat}] N(${lc.nx.toFixed(2)},${lc.nz.toFixed(2)}) I=${(lc.impact || 0).toFixed(2)}`
+          : `HIT NONE | BROAD ${playerCar._broadCandidates || 0} CANDS`;
         telEl.hidden = false;
         telEl.textContent =
-          `PACEJKA V5 TELEMETRY  [${hName}]\n` +
+          `PACEJKA V5.2 TELEMETRY  [${hName}]${gameOpts.collisionDebug ? " [COLL-DBG]" : ""}\n` +
           `SPD ${spdKmh.padStart(5)} km/h | G${playerCar.gear === -1 ? "R" : playerCar.gear} RPM ${Math.round((playerCar.rpm || 0) * 8500).toString().padStart(4)}\n` +
           `IN  T:${(playerCtrl.throttle * 100).toFixed(0).padStart(3)}% B:${(playerCtrl.brake * 100).toFixed(0).padStart(3)}% S:${(playerCtrl.steer * 100).toFixed(0).padStart(4)}% HB:${playerCtrl.handbrake ? 1 : 0}\n` +
           `POS (${(playerCar.wx || 0).toFixed(1)}, ${(playerCar.wz || 0).toFixed(1)}) PSI ${deg(playerCar.psi)}°\n` +
@@ -3794,7 +4329,8 @@ function tickFrame(now) {
           `YAW ${deg(playerCar.yawRate)}°/s | SURF ${(playerCar.surface || "asphalt").toUpperCase()}${playerCar.inPlaza ? " [PAD]" : ""}\n` +
           `Fz  FL:${Math.round(fz[0])} FR:${Math.round(fz[1])} RL:${Math.round(fz[2])} RR:${Math.round(fz[3])}\n` +
           `SUS ${(sp[0] * 1000).toFixed(0)}/${(sp[1] * 1000).toFixed(0)}/${(sp[2] * 1000).toFixed(0)}/${(sp[3] * 1000).toFixed(0)} mm | ${assists}\n` +
-          `SIM ${lastPhysMs.toFixed(2)} ms (120Hz) | FRM ${lastFrameMs.toFixed(1)} ms`;
+          `${contactLine}\n` +
+          `SIM ${lastPhysMs.toFixed(2)} ms (120Hz) | COL ${(playerCar._physStepMs || 0).toFixed(3)} ms | FRM ${lastFrameMs.toFixed(1)} ms`;
       }
     }
 
@@ -3901,7 +4437,7 @@ function tickFrame(now) {
     ghostSample: ghostSampleNow,
   };
 
-  audio.update(playerCar, inRace && clock > 0 && !optionsOpen && !photoModeOpen, cars, track.length, activeWeather, timeScale, activeTrackId);
+  audio.update(playerCar, inRace && clock > 0 && !optionsOpen && !pauseOpen && !photoModeOpen, cars, track.length, activeWeather, timeScale, activeTrackId);
   draw(inRace ? cars : [menuHeroCar], viewCarId, !inRace, now / 1000, activeTrackId, cameraMode, cineState);
   requestAnimationFrame(tickFrame);
 }

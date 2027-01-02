@@ -1,5 +1,58 @@
 # Top Racing — Changelog (`CHANGELOG.md`)
 
+## v5.3.0 — TOP RACING 5.3: Precision Drive, Watertight Collisions & Motorsport Road Overhaul (`main`, Live Production Release)
+
+### Steering Agility & Simcade Physics (`race.js`, `public/app.js`)
+- Upgraded `ENGINE_BUILD` to `{ release: "5.3.0-precision-drive", physicsVersion: "v5.3-pacejka-agile-solid", netProtocol: 5 }` (0 backticks, 0 `${` in Worker modules).
+- Eliminated front-tire slip starvation in `gripLock` with speed-tapered `lowMidSlip` front slip authority (`+50%` to `+140%` faster turn-in across `30–215 km/h`), counter-steer-gated `driftLockBoost`, asymmetric fast steering filter (`23` turn-in / `28` center / `38` opposite-lock reversal), and `dt * 36` rack speed (`< 80 ms` full reversal).
+- Wired `opts.steerAssist` (`off` / `normal` / `high`) for active gripped corner turn-in without pulling on centered free-roam headings, added lift-off front load transfer (`c.liftTransfer`), balanced front/rear Pacejka stiffness (`1.06` front / `1.30` rear) & smart yaw damping, and tuned touch pad/wheel deadzones & gamepad curves to honor `steerSensitivity`.
+- Expanded `arena_central_pad` open skidpad (`rz: 82`, `throatHalf: 74`) and added a total-speed physical governor + off-road AI rejoin speed control (`100%` strict monotonic 5-tier AI scaling: `131.07 -> 115.11 -> 107.04 -> 101.92 -> 94.91s`).
+
+### Watertight Solid Collisions & 3D Breakaway Props (`race.js`, `public/world.js`)
+- Increased CCD resolution to `<= 0.22 m` micro-sweeps (`subSteps <= 10`) and added an unconditional guardrail thickness overlap catch + solid `guardrail_endcap` colliders at every open guardrail start/end so cars can never enter a barrier end-on from an unwalled shoulder.
+- Added missing `corner_tire_wall` (`SOLID_STATIC`) and `start_flag` (`LIGHTWEIGHT_PROP`) colliders synced 1:1 with `sceneryPlan`, promoted roadside steel `streetlamp_pole`s (`8,534` total solid colliders, `0` road/plaza intrusions across all 8 worlds), tightened rock/tree/building/grandstand footprints, and added substep breakaway cooldown (`0.65 s`) preserving `SOLID_STATIC` contacts.
+- Implemented live 3D breakaway knock-down & tumble physics in `public/world.js` for `chevron_sign`, `brake_board`, `feather_flag`, and `start_flag` props (auto-righting after `12 s` when >38 m away) so lightweight signs visibly fly away instead of visually ghosting.
+
+### Realistic 3D Motorsport Road, Continuous FIA Kerbs & Smooth Curved Barriers (`public/world.js`)
+- Upgraded `makeAsphaltTextures` (`1024×1024` fine stone aggregate, longitudinal paver joint seams, tire-polished racing-groove specular contrast, weathered thermoplastic edge lines, braking streaks) and synced `roadMat` roughness/normalScale in both `setTrack` and `applyLightingAndRoadSurface`.
+- Replaced the 2-vertex flat road strip with a **7-vertex crowned 3D road + paved/compacted shoulder apron mesh** (`+0.034 m` crown camber, `-0.048 m` bevelled outer shoulder).
+- Replaced discrete 4 m kerb boxes and segmented guardrail boxes with **continuous 1 m-sampled spline-extruded 3D bevelled & serrated FIA kerbs** and **continuous 3D double-wave W-beam Armco steel / sloped concrete Jersey barriers** with bullnose end-caps, galvanized I-beam posts, and retroreflective cat's-eye road studs.
+- Promoted `feat/project-precision` (`V5.2` + `V5.3`) into `main` so live `https://topracing.cv` serves the full solid-collision, agile-steering, motorsport-road build (`25/25` unit tests, `64/64` collision matrix, `19/19` mobile viewports, `60.4 FPS`, `0` errors).
+
+---
+
+## v5.2.0 — TOP RACING 5.2: Project Precision (`feat/project-precision`, Preview Build)
+
+### Phase 00 — Audit, Rollback Baseline & Bug Reproduction (`59d56a1`)
+- Tagged rollback baseline `v5.1.0-precision-baseline` (`ea6914c`) while preserving untouched production `main` (`94cc215`), `https://topracing.cv`, and Cloudflare Worker `kumori-racing`.
+- Reproduced all 6 owner-reported release blockers (`scripts/reproduce-v52-baseline.mjs`): `0` obstacle colliders (gantry/Torii/forest pass-through), `4` AI tiers with `2.0 s` forward teleport, `0` fullscreen buttons, `51.4%` (`568×320`) / `41.5%` (`640×360`) / `34.8%` + overlap (`844×390`) / `35.5%` (`390×844`) HUD obstruction, and `44%` mobile Garage dock height.
+- Authored `PRECISION_AUDIT.md`, `COLLISION_ROOT_CAUSE.md`, `BOT_AI_AUDIT.md`, `MOBILE_UX_AUDIT.md`, and `PRECISION_ROADMAP.md`.
+
+### Phase 01 — Project Solid World: Shared Deterministic Collision Engine & CCD (`a60cb39`)
+- Updated `ENGINE_BUILD` to `{ release: "5.2.0-project-precision", physicsVersion: "v5.2-pacejka-solid-world", netProtocol: 5 }` (preserving `0` backticks & `0` `${` in Worker modules).
+- Built `compileTrackSceneryAndColliders` inside `compileTrackNetwork(track)` generating `7,349` solid static colliders (`SOLID_STATIC`), `1,257` breakaway lightweight props (`LIGHTWEIGHT_PROP`), `40` non-solid triggers (`NON_SOLID_TRIGGER`), deterministic `sceneryPlan` (1:1 visual-to-physics parity in `public/world.js`), and a `20 m` spatial hash grid (`queryColliderGrid`).
+- Implemented adaptive `<= 0.30 m` CCD micro-sweeps (`subSteps <= 6`), two-sided continuous spline guardrails preserving off-road freedom (`!walled`), 2D SAT OBB/circle rigid-body impulse + Coulomb tangential friction solver (`0.18 s` `contactTimer` TTL), symmetric car-to-car SAT OBB collisions, dust/snow/spark contact VFX, and optional Developer Collision Debug Overlay (`Alt+C`, `#opt-collision-debug`, disabled by default).
+- Verified `0` road/plaza intrusions across all 8 maps, `64/64` representative obstacle impacts, `10/10` vehicles across `30/60/120 Hz` `115 m/s` CCD, `0.0123 ms` avg collision step, and authored `COLLISION_ACCEPTANCE_MATRIX.md`.
+
+### Phase 02 — Project Intelligent Rivals: 10-Layer Physics-Honest AI (`dd93304`)
+- Expanded `LEVELS` to **5 physics-honest difficulty tiers** (`Beginner`, `Amateur`, `Professional`, `Expert`, `Legend`) and added **6 named driver personalities** (`Kenji Sato`, `Elena Vance`, `Marcus Thorne`, `Sora Takahashi`, `Liam O'Connor`, `Aria Lindqvist`) with zero artificial speed/grip cheats.
+- Built 10-layer AI with staggered `20 Hz` planning + `120 Hz` control on identical Pacejka + Phase 01 collision physics: multi-horizon curvature scan, outside-inside-outside apex line, 3-lane obstacle & rival spatial probes, weather/surface-aware braking & speed-scaled boost lookahead (`>= 84 m` / `1.45 s`), TTC-safe non-ramming overtaking, single-move defense, and **physical Reverse-and-Steer Recovery FSM** (`gear = -1`, eliminating the old `2.0 s` forward teleport).
+- Verified strictly monotonic 5-tier lap times (`134.15 s` -> `97.55 s`), clear/rain/snow weather adaptation (`100%` finish), clean non-ramming overtakes, physical reverse recovery (`-6.11 m/s`, `0` teleports), `0.0232 ms` avg CPU (`5` bots), and authored `BOT_AI_ACCEPTANCE_MATRIX.md`.
+
+### Phases 03–05 — Android Fullscreen, Pause Menu, Compact 3-Tier Mobile HUD, Collapsible Garage & 7-Category Settings (`f8711a6`, `da83e8e`, `0b2dfc6`)
+- Added browser Fullscreen API (`requestFullscreen({ navigationUI: "hide" })`, optional landscape lock, honest unsupported fallback) across 4 triggers (`#btn-fullscreen`, `#hud-fullscreen`, `#pause-fullscreen`, `#opt-fullscreen-btn`), dynamic `100dvh`/`--vvh` + `env(safe-area-inset-*)`, network-first versioned Service Worker (`public/sw.js`, `topracing-v5.2.0`), `display: "fullscreen"` manifest, and `192×192` / `512×512` PNG icons.
+- Built In-Race Pause Menu (`#pause-modal`) freezing solo physics cleanly without returning to Paddock.
+- Implemented 3-tier HUD (`Minimal` / `Compact` / `Standard`, defaulting to `Compact` on phones/tablets) cutting mobile UI obstruction by **54–68%** (`568×320`: `51.4% -> 20.1%`, `844×390`: `34.8% -> 13.8%`, `390×844`: `35.5% -> 11.5%`, `Minimal`: `5.4%`) with **0 overlaps, 0 clipped buttons, and 0 center-sightline hits** across all **19 viewports**.
+- Added customizable multi-touch controls (`Buttons`, `Slide Pad`, `Virtual Wheel`, `Tilt`, `Right/Left-Handed` swap, size/opacity/HUD-scale/sensitivity/offset sliders, live `#touch-preview-stage`, `Reset Controls`, and `Map<pointerId>` stuck-input prevention).
+- Built single-row `32 px` mobile topbar, `#dock-collapse-btn` bottom-sheet Garage (`67–70%` 3D Showroom visible open, **`90%`** collapsed), and 7-category Settings modal (`Graphics`, `Controls`, `HUD`, `Audio`, `Gameplay`, `Fullscreen`, `Accessibility`), authoring `MOBILE_COMPATIBILITY_REPORT.md`.
+
+### Phases 06–11 — V5.1 Parity, 4-Browser MP Sync, 30-Minute Endurance Soak, Expanded Regressions & `1.0×` Videos (`dd42968`)
+- Verified `0` regressions across all 10 vehicles, 8 maps, 16 curved drift zones, Garage fitments, `npm run test:net` (`0.423 m` median recon at `80 ms` RTT), and 4-browser live Chrome multiplayer (`4/4` humans, `0` AI bots, `0` errors).
+- Completed genuine **`1,800.7 s` (30-minute)** single-context Metal WebGL2 endurance soak (`107,740` frames, **`59.9 FPS`** avg / `59.7` min, `16.8 ms` max P95/P99, `0` texture leak, `0` errors) across all 8 maps, 9 weathers, 10 cars, and 5 AI levels.
+- Expanded `test.js` to **23/23 passing tests**, passed `npm run build`, `npm run offline`, and `npm run test:e2e` (`108 ms` cold load), recorded & verified `1.0×` live-audio gameplay (`v52-collision-ai-gameplay.mp4`, `-17.3 dB` mean) and side-by-side Before/After comparison (`v52-before-after-comparison.mp4`), and authored `PERFORMANCE_REPORT_V5_2.md` & `REGRESSION_REPORT_V5_2.md`.
+
+---
+
 ## v5.0.0 — TOP RACING 5.0: Project Apex Dynamics (`feat/apex-dynamics`, Preview Build)
 
 ### Phase 00 — Reopened Baseline Audit & Build Diagnostics (`bfc27b4`)

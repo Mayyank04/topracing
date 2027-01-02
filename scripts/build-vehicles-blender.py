@@ -349,29 +349,85 @@ def build_sculpted_body_shell(spec, mats):
         z_low = min(z_low, z_belt - 0.10)
         z_mid = z_low + (z_belt - z_low) * 0.52
 
+        # Plan-view 3D bumper curvature: nose & tail wrap smoothly toward outer corners (zero flat brick walls!)
+        front_sweep = smoothstep(yF + arch_r * 0.55, L_front, y)
+        rear_sweep = smoothstep(yR - arch_r * 0.55, L_rear, y)
+        front_max = 0.14 if style in ("classic", "concept") else 0.10 if style != "suv" else 0.06
+        rear_max = 0.10 if style in ("classic", "concept") else 0.075 if style != "suv" else 0.045
+
+        def wrap_y(px):
+            xr = min(1.0, abs(px) / max(0.25, half_w))
+            return y - front_sweep * front_max * (xr ** 1.8) + rear_sweep * rear_max * (xr ** 1.8)
+
         # 8 profile points per half-ring from lower underbody edge -> rocker -> side undercut -> shoulder -> upper deck/roof -> centerline!
+        p0x = max(0.14, w_sill - 0.14)
+        p1x = w_sill + lip_out * 0.55
+        p2x = w_mid + lip_out
+        p3x = w_mid + lip_out * 0.65
+        p4x = w_shoulder
+        p5x = w_upper
+        p6x = w_upper * 0.48
         ring = [
-            Vector((max(0.15, w_sill - 0.16), y, max(sill_z - 0.02, z_low - 0.02))),  # 0: under-sill return
-            Vector((w_sill + lip_out * 0.55, y, z_low)),                               # 1: rocker / arch opening lip
-            Vector((w_mid + lip_out, y, z_mid)),                                       # 2: lower door / flared fender
-            Vector((w_mid + lip_out * 0.65, y, z_belt - 0.06)),                        # 3: character crease shoulder
-            Vector((w_shoulder, y, z_belt)),                                           # 4: beltline / fender top
-            Vector((w_upper, y, z_top - (0.03 if is_cab else 0.02))),                  # 5: roof rail / hood edge
-            Vector((w_upper * 0.48, y, z_center - 0.008)),                             # 6: crown shoulder
-            Vector((0.0, y, z_center)),                                                # 7: exact X=0 centerline
+            Vector((p0x, wrap_y(p0x), max(sill_z - 0.02, z_low - 0.02))),  # 0: under-sill return
+            Vector((p1x, wrap_y(p1x), z_low)),                             # 1: rocker / arch opening lip
+            Vector((p2x, wrap_y(p2x), z_mid)),                             # 2: lower door / flared fender
+            Vector((p3x, wrap_y(p3x), z_belt - 0.06)),                     # 3: character crease shoulder
+            Vector((p4x, wrap_y(p4x), z_belt)),                            # 4: beltline / fender top
+            Vector((p5x, wrap_y(p5x), z_top - (0.03 if is_cab else 0.02))),# 5: roof rail / hood edge
+            Vector((p6x, wrap_y(p6x), z_center - 0.008)),                  # 6: crown shoulder
+            Vector((0.0, y, z_center)),                                    # 7: exact X=0 centerline
         ]
         return ring, is_cab, in_arch
 
     bm = bmesh.new()
     crease_layer = bm.edges.layers.float.new("crease_edge")
     rings_verts = []
+    ring_y_vals = []
     meta = []
+
+    def build_terminal_cap_rings(base_pts, y_center_end, sign_dir):
+        """
+        Build a 100% pure-quad manifold bumper wrap (bevel ring + X=0 symmetry-welded cap ring)
+        so Catmull-Clark SubSurf + Mirror(use_clip=True) NEVER opens an X=0 keyhole slit!
+        sign_dir = -1 for rear (-Y), +1 for front (+Y).
+        """
+        z_bot = base_pts[0].z + 0.02
+        z_top = base_pts[7].z
+        bevel_pts = []
+        cap_pts = []
+        for j in range(len(base_pts)):
+            frac = j / float(len(base_pts) - 1)
+            z_mon = z_bot + (z_top - z_bot) * frac
+            z_bev = base_pts[j].z * 0.72 + z_mon * 0.28
+            z_cap = base_pts[j].z * 0.35 + z_mon * 0.65
+            bulge = 0.026 * math.sin(frac * math.pi)
+            xb = base_pts[j].x * 0.56
+            yb = base_pts[j].y * 0.45 + (y_center_end + sign_dir * (0.018 + bulge * 0.6)) * 0.55
+            yc = y_center_end + sign_dir * (0.036 + bulge)
+            bevel_pts.append(Vector((xb, yb, z_bev)))
+            cap_pts.append(Vector((0.0, yc, z_cap)))
+        return cap_pts, bevel_pts
+
+    rear_base_pts, _, _ = sample_station(stations[0])
+    rear_cap_pts, rear_bev_pts = build_terminal_cap_rings(rear_base_pts, L_rear, -1.0)
+    for pts, y_ref in ((rear_cap_pts, L_rear - 0.04), (rear_bev_pts, L_rear - 0.02)):
+        rings_verts.append([bm.verts.new(p) for p in pts])
+        ring_y_vals.append(y_ref)
+        meta.append((y_ref, False, False))
 
     for y in stations:
         pts, is_cab, in_arch = sample_station(y)
         vrow = [bm.verts.new(p) for p in pts]
         rings_verts.append(vrow)
+        ring_y_vals.append(y)
         meta.append((y, is_cab, in_arch))
+
+    front_base_pts, _, _ = sample_station(stations[-1])
+    front_cap_pts, front_bev_pts = build_terminal_cap_rings(front_base_pts, L_front, 1.0)
+    for pts, y_ref in ((front_bev_pts, L_front + 0.02), (front_cap_pts, L_front + 0.04)):
+        rings_verts.append([bm.verts.new(p) for p in pts])
+        ring_y_vals.append(y_ref)
+        meta.append((y_ref, False, False))
 
     n_st = len(rings_verts)
     n_pt = len(rings_verts[0])
@@ -379,7 +435,7 @@ def build_sculpted_body_shell(spec, mats):
     for i in range(n_st - 1):
         r0 = rings_verts[i]
         r1 = rings_verts[i + 1]
-        y_mid = 0.5 * (stations[i] + stations[i + 1])
+        y_mid = 0.5 * (ring_y_vals[i] + ring_y_vals[i + 1])
         in_windshield = roof_front < y_mid < cab_front
         in_backlight = cab_rear < y_mid < roof_rear
         in_cabin_span = cab_rear < y_mid < cab_front
@@ -393,42 +449,21 @@ def build_sculpted_body_shell(spec, mats):
             f = bm.faces.new((r0[j], r0[j + 1], r1[j + 1], r1[j]))
             f.smooth = True
 
-    # Cap front nose & rear tail cleanly down to centerline so body is a watertight solid!
-    for end_idx, flip in ((0, True), (n_st - 1, False)):
-        r = rings_verts[end_idx]
-        y_end = r[0].co.y
-        c_low = bm.verts.new(Vector((0.0, y_end, r[0].co.z)))
-        c_mid = bm.verts.new(Vector((0.0, y_end, r[3].co.z)))
-        # Quads closing rear/front fascia
-        v_seq = [
-            (c_low, r[0], r[1], r[2]),
-            (c_low, r[2], r[3], c_mid),
-            (c_mid, r[3], r[4], r[5]),
-            (c_mid, r[5], r[6], r[7]),
-        ]
-        for quad in v_seq:
-            pts_q = tuple(reversed(quad)) if flip else quad
-            try:
-                f = bm.faces.new(pts_q)
-                f.smooth = True
-            except ValueError:
-                pass
-
     # Assign crisp automotive edge creases along rocker/arch lip (j=1), character shoulder (j=3),
     # beltline (j=4), and roof rail (j=5) so Catmull-Clark SubSurf produces taut reflections!
-    for i in range(n_st - 1):
-        for j, cw in ((1, 0.58), (3, 0.42), (4, 0.62), (5, 0.68)):
+    for i in range(1, n_st - 2):
+        for j, cw in ((1, 0.56), (3, 0.40), (4, 0.60), (5, 0.66)):
             e = bm.edges.get((rings_verts[i][j], rings_verts[i + 1][j]))
             if e is not None:
                 e[crease_layer] = cw
 
-    # Crease front & rear perimeter bumpers + windshield/backlight header edges cleanly
-    for end_idx in (0, n_st - 1):
-        for j in range(n_pt - 1):
+    # Gently crease bumper shoulder wrap & windshield/backlight header edges (keep X=0 cap smooth & sealed!)
+    for end_idx in (2, n_st - 3):
+        for j in range(1, n_pt - 1):
             e = bm.edges.get((rings_verts[end_idx][j], rings_verts[end_idx][j + 1]))
             if e is not None:
-                e[crease_layer] = 0.65
-    for st_idx, y_val in enumerate(stations):
+                e[crease_layer] = 0.38
+    for st_idx, y_val in enumerate(ring_y_vals):
         if abs(y_val - cab_front) < 0.02 or abs(y_val - cab_rear) < 0.02 or abs(y_val - roof_front) < 0.02 or abs(y_val - roof_rear) < 0.02:
             for j in (4, 5, 6):
                 e = bm.edges.get((rings_verts[st_idx][j], rings_verts[st_idx][j + 1]))
@@ -552,13 +587,13 @@ def build_wheel_wells_and_underbody(spec, mats):
     hw = spec["half_w"]
     hub_h = spec["hub_h"]
     well_r = spec["arch_r"] + 0.025
-    # Underbody matte-black chassis pan
+    # Underbody matte-black chassis pan (kept strictly inside tightened bodywork!)
     create_box(bm, (0.0, (spec["y_front"] + spec["y_rear"]) * 0.5, spec["sill_z"] + 0.03),
-               (hw * 1.48, (spec["y_front"] - spec["y_rear"]) * 0.88, 0.07))
+               (hw * 1.38, (spec["y_front"] - spec["y_rear"]) * 0.84, 0.06))
     # 4 Deep cylindrical inner wheel-arch liners behind front/rear hubs
     for sx in (-1.0, 1.0):
         for ya in (yF, yR):
-            create_cyl(bm, (sx * (hw - 0.30), ya, hub_h + 0.02), well_r, 0.36, segs=22, rot_euler=(0.0, math.pi / 2, 0.0))
+            create_cyl(bm, (sx * (hw - 0.24), ya, hub_h + 0.02), well_r, 0.30, segs=22, rot_euler=(0.0, math.pi / 2, 0.0))
     bmesh.ops.recalc_face_normals(bm, faces=bm.faces)
     add_mesh_object(f"WheelWells_{spec['id']}", bm, mats["WheelWell"], subsurf=0)
 
@@ -569,11 +604,11 @@ def build_visible_interior(spec, mats):
     bm_chr = bmesh.new()
     floor_z = spec["sill_z"] + 0.14
     cab_mid = (spec["cab_front"] + spec["cab_rear"]) * 0.5
-    cab_w = spec["half_w"] * 1.38
+    cab_w = spec["half_w"] * 1.32
 
-    # Cockpit tub floor & rear firewall bulkhead
-    create_box(bm_int, (0.0, cab_mid, floor_z), (cab_w, 1.65, 0.06))
-    create_box(bm_int, (0.0, spec["cab_rear"] + 0.18, floor_z + 0.36), (cab_w, 0.08, 0.70))
+    # Cockpit tub floor & low parcel-shelf rear bulkhead (stays below beltline so rear backlight is NEVER blocked!)
+    create_box(bm_int, (0.0, cab_mid, floor_z), (cab_w, 1.55, 0.06))
+    create_box(bm_int, (0.0, spec["cab_rear"] + 0.26, floor_z + 0.16), (cab_w * 0.86, 0.08, 0.30))
 
     # Twin sculpted racing bucket seats with side bolsters & headrests
     for sx in (-0.36, 0.36):
@@ -592,12 +627,13 @@ def build_visible_interior(spec, mats):
     create_box(bm_int, (0.0, cab_mid + 0.12, floor_z + 0.22), (0.22, 1.15, 0.26))  # Center tunnel
     create_cyl(bm_int, (-0.36, dash_y - 0.22, dash_z + 0.03), 0.16, 0.035, segs=18, rot_euler=(math.pi / 2 - 0.35, 0, 0))
 
-    # Metallic tubular GT roll hoop & diagonal brace visible through rear glass
-    hoop_y = spec["cab_rear"] + 0.36
-    hoop_h = spec["roof_z"] - floor_z - 0.14
+    # Metallic tubular GT roll hoop seated strictly under the main roof header behind the seats (never pokes through sloped fastback glass!)
+    hoop_y = spec["roof_rear"] + 0.08
+    hoop_h = max(0.38, spec["roof_z"] - floor_z - 0.16)
+    hoop_w = cab_w * 0.72
     for sx in (-1.0, 1.0):
-        create_cyl(bm_chr, (sx * (cab_w * 0.44), hoop_y, floor_z + hoop_h * 0.5), 0.024, hoop_h, segs=10)
-    create_cyl(bm_chr, (0.0, hoop_y, floor_z + hoop_h), 0.024, cab_w * 0.88, segs=10, rot_euler=(0.0, math.pi / 2, 0.0))
+        create_cyl(bm_chr, (sx * (hoop_w * 0.5), hoop_y, floor_z + hoop_h * 0.5), 0.022, hoop_h, segs=10)
+    create_cyl(bm_chr, (0.0, hoop_y, floor_z + hoop_h), 0.022, hoop_w, segs=10, rot_euler=(0.0, math.pi / 2, 0.0))
 
     bmesh.ops.recalc_face_normals(bm_int, faces=bm_int.faces)
     bmesh.ops.recalc_face_normals(bm_chr, faces=bm_chr.faces)
@@ -624,118 +660,120 @@ def build_exterior_hardware(spec, mats):
     nz = spec["nose_z"]
     tz = spec["tail_z"]
 
-    # 1. Aerodynamic Wing Mirrors on sculpted stalks (both sides)
+    # 1. Aerodynamic Wing Mirrors on sculpted stalks (both sides, scaled to realistic width)
     mir_y = spec["cab_front"] - 0.06
     mir_z = bz + 0.04
     for sx in (-1.0, 1.0):
-        create_box(bm_carb, (sx * (hw + 0.04), mir_y, mir_z - 0.03), (0.12, 0.05, 0.04), (0, sx * 0.25, 0))
-        create_box(bm_carb, (sx * (hw + 0.11), mir_y - 0.02, mir_z + 0.02), (0.16, 0.11, 0.09), (0, 0, sx * -0.18))
+        create_box(bm_carb, (sx * (hw + 0.02), mir_y, mir_z - 0.03), (0.10, 0.045, 0.035), (0, sx * 0.25, 0))
+        create_box(bm_carb, (sx * (hw + 0.08), mir_y - 0.02, mir_z + 0.015), (0.13, 0.095, 0.075), (0, 0, sx * -0.18))
 
     # 2. Front Chin Splitter (tucked cleanly under nose) & Multi-Strake Rear Venturi Diffuser
-    create_box(bm_carb, (0.0, yf - 0.24, sz - 0.01), (hw * 1.72, 0.34, 0.042))
-    diff_z = sz + 0.08
-    create_box(bm_carb, (0.0, yr + 0.14, diff_z), (hw * 1.72, 0.34, 0.20))
-    for fx in (-0.60, -0.30, 0.0, 0.30, 0.60):
-        create_box(bm_carb, (fx, yr + 0.02, diff_z - 0.02), (0.028, 0.28, 0.18))
+    create_box(bm_carb, (0.0, yf - 0.20, sz - 0.005), (hw * 1.64, 0.32, 0.040))
+    diff_z = sz + 0.07
+    create_box(bm_carb, (0.0, yr + 0.12, diff_z), (hw * 1.62, 0.30, 0.18))
+    for fx in (-0.54, -0.27, 0.0, 0.27, 0.54):
+        create_box(bm_carb, (fx, yr + 0.00, diff_z - 0.02), (0.026, 0.24, 0.16))
 
-    # 3. Recessed Dark Front Grille Aperture & Side Rocker Skirts (proud of tapered nose to avoid Z-fighting)
+    # 3. Recessed Dark Front Grille Aperture & Side Rocker Skirts (matched to 3D curved nose!)
     grille_z = sz + (nz - sz) * 0.52
-    create_box(bm_dark, (0.0, yf - 0.015, grille_z), (hw * 1.04, 0.09, (nz - sz) * 0.46))
-    # Horizontal grille louvers
+    create_box(bm_dark, (0.0, yf + 0.015, grille_z), (hw * 0.96, 0.07, (nz - sz) * 0.44))
     for gi in range(-2, 3):
-        create_box(bm_carb, (0.0, yf + 0.012, grille_z + gi * 0.036), (hw * 1.00, 0.04, 0.014))
+        create_box(bm_carb, (0.0, yf + 0.042, grille_z + gi * 0.034), (hw * 0.92, 0.035, 0.013))
     for sx in (-1.0, 1.0):
-        create_box(bm_carb, (sx * (hw - 0.04), (spec["yF"] + spec["yR"]) * 0.5, sz + 0.01),
-                   (0.11, (spec["yF"] - spec["yR"]) - spec["arch_r"] * 2.05, 0.06))
+        create_box(bm_carb, (sx * (hw - 0.03), (spec["yF"] + spec["yR"]) * 0.5, sz + 0.01),
+                   (0.10, (spec["yF"] - spec["yR"]) - spec["arch_r"] * 2.05, 0.055))
 
     # 4. Archetype-Distinctive Hero Details + Flush Recessed Headlamps, Taillamps & Hollowed Exhausts!
     if st == "muscle":
-        # Ironclad 427: Raised polished aluminum supercharger scoop + recessed rear panel + triple vertical LED blades + quad hollowed chrome exhausts!
-        create_box(bm_chr, (0.0, spec["yF"] - 0.10, hz + 0.12), (0.50, 0.70, 0.17))
-        create_box(bm_carb, (0.0, spec["yF"] + 0.26, hz + 0.13), (0.42, 0.05, 0.11))
-        create_box(bm_dark, (0.0, yr + 0.03, tz - 0.06), (hw * 1.66, 0.06, 0.24))
+        # Ironclad 427: Polished supercharger hood scoop, SPLIT left/right recessed tail pods (solid painted center for plate!), twin circular projector headlamps & quad hollowed exhausts!
+        create_box(bm_chr, (0.0, spec["yF"] - 0.10, hz + 0.11), (0.46, 0.68, 0.15))
+        create_box(bm_carb, (0.0, spec["yF"] + 0.25, hz + 0.12), (0.38, 0.05, 0.10))
         for sx in (-1.0, 1.0):
-            # Flush recessed quad-projector front headlamps (tucked inside nose corners, clear of fascia Z-fight)
-            create_box(bm_dark, (sx * 0.56, yf - 0.025, nz - 0.05), (0.31, 0.08, 0.13), (0, 0, sx * -0.14))
-            create_box(bm_head, (sx * 0.56, yf + 0.012, nz - 0.05), (0.25, 0.035, 0.070), (0, 0, sx * -0.14))
-            # Iconic 3-bar sculpted vertical LED muscle taillights
-            for bx in (0.44, 0.57, 0.70):
-                create_box(bm_tail, (sx * bx, yr - 0.005, tz - 0.06), (0.060, 0.042, 0.17))
-            # Quad hollowed chrome exhaust pipes
-            for ex in (0.42, 0.56):
-                create_hollow_pipe(bm_chr, (sx * ex, yr - 0.02, sz + 0.05), 0.050, 0.038, 0.22)
-        create_box(bm_carb, (0.0, yr + 0.12, tz + 0.10), (hw * 1.62, 0.17, 0.042), (0.26, 0, 0))
+            # Recessed angled dark headlamp housings with twin circular muscle projectors
+            create_box(bm_dark, (sx * 0.52, yf - 0.025, nz - 0.05), (0.34, 0.09, 0.14), (0, 0, sx * -0.18))
+            for hx in (0.45, 0.60):
+                create_cyl(bm_chr, (sx * hx, yf - 0.005, nz - 0.05), 0.064, 0.04, segs=18, rot_euler=(math.pi / 2, 0, sx * -0.16))
+                create_cyl(bm_head, (sx * hx, yf + 0.014, nz - 0.05), 0.052, 0.024, segs=18, rot_euler=(math.pi / 2, 0, sx * -0.16))
+            # Split recessed dark taillight pods (leaving solid painted coachwork at X=0 above license plate!)
+            create_box(bm_dark, (sx * 0.52, yr + 0.02, tz - 0.06), (0.40, 0.08, 0.21), (0, 0, sx * 0.12))
+            for bx in (0.40, 0.52, 0.64):
+                create_box(bm_tail, (sx * bx, yr - 0.018, tz - 0.06), (0.052, 0.036, 0.155), (0, 0, sx * 0.10))
+            for ex in (0.40, 0.53):
+                create_hollow_pipe(bm_chr, (sx * ex, yr - 0.03, sz + 0.05), 0.046, 0.035, 0.22)
+        create_box(bm_carb, (0.0, yr + 0.08, tz + 0.08), (hw * 1.56, 0.16, 0.038), (0.24, 0, 0))
 
     elif st == "rally":
-        # Mistral Rally RS: Carbon roof air scoop, 4-pod hood rally lightbar, dual-plane WRC hatch spoiler, mudflaps & twin center exhausts!
-        create_box(bm_carb, (0.0, spec["roof_front"] - 0.22, rz + 0.065), (0.32, 0.42, 0.10))
-        create_box(bm_dark, (0.0, spec["roof_front"] - 0.01, rz + 0.055), (0.26, 0.05, 0.065))
-        # 4-pod front rally auxiliary lamp bar flush against bumper
-        for lx in (-0.34, -0.12, 0.12, 0.34):
-            create_cyl(bm_carb, (lx, yf - 0.03, nz + 0.005), 0.082, 0.09, segs=16, rot_euler=(math.pi / 2, 0, 0))
-            create_cyl(bm_head, (lx, yf + 0.015, nz + 0.005), 0.066, 0.025, segs=16, rot_euler=(math.pi / 2, 0, 0))
-        # Aggressive WRC roof-top dual-tier hatch wing + endplates
-        wing_y = yr + 0.18
-        create_box(bm_carb, (0.0, wing_y, rz + 0.035), (hw * 1.50, 0.28, 0.042), (0.14, 0, 0))
-        create_box(bm_carb, (0.0, wing_y - 0.05, rz - 0.085), (hw * 1.42, 0.19, 0.032), (0.18, 0, 0))
+        # Mistral Rally RS: True WRC Kammback hot-hatch! Carbon roof air scoop, curved 4-pod rally lightbar, roof-edge dual-plane WRC wing, mudflaps & twin center exhausts!
+        create_box(bm_carb, (0.0, spec["roof_front"] - 0.22, rz + 0.055), (0.30, 0.40, 0.09))
+        create_box(bm_dark, (0.0, spec["roof_front"] - 0.02, rz + 0.048), (0.24, 0.05, 0.058))
+        # Curved 4-pod front rally auxiliary lamp bar hugging the curved nose
+        for lx in (-0.30, -0.10, 0.10, 0.30):
+            ly = yf + 0.02 - 0.07 * ((lx / hw) ** 2)
+            create_cyl(bm_carb, (lx, ly - 0.02, nz + 0.005), 0.074, 0.08, segs=16, rot_euler=(math.pi / 2, 0, 0))
+            create_cyl(bm_head, (lx, ly + 0.02, nz + 0.005), 0.060, 0.022, segs=16, rot_euler=(math.pi / 2, 0, 0))
+        # Aggressive WRC roof-edge dual-tier Kammback hatch wing + endplates
+        wing_y = spec["roof_rear"] - 0.16
+        create_box(bm_carb, (0.0, wing_y, rz + 0.035), (hw * 1.44, 0.26, 0.038), (0.14, 0, 0))
+        create_box(bm_carb, (0.0, wing_y - 0.05, rz - 0.075), (hw * 1.36, 0.18, 0.030), (0.18, 0, 0))
         for sx in (-1.0, 1.0):
-            create_box(bm_carb, (sx * (hw * 0.75), wing_y, rz - 0.03), (0.038, 0.32, 0.26))
-            create_box(bm_dark, (sx * 0.55, yf - 0.02, nz - 0.04), (0.27, 0.08, 0.12), (0, 0, sx * -0.18))
-            create_box(bm_head, (sx * 0.55, yf + 0.014, nz - 0.04), (0.21, 0.035, 0.060), (0, 0, sx * -0.18))
-            create_box(bm_dark, (sx * 0.60, yr + 0.02, tz - 0.02), (0.30, 0.07, 0.17))
-            create_box(bm_tail, (sx * 0.60, yr - 0.01, tz - 0.02), (0.24, 0.035, 0.115))
-            create_box(bm_carb, (sx * 0.75, spec["yR"] - spec["arch_r"] - 0.06, sz - 0.035), (0.28, 0.025, 0.22))
-            create_hollow_pipe(bm_chr, (sx * 0.18, yr - 0.02, sz + 0.06), 0.054, 0.041, 0.20)
+            create_box(bm_carb, (sx * (hw * 0.72), wing_y, rz - 0.02), (0.034, 0.30, 0.24))
+            create_box(bm_dark, (sx * 0.50, yf - 0.025, nz - 0.04), (0.26, 0.08, 0.11), (0, 0, sx * -0.22))
+            create_box(bm_head, (sx * 0.50, yf + 0.012, nz - 0.04), (0.20, 0.032, 0.055), (0, 0, sx * -0.22))
+            # Sculpted wraparound hatch LED taillamps (zero flat blocky rectangles!)
+            create_box(bm_dark, (sx * 0.54, yr + 0.015, tz - 0.02), (0.28, 0.07, 0.14), (0, 0, sx * 0.18))
+            create_box(bm_tail, (sx * 0.54, yr - 0.018, tz - 0.01), (0.22, 0.030, 0.068), (0, 0, sx * 0.18))
+            create_box(bm_carb, (sx * 0.72, spec["yR"] - spec["arch_r"] - 0.05, sz - 0.03), (0.25, 0.024, 0.21))
+            create_hollow_pipe(bm_chr, (sx * 0.17, yr - 0.03, sz + 0.06), 0.050, 0.038, 0.20)
 
     elif st == "suv":
-        # Nomad Trail X: Aluminum skid plates, FLUSH roof expedition rack + LED bar over flat roof only, tailgate spare wheel & vertical C-clamp LEDs!
-        create_box(bm_chr, (0.0, yf - 0.10, sz + 0.04), (hw * 1.04, 0.24, 0.22), (-0.42, 0, 0))
-        create_box(bm_chr, (0.0, yr + 0.06, sz + 0.06), (hw * 1.12, 0.22, 0.20), (0.35, 0, 0))
-        # Roof expedition rack seated strictly between roof_rear (-1.52) and roof_front (+0.34)
+        # Nomad Trail X: Aluminum skid plates, flush roof expedition rack + LED bar, right-offset spare carrier (keeping rear plate 100% clear!) & vertical C-clamp LEDs!
+        create_box(bm_chr, (0.0, yf - 0.06, sz + 0.04), (hw * 0.98, 0.24, 0.22), (-0.42, 0, 0))
+        create_box(bm_chr, (0.0, yr + 0.06, sz + 0.06), (hw * 1.06, 0.22, 0.20), (0.35, 0, 0))
         for sx in (-1.0, 1.0):
-            create_box(bm_carb, (sx * 0.56, -0.58, rz + 0.055), (0.052, 1.76, 0.058))
-        for ry in (-1.38, -0.82, -0.26, 0.28):
-            create_box(bm_carb, (0.0, ry, rz + 0.07), (1.16, 0.052, 0.042))
-        create_box(bm_head, (0.0, 0.31, rz + 0.078), (0.98, 0.040, 0.048))
-        # Sculpted rear tailgate spare tire carrier + alloy wheel center
-        create_cyl(bm_dark, (0.0, yr - 0.10, tz - 0.02), 0.34, 0.21, segs=22, rot_euler=(math.pi / 2, 0, 0))
-        create_cyl(bm_chr, (0.0, yr - 0.15, tz - 0.02), 0.21, 0.13, segs=18, rot_euler=(math.pi / 2, 0, 0))
+            create_box(bm_carb, (sx * 0.52, -0.58, rz + 0.05), (0.048, 1.72, 0.054))
+        for ry in (-1.36, -0.82, -0.26, 0.26):
+            create_box(bm_carb, (0.0, ry, rz + 0.065), (1.08, 0.048, 0.040))
+        create_box(bm_head, (0.0, 0.29, rz + 0.072), (0.90, 0.038, 0.044))
+        # Offset rear tailgate spare tire carrier (right-high so lower-center plate is unobstructed!)
+        create_cyl(bm_dark, (0.24, yr - 0.09, tz + 0.04), 0.30, 0.18, segs=22, rot_euler=(math.pi / 2, 0, 0))
+        create_cyl(bm_chr, (0.24, yr - 0.13, tz + 0.04), 0.18, 0.11, segs=18, rot_euler=(math.pi / 2, 0, 0))
         for sx in (-1.0, 1.0):
-            create_box(bm_dark, (sx * 0.60, yf - 0.02, nz - 0.04), (0.30, 0.08, 0.16), (0, 0, sx * -0.10))
-            create_box(bm_head, (sx * 0.60, yf + 0.018, nz - 0.04), (0.24, 0.040, 0.10), (0, 0, sx * -0.10))
-            create_box(bm_dark, (sx * 0.72, yr + 0.02, tz + 0.04), (0.17, 0.08, 0.34))
-            create_box(bm_tail, (sx * 0.72, yr - 0.01, tz + 0.04), (0.11, 0.040, 0.28))
-            create_hollow_pipe(bm_chr, (sx * 0.56, yr - 0.02, sz + 0.05), 0.052, 0.040, 0.20)
+            create_box(bm_dark, (sx * 0.56, yf - 0.015, nz - 0.04), (0.28, 0.08, 0.14), (0, 0, sx * -0.14))
+            create_box(bm_head, (sx * 0.56, yf + 0.022, nz - 0.04), (0.22, 0.036, 0.082), (0, 0, sx * -0.14))
+            create_box(bm_dark, (sx * 0.68, yr + 0.01, tz + 0.04), (0.15, 0.08, 0.32), (0, 0, sx * 0.12))
+            create_box(bm_tail, (sx * 0.68, yr - 0.022, tz + 0.04), (0.095, 0.034, 0.26), (0, 0, sx * 0.12))
+            create_hollow_pipe(bm_chr, (sx * 0.52, yr - 0.03, sz + 0.05), 0.048, 0.037, 0.20)
 
     elif st == "classic":
         # Monza 68 Classic: Chrome wraparound bumpers, oval chrome grille surround, flush round vintage headlamps & twin jewel taillights!
-        create_box(bm_chr, (0.0, yf - 0.01, sz + 0.14), (hw * 1.48, 0.09, 0.070))
-        create_box(bm_chr, (0.0, yr - 0.01, sz + 0.18), (hw * 1.50, 0.09, 0.070))
-        create_box(bm_chr, (0.0, yf - 0.01, grille_z + 0.085), (hw * 0.96, 0.04, 0.022))
-        create_box(bm_chr, (0.0, yf - 0.01, grille_z - 0.085), (hw * 0.96, 0.04, 0.022))
+        create_box(bm_chr, (0.0, yf + 0.02, sz + 0.14), (hw * 1.42, 0.08, 0.065))
+        create_box(bm_chr, (0.0, yr - 0.02, sz + 0.18), (hw * 1.44, 0.08, 0.065))
+        create_box(bm_chr, (0.0, yf + 0.03, grille_z + 0.08), (hw * 0.90, 0.038, 0.020))
+        create_box(bm_chr, (0.0, yf + 0.03, grille_z - 0.08), (hw * 0.90, 0.038, 0.020))
         for sx in (-1.0, 1.0):
-            create_box(bm_chr, (sx * 0.42, yf + 0.03, sz + 0.16), (0.055, 0.07, 0.16))
-            create_box(bm_chr, (sx * 0.42, yr - 0.05, sz + 0.20), (0.055, 0.07, 0.16))
-            create_cyl(bm_chr, (sx * 0.56, yf - 0.08, nz - 0.01), 0.105, 0.08, segs=20, rot_euler=(math.pi / 2, 0, 0))
-            create_cyl(bm_head, (sx * 0.56, yf - 0.04, nz - 0.01), 0.088, 0.035, segs=20, rot_euler=(math.pi / 2, 0, 0))
-            for tx in (0.46, 0.63):
-                create_cyl(bm_chr, (sx * tx, yr + 0.015, tz - 0.04), 0.064, 0.065, segs=18, rot_euler=(math.pi / 2, 0, 0))
-                create_cyl(bm_tail, (sx * tx, yr - 0.015, tz - 0.04), 0.052, 0.035, segs=18, rot_euler=(math.pi / 2, 0, 0))
-            for ex in (0.36, 0.48):
-                create_hollow_pipe(bm_chr, (sx * ex, yr - 0.03, sz + 0.06), 0.040, 0.030, 0.24)
+            create_box(bm_chr, (sx * 0.38, yf + 0.05, sz + 0.16), (0.050, 0.065, 0.15))
+            create_box(bm_chr, (sx * 0.38, yr - 0.06, sz + 0.20), (0.050, 0.065, 0.15))
+            create_cyl(bm_chr, (sx * 0.50, yf - 0.07, nz - 0.005), 0.096, 0.075, segs=20, rot_euler=(math.pi / 2, 0, sx * -0.18))
+            create_cyl(bm_head, (sx * 0.50, yf - 0.035, nz - 0.005), 0.080, 0.032, segs=20, rot_euler=(math.pi / 2, 0, sx * -0.18))
+            for tx in (0.40, 0.56):
+                create_cyl(bm_chr, (sx * tx, yr + 0.01, tz - 0.04), 0.058, 0.060, segs=18, rot_euler=(math.pi / 2, 0, sx * 0.12))
+                create_cyl(bm_tail, (sx * tx, yr - 0.022, tz - 0.04), 0.046, 0.030, segs=18, rot_euler=(math.pi / 2, 0, sx * 0.12))
+            for ex in (0.34, 0.45):
+                create_hollow_pipe(bm_chr, (sx * ex, yr - 0.04, sz + 0.06), 0.038, 0.028, 0.24)
 
     elif st == "concept":
-        # Aether Concept X: Tall LMP carbon dorsal shark fin, full-width razor LED blades, aero dive planes & central twin titanium exhaust!
-        create_box(bm_carb, (0.0, -1.05, rz + 0.02), (0.038, 1.50, 0.32), (-0.12, 0, 0))
-        create_box(bm_dark, (0.0, yf - 0.05, nz - 0.03), (hw * 1.44, 0.08, 0.08))
-        create_box(bm_head, (0.0, yf - 0.015, nz - 0.03), (hw * 1.38, 0.032, 0.030))
-        create_box(bm_dark, (0.0, yr + 0.03, tz - 0.02), (hw * 1.58, 0.08, 0.11))
-        create_box(bm_tail, (0.0, yr - 0.005, tz - 0.02), (hw * 1.48, 0.032, 0.040))
-        create_box(bm_carb, (0.0, yr + 0.18, tz + 0.22), (hw * 1.76, 0.30, 0.038), (0.08, 0, 0))
+        # Aether Concept X: Low-profile tapered LMP aero spine (NEVER a tall billboard slab!), contoured razor LED blades, dive planes & twin central titanium exhaust!
+        create_box(bm_carb, (0.0, -0.92, rz - 0.08), (0.034, 0.72, 0.085), (-0.18, 0, 0))
+        create_box(bm_carb, (0.0, -1.52, rz - 0.18), (0.030, 0.64, 0.055), (-0.12, 0, 0))
+        create_box(bm_dark, (0.0, yf - 0.015, nz - 0.03), (hw * 1.30, 0.075, 0.075))
+        create_box(bm_head, (0.0, yf + 0.020, nz - 0.03), (hw * 1.24, 0.030, 0.028))
+        create_box(bm_dark, (0.0, yr + 0.01, tz - 0.02), (hw * 1.44, 0.075, 0.095))
+        create_box(bm_tail, (0.0, yr - 0.026, tz - 0.02), (hw * 1.36, 0.030, 0.036))
+        create_box(bm_carb, (0.0, yr + 0.16, tz + 0.20), (hw * 1.66, 0.28, 0.036), (0.08, 0, 0))
         for sx in (-1.0, 1.0):
-            create_box(bm_carb, (sx * (hw * 0.87), yr + 0.16, tz + 0.12), (0.032, 0.40, 0.28))
-            create_box(bm_carb, (sx * (hw * 0.88), yf - 0.26, sz + 0.15), (0.12, 0.26, 0.024), (0.18, sx * -0.25, 0))
-            create_hollow_pipe(bm_chr, (sx * 0.14, yr - 0.01, tz - 0.18), 0.052, 0.040, 0.20)
+            create_box(bm_carb, (sx * (hw * 0.82), yr + 0.15, tz + 0.10), (0.030, 0.36, 0.24))
+            create_box(bm_carb, (sx * (hw * 0.84), yf - 0.28, sz + 0.14), (0.11, 0.24, 0.022), (0.18, sx * -0.25, 0))
+            create_hollow_pipe(bm_chr, (sx * 0.14, yr - 0.03, tz - 0.18), 0.048, 0.037, 0.20)
 
     for nm, bm_p, mt in (
         (f"Carbon_{spec['id']}", bm_carb, mats["CarbonTrim"]),
@@ -794,28 +832,28 @@ SPECS_5_TO_9 = [
         "file": "muscle.glb",
         "base_rgb": (0.62, 0.08, 0.10),
         "seed": 501,
-        "y_front": 2.28,
-        "y_rear": -2.28,
+        "y_front": 2.26,
+        "y_rear": -2.26,
         "yF": 1.32,
         "yR": -1.32,
         "hub_h": 0.355,
         "arch_r": 0.415,
-        "half_w": 0.96,
-        "sill_z": 0.21,
+        "half_w": 0.85,
+        "sill_z": 0.20,
         "belt_z": 0.84,
-        "hood_z": 0.88,
-        "nose_z": 0.68,
-        "deck_z": 0.90,
-        "tail_z": 0.80,
-        "roof_z": 1.28,
-        "cab_front": 0.62,
-        "roof_front": 0.12,
-        "roof_rear": -0.78,
-        "cab_rear": -1.62,
-        "tumblehome": 0.22,
-        "hip_flare": 0.095,
-        "front_flare": 0.055,
-        "hood_bulge": 0.065,
+        "hood_z": 0.87,
+        "nose_z": 0.66,
+        "deck_z": 0.88,
+        "tail_z": 0.79,
+        "roof_z": 1.27,
+        "cab_front": 0.60,
+        "roof_front": 0.14,
+        "roof_rear": -0.56,
+        "cab_rear": -1.72,
+        "tumblehome": 0.20,
+        "hip_flare": 0.048,
+        "front_flare": 0.034,
+        "hood_bulge": 0.055,
     },
     {
         "id": "rally",
@@ -824,28 +862,28 @@ SPECS_5_TO_9 = [
         "file": "rally.glb",
         "base_rgb": (0.10, 0.26, 0.72),
         "seed": 602,
-        "y_front": 2.08,
-        "y_rear": -2.08,
+        "y_front": 2.04,
+        "y_rear": -1.96,
         "yF": 1.20,
         "yR": -1.20,
         "hub_h": 0.350,
         "arch_r": 0.415,
-        "half_w": 0.92,
-        "sill_z": 0.24,
+        "half_w": 0.83,
+        "sill_z": 0.23,
         "belt_z": 0.86,
         "hood_z": 0.88,
         "nose_z": 0.66,
-        "deck_z": 0.96,
+        "deck_z": 0.90,
         "tail_z": 0.86,
-        "roof_z": 1.38,
-        "cab_front": 0.74,
-        "roof_front": 0.24,
-        "roof_rear": -1.32,
-        "cab_rear": -1.86,
-        "tumblehome": 0.16,
-        "hip_flare": 0.068,
-        "front_flare": 0.052,
-        "hood_bulge": 0.025,
+        "roof_z": 1.37,
+        "cab_front": 0.72,
+        "roof_front": 0.22,
+        "roof_rear": -1.36,
+        "cab_rear": -1.90,
+        "tumblehome": 0.15,
+        "hip_flare": 0.046,
+        "front_flare": 0.042,
+        "hood_bulge": 0.024,
     },
     {
         "id": "suv",
@@ -854,28 +892,28 @@ SPECS_5_TO_9 = [
         "file": "suv.glb",
         "base_rgb": (0.76, 0.32, 0.10),
         "seed": 703,
-        "y_front": 2.26,
-        "y_rear": -2.26,
+        "y_front": 2.24,
+        "y_rear": -2.24,
         "yF": 1.34,
         "yR": -1.34,
         "hub_h": 0.420,
         "arch_r": 0.495,
-        "half_w": 1.00,
-        "sill_z": 0.36,
+        "half_w": 0.89,
+        "sill_z": 0.35,
         "belt_z": 1.06,
-        "hood_z": 1.12,
-        "nose_z": 0.94,
-        "deck_z": 1.14,
-        "tail_z": 1.04,
-        "roof_z": 1.66,
+        "hood_z": 1.11,
+        "nose_z": 0.92,
+        "deck_z": 1.12,
+        "tail_z": 1.02,
+        "roof_z": 1.65,
         "cab_front": 0.82,
         "roof_front": 0.38,
-        "roof_rear": -1.56,
-        "cab_rear": -2.02,
+        "roof_rear": -1.58,
+        "cab_rear": -2.06,
         "tumblehome": 0.13,
-        "hip_flare": 0.055,
-        "front_flare": 0.055,
-        "hood_bulge": 0.050,
+        "hip_flare": 0.042,
+        "front_flare": 0.040,
+        "hood_bulge": 0.045,
     },
     {
         "id": "classic",
@@ -884,28 +922,28 @@ SPECS_5_TO_9 = [
         "file": "classic.glb",
         "base_rgb": (0.72, 0.10, 0.10),
         "seed": 804,
-        "y_front": 2.16,
-        "y_rear": -2.16,
+        "y_front": 2.14,
+        "y_rear": -2.14,
         "yF": 1.22,
         "yR": -1.22,
         "hub_h": 0.338,
         "arch_r": 0.405,
-        "half_w": 0.90,
-        "sill_z": 0.21,
-        "belt_z": 0.78,
-        "hood_z": 0.82,
-        "nose_z": 0.60,
-        "deck_z": 0.82,
-        "tail_z": 0.72,
-        "roof_z": 1.24,
-        "cab_front": 0.54,
-        "roof_front": 0.08,
-        "roof_rear": -0.76,
-        "cab_rear": -1.58,
-        "tumblehome": 0.15,
-        "hip_flare": 0.072,
-        "front_flare": 0.048,
-        "hood_bulge": 0.032,
+        "half_w": 0.81,
+        "sill_z": 0.20,
+        "belt_z": 0.76,
+        "hood_z": 0.79,
+        "nose_z": 0.56,
+        "deck_z": 0.75,
+        "tail_z": 0.68,
+        "roof_z": 1.21,
+        "cab_front": 0.48,
+        "roof_front": 0.06,
+        "roof_rear": -0.44,
+        "cab_rear": -1.80,
+        "tumblehome": 0.16,
+        "hip_flare": 0.048,
+        "front_flare": 0.036,
+        "hood_bulge": 0.028,
     },
     {
         "id": "concept",
@@ -914,28 +952,28 @@ SPECS_5_TO_9 = [
         "file": "concept.glb",
         "base_rgb": (0.08, 0.44, 0.56),
         "seed": 905,
-        "y_front": 2.25,
-        "y_rear": -2.25,
+        "y_front": 2.24,
+        "y_rear": -2.24,
         "yF": 1.30,
         "yR": -1.30,
         "hub_h": 0.340,
         "arch_r": 0.405,
-        "half_w": 0.98,
+        "half_w": 0.86,
         "sill_z": 0.16,
         "belt_z": 0.72,
         "hood_z": 0.74,
         "nose_z": 0.50,
-        "deck_z": 0.78,
+        "deck_z": 0.76,
         "tail_z": 0.68,
         "roof_z": 1.10,
         "cab_front": 0.72,
         "roof_front": 0.18,
         "roof_rear": -0.58,
-        "cab_rear": -1.42,
-        "tumblehome": 0.22,
-        "hip_flare": 0.092,
-        "front_flare": 0.065,
-        "hood_bulge": 0.020,
+        "cab_rear": -1.48,
+        "tumblehome": 0.20,
+        "hip_flare": 0.050,
+        "front_flare": 0.038,
+        "hood_bulge": 0.018,
     },
 ]
 
