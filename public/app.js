@@ -25,6 +25,7 @@ import {
   sanitizeDriverNumber,
   spawnTrafficCars,
   step,
+  stepFixed,
 } from "./race.js";
 import { createAudioEngine } from "./audio.js";
 
@@ -152,6 +153,7 @@ let cars = [];
 let remoteTargets = new Map(); // Smooth interpolation states for lag-free multiplayer!
 let me = 0;
 let clock = 0;
+let physicsState = { clock: 0, accum: 0 };
 let ws = null;
 let keys = 0;
 let touchBits = 0;
@@ -1210,6 +1212,7 @@ function startSolo() {
   }
 
   clock = -3;
+  physicsState = { clock: -3, accum: 0 };
   showView("race");
   audio.playVoice("grid");
 }
@@ -1988,23 +1991,23 @@ function tickFrame(now) {
 
   if (mode === "race" && !optionsOpen) {
     if (!online) {
-      let dt = frameDt * (clock < 0 ? 1.0 : timeScale);
-      while (dt > 0) {
-        const h = Math.min(1 / 90, dt);
-        dt -= h;
-        clock += h;
-        if (clock > 0) {
-          step(cars, { 0: playerCtrl }, h, clock, activeTrackId, {
-            level: activeLevel,
-            laps: totalLaps,
-            tcs: gameOpts.tcs,
-            manualGear: gameOpts.trans === "manual",
-            autoNitro: !!gameOpts.autoNitro,
-            weather: activeWeather,
-          });
-        }
-      }
-      if (cars[0]?.time || clock >= 260) renderPanel(true);
+      const scaledDt = frameDt * (clock < 0 ? 1.0 : timeScale);
+      physicsState.clock = clock;
+      stepFixed(cars, { 0: playerCtrl }, scaledDt, physicsState, activeTrackId, {
+        level: activeLevel,
+        laps: totalLaps,
+        tcs: gameOpts.tcs,
+        abs: gameOpts.abs || "on",
+        driftAssist: gameOpts.driftAssist || "on",
+        steerAssist: gameOpts.steerAssist || "normal",
+        manualGear: gameOpts.trans === "manual",
+        autoNitro: !!gameOpts.autoNitro,
+        boostAllowed: selectedRivals !== "tt",
+        freeRoam: selectedRivals === "0",
+        weather: activeWeather,
+      });
+      clock = physicsState.clock;
+      if (cars[0]?.time || (selectedRivals !== "0" && clock >= 260)) renderPanel(true);
     } else {
       // LAG-FREE ONLINE MODE: Stream analog controls + smooth exponential reconciliation!
       sendNetworkInput(playerCtrl);
@@ -2138,10 +2141,17 @@ function tickFrame(now) {
 
     const speedVal =
       gameOpts.units === "mph"
-        ? Math.round(playerCar.v * 2.23694)
-        : Math.round(playerCar.v * 3.6);
+        ? Math.round(Math.abs(playerCar.v) * 2.23694)
+        : Math.round(Math.abs(playerCar.v) * 3.6);
     setText("speed", speedVal);
-    setText("gear", playerCar.v < 0.5 && clock <= 0 ? "N" : playerCar.gear || 1);
+    setText(
+      "gear",
+      playerCar.reversing || playerCar.gear === -1
+        ? "R"
+        : Math.abs(playerCar.v) < 0.5 && clock <= 0
+          ? "N"
+          : playerCar.gear || 1,
+    );
 
     const bInfo = getBooster(playerCar.cfg?.booster || 0);
     setText("boost-lbl", `[X] ${bInfo.name.toUpperCase()}`);
