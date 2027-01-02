@@ -1242,6 +1242,14 @@ function evalTerrainHeight(wx, wz) {
   const peakScale = tp.isWinter ? 185 : tp.isSakura ? 165 : tp.isEifel ? 135 : 145;
   let y = baseE + nearBlend * (detail * 14 + ridge * 16) + farBlend * (ridge * peakScale);
   if (tp.isSakura) {
+    // Open natural valley sightline from start straight toward Torii, 5-tier Pagoda & snow-capped Mt. Fuji
+    const fDen = Math.max(1, tp.fujiX * tp.fujiX + tp.fujiZ * tp.fujiZ);
+    const tLine = Math.max(0, Math.min(1, (wx * tp.fujiX + wz * tp.fujiZ) / fDen));
+    const perp = Math.hypot(wx - tp.fujiX * tLine, wz - tp.fujiZ * tLine);
+    if (tLine > 0.04 && tLine < 0.72 && wz < -30) {
+      const saddle = 0.28 + 0.72 * smoothstep(75, 280, perp);
+      y = baseE + (y - baseE) * saddle;
+    }
     const dFuji = Math.hypot(wx - tp.fujiX, wz - tp.fujiZ);
     if (dFuji < 660) {
       const cone = Math.max(0, 1 - dFuji / 660);
@@ -1709,7 +1717,7 @@ for (let i = 0; i < 110; i++) {
 }
 let pHead = 0;
 
-function spawnSmoke(pos, surface, intensity = 0.6) {
+function spawnSmoke(pos, surface, intensity = 0.6, vxBias = 0, vzBias = 0) {
   const p = particles[pHead];
   pHead = (pHead + 1) % particles.length;
   p.spr.visible = true;
@@ -1723,17 +1731,18 @@ function spawnSmoke(pos, surface, intensity = 0.6) {
           : smokeTex;
   p.spr.position.copy(pos);
   p.age = 0;
-  p.life = surface === "wet" ? 0.42 + Math.random() * 0.25 : 0.55 + Math.random() * 0.4;
-  p.vx = (Math.random() - 0.5) * 1.4;
-  p.vy = (surface === "wet" ? 0.45 : 0.72) + Math.random() * 0.75;
-  p.vz = (Math.random() - 0.5) * 1.4;
-  p.baseScale = (surface === "wet" ? 0.85 : 0.7) + intensity * 0.65;
+  p.life = surface === "wet" ? 0.42 + Math.random() * 0.25 : 0.62 + Math.random() * 0.42;
+  p.vx = vxBias + (Math.random() - 0.5) * 1.35;
+  p.vy = (surface === "wet" ? 0.48 : 0.76) + Math.random() * 0.78;
+  p.vz = vzBias + (Math.random() - 0.5) * 1.35;
+  p.baseScale = (surface === "wet" ? 0.85 : 0.74) + intensity * 0.68;
   p.spr.scale.setScalar(p.baseScale);
   p.spr.material.rotation = Math.random() * Math.PI * 2;
-  p.spr.material.opacity = Math.min(0.48, 0.22 + intensity * 0.22);
+  p.spr.material.opacity = Math.min(0.5, 0.24 + intensity * 0.24);
 }
 
 function stepParticles(dt) {
+  const drag = Math.max(0, 1 - dt * 1.65);
   for (const p of particles) {
     if (p.age >= p.life) {
       p.spr.visible = false;
@@ -1741,6 +1750,8 @@ function stepParticles(dt) {
     }
     p.age += dt;
     const t = p.age / p.life;
+    p.vx *= drag;
+    p.vz *= drag;
     p.spr.position.x += p.vx * dt;
     p.spr.position.y += p.vy * dt;
     p.spr.position.z += p.vz * dt;
@@ -2555,7 +2566,7 @@ export function setTrack(trackId = "nurburgring") {
             : isEifel
               ? 0x3b5c31
               : isSakura
-                ? 0x4b6a3b
+                ? 0x51703e
                 : isDay
                   ? 0x4d6639
                   : 0x56614d,
@@ -2570,29 +2581,36 @@ export function setTrack(trackId = "nurburgring") {
             : isEifel
               ? 0x2e4a28
               : isSakura
-                ? 0x3b5932
+                ? 0x2f4d2e
                 : isDay
                   ? 0x6f6845
                   : 0x676554,
     );
     const cRock = new T.Color(
-      isWinter ? 0x667486 : isDesert ? 0x7a3b24 : isNight ? 0x1c2430 : 0x525962,
+      isWinter ? 0x667486 : isDesert ? 0x7a3b24 : isNight ? 0x1c2430 : isSakura ? 0x5a5550 : 0x525962,
     );
     const cSnow = new T.Color(0xf4f9ff);
     const tmpC = new T.Color();
+    const strataC = new T.Color();
 
     for (let i = 0; i < vCount; i++) {
       const y = posAttr.getY(i);
       const ny = normAttr.getY(i);
       const altT = smoothstep(5, 65, y);
       tmpC.copy(cLow).lerp(cMid, altT);
-      const rockT = smoothstep(0.88, 0.62, ny);
-      tmpC.lerp(cRock, rockT * (isNight ? 0.45 : 0.84));
+      const rockT = smoothstep(0.88, isSakura ? 0.58 : 0.62, ny);
+      if (isSakura && rockT > 0.01) {
+        const strata = 0.9 + 0.1 * Math.sin(y * 0.55);
+        strataC.copy(cRock).multiplyScalar(strata);
+        tmpC.lerp(strataC, rockT * 0.86);
+      } else {
+        tmpC.lerp(cRock, rockT * (isNight ? 0.45 : 0.84));
+      }
 
       if (isWinter) {
         tmpC.lerp(cSnow, smoothstep(0.55, 0.86, ny) * 0.85);
-      } else if (isSakura && y > 112) {
-        tmpC.lerp(cSnow, smoothstep(112, 165, y));
+      } else if (isSakura && y > 108) {
+        tmpC.lerp(cSnow, smoothstep(108, 162, y));
       } else if (isDay && y > 125) {
         tmpC.lerp(cRock, smoothstep(125, 165, y) * 0.55);
       }
@@ -4129,52 +4147,38 @@ function buildArchetypeBody(cfg, isPlayerSlot = false) {
   return g;
 }
 
-function buildLiveryOverlay(cfg) {
-  const g = new T.Group();
-  const pat = cfg.pattern || 0;
-  if (pat === 0) return g;
-  const accentCol = cfg.paint === 1 || cfg.paint === 5 ? 0xf4f4f2 : 0xff4938;
-  const stripeMat =
-    pat === 4
-      ? new T.MeshStandardMaterial({ map: carbonWeaveTex, roughness: 0.34, metalness: 0.42 })
-      : new T.MeshStandardMaterial({ color: accentCol, roughness: 0.28, metalness: 0.4 });
+function applyLiveryShader(mat, pat, accentHex) {
+  if (!pat || pat === 0) return;
+  const col = new T.Color(accentHex);
+  mat.customProgramCacheKey = () => `topracing_livery_${pat}`;
+  mat.onBeforeCompile = (shader) => {
+    shader.uniforms.uLiveryAccent = { value: col };
+    shader.vertexShader = shader.vertexShader
+      .replace("#include <common>", "#include <common>\nvarying vec3 vCarPos;")
+      .replace("#include <begin_vertex>", "#include <begin_vertex>\nvCarPos = position;");
+    let snippet = "";
+    if (pat === 1) {
+      snippet =
+        "if (vCarPos.y > 0.34 && abs(abs(vCarPos.x) - 0.15) < 0.082) { diffuseColor.rgb = mix(diffuseColor.rgb, uLiveryAccent, 0.92); }";
+    } else if (pat === 2) {
+      snippet =
+        "if (abs(vCarPos.x) > 0.66 && vCarPos.z > -1.38 && vCarPos.z < 1.38 && abs((vCarPos.y - 0.56) - vCarPos.z * 0.16) < 0.145) { diffuseColor.rgb = mix(diffuseColor.rgb, uLiveryAccent, 0.92); }";
+    } else if (pat === 3) {
+      snippet =
+        "if ((abs(vCarPos.x) > 0.70 && abs(vCarPos.z - 0.05) < 0.44 && vCarPos.y > 0.40 && vCarPos.y < 0.78) || (vCarPos.y > 0.98 && abs(vCarPos.z - 0.16) < 0.66 && abs(vCarPos.x) < 0.58)) { diffuseColor.rgb = mix(diffuseColor.rgb, uLiveryAccent, 0.90); }";
+    } else if (pat === 4) {
+      snippet =
+        "if ((vCarPos.z < -0.58 && abs(vCarPos.x) < 0.68 && vCarPos.y > 0.40) || (vCarPos.y > 0.96 && abs(vCarPos.z - 0.12) < 0.72 && abs(vCarPos.x) < 0.62)) { float wv = 0.065 + 0.035 * step(0.5, fract((vCarPos.x + vCarPos.z) * 28.0)); diffuseColor.rgb = vec3(wv, wv * 1.04, wv * 1.12); }";
+    }
+    shader.fragmentShader = shader.fragmentShader
+      .replace("#include <common>", "#include <common>\nvarying vec3 vCarPos;\nuniform vec3 uLiveryAccent;")
+      .replace("#include <color_fragment>", `#include <color_fragment>\n${snippet}`);
+  };
+}
 
-  if (pat === 1) {
-    // Twin Center Motorsport Racing Stripes along hood & roof
-    for (const sx of [-0.16, 0.16]) {
-      const sHood = new T.Mesh(new T.BoxGeometry(0.14, 0.015, 1.45), stripeMat);
-      sHood.position.set(sx, 0.89, -1.25);
-      sHood.rotation.x = 0.1;
-      g.add(sHood);
-      const sRoof = new T.Mesh(new T.BoxGeometry(0.14, 0.015, 1.4), stripeMat);
-      sRoof.position.set(sx, 1.27, 0.15);
-      g.add(sRoof);
-    }
-  } else if (pat === 2) {
-    // Apex Diagonal Side Slash
-    for (const sx of [-1, 1]) {
-      const slash = new T.Mesh(new T.BoxGeometry(0.025, 0.28, 1.65), stripeMat);
-      slash.position.set(sx * 0.96, 0.62, 0.1);
-      slash.rotation.x = 0.18;
-      g.add(slash);
-    }
-  } else if (pat === 3) {
-    // Endurance Door Number Panels
-    const panelMat = new T.MeshBasicMaterial({ map: plateTex });
-    for (const sx of [-1, 1]) {
-      const door = new T.Mesh(new T.PlaneGeometry(0.58, 0.24), panelMat);
-      door.position.set(sx * 0.97, 0.64, 0.05);
-      door.rotation.y = sx > 0 ? Math.PI / 2 : -Math.PI / 2;
-      g.add(door);
-    }
-  } else if (pat === 4) {
-    // Carbon Fibre Hood Panel
-    const cHood = new T.Mesh(new T.BoxGeometry(1.18, 0.018, 1.35), stripeMat);
-    cHood.position.set(0, 0.88, -1.26);
-    cHood.rotation.x = 0.1;
-    g.add(cHood);
-  }
-  return g;
+function buildLiveryOverlay() {
+  // Skin-tight livery patterns are rendered directly on BodyPaint via applyLiveryShader (zero floating overlay boxes!)
+  return new T.Group();
 }
 
 function buildAeroWing(wingIdx, modelIdx, aeroKit = 0) {
@@ -4395,6 +4399,8 @@ function buildCarRig(cfgRaw, isPlayerSlot = false) {
                 roughness: Math.max(0.18, fin.roughness),
                 envMapIntensity: fin.env * 0.95,
               });
+          const liveryAccent = cfg.paint === 1 || cfg.paint === 5 ? 0xf4f4f2 : 0xff4938;
+          applyLiveryShader(node.material, cfg.pattern || 0, liveryAccent);
           paintMats.push({
             mat: node.material,
             baseRough: node.material.roughness,
@@ -4408,6 +4414,8 @@ function buildCarRig(cfgRaw, isPlayerSlot = false) {
       const arch = buildArchetypeBody(cfg, isPlayerSlot);
       arch.traverse((node) => {
         if (node.isMesh && node.material && node.material.clearcoat > 0.01 && !node.material.transparent) {
+          const liveryAccent = cfg.paint === 1 || cfg.paint === 5 ? 0xf4f4f2 : 0xff4938;
+          applyLiveryShader(node.material, cfg.pattern || 0, liveryAccent);
           paintMats.push({
             mat: node.material,
             baseRough: node.material.roughness,
@@ -4517,9 +4525,9 @@ function buildCarRig(cfgRaw, isPlayerSlot = false) {
     }
 
     if (modelIdx === 2) {
-      for (const offset of [0.4, 0.54]) {
-        const ring = new T.Mesh(new T.TorusGeometry(0.04, 0.009, 8, 18), brakeMat);
-        ring.position.set(s * offset, 0.86, 2.11);
+      for (const offset of [0.36, 0.5]) {
+        const ring = new T.Mesh(new T.TorusGeometry(0.036, 0.008, 8, 18), brakeMat);
+        ring.position.set(s * offset, 0.81, 2.04);
         chassis.add(ring);
       }
     } else if (modelIdx === 0) {
@@ -5297,14 +5305,20 @@ export function draw(
             : wetSpray
               ? Math.min(1.0, Math.abs(c.v) / 82)
               : Math.min(1.0, (c.slip || 0.36) + (c.braking ? 0.32 : 0));
-          // Emit directly from rear 2 tyres on drift/wheelspin or all 4 wheels in heavy wet/snow/off-road!
+          // Emit directly from rear 2 tyres on drift/wheelspin or all 4 wheels in heavy wet/snow/off-road,
+          // inheriting vehicle forward world momentum + outward lateral drift slip velocity!
+          const spdWorld = Math.min(28, Math.abs(c.v) * 0.24);
+          const slipLat =
+            -Math.sign(driftYaw || c.dx || 0) * (driftingNow ? 1.4 + Math.abs(driftYaw) * 2.2 : 0.35);
+          const vxB = dirX * spdWorld + -dirZ * slipLat;
+          const vzB = dirZ * spdWorld + dirX * slipLat;
           const emitWheels = wetSpray || offDust ? [0, 1, 2, 3] : [2, 3];
           for (const wi of emitWheels) {
             if (emitWheels.length === 4 && Math.random() > 0.6) continue;
             const wObj = rig.wheels[wi];
             wObj.knuckle.getWorldPosition(_tmpWheelWorld);
             _tmpWheelWorld.y = _tmpWheelWorld.y - (wObj.tyreOuterR || 0.338) + 0.14;
-            spawnSmoke(_tmpWheelWorld, surf, smokeInt);
+            spawnSmoke(_tmpWheelWorld, surf, smokeInt, vxB, vzB);
           }
         }
       }
@@ -5436,9 +5450,9 @@ export function draw(
       desiredPos = desiredLook.clone().add(V(Math.sin(ang) * 2.25, 0.4 + showroomOrbitPitch * 0.7, -Math.cos(ang) * 2.25));
       desiredFov = 36;
     } else if (garageFocus === "booster") {
-      const ang = baseYaw + Math.PI - 0.32 + showroomOrbitYaw * 0.5;
-      desiredLook = point(player.d - 1.6, player.x, 0.58);
-      desiredPos = desiredLook.clone().add(V(Math.sin(ang) * 3.55, 0.62 + showroomOrbitPitch * 0.9, -Math.cos(ang) * 3.55));
+      const ang = baseYaw + Math.PI - 0.36 + showroomOrbitYaw * 0.5;
+      desiredLook = point(player.d - 1.55, player.x, 0.34);
+      desiredPos = desiredLook.clone().add(V(Math.sin(ang) * 4.25, 0.86 + showroomOrbitPitch * 0.9, -Math.cos(ang) * 4.25));
       desiredFov = 40;
     } else if (garageFocus === "circuit") {
       const ang = baseYaw + Math.PI + 0.25 + Math.sin(time * 0.15) * 0.12;
