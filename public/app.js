@@ -1476,6 +1476,10 @@ document.querySelectorAll("[data-station]").forEach((b) => {
     audio.setPrefs({ musicStation: b.dataset.station });
     audio.playUiClick();
     syncAudioUi();
+    const info = audio.getCurrentTrackInfo();
+    if (info) {
+      $("status").textContent = info.playing ? `Radio: ${info.stationName} · ${info.trackTitle}` : "Radio Off";
+    }
   };
 });
 $("opt-voice").onchange = (e) => {
@@ -2392,8 +2396,15 @@ $("sound").onclick = $("hud-sound").onclick = () => {
   syncAudioUi();
 };
 $("music").onclick = $("hud-music").onclick = () => {
-  audio.cycleMusic();
+  const res = audio.cycleMusic();
   syncAudioUi();
+  if (res?.track) {
+    if (mode === "race") {
+      showEventToast(res.track.stationName.toUpperCase() + " FM", res.track.trackTitle, 2.0);
+    } else {
+      $("status").textContent = res.track.playing ? `Radio: ${res.track.stationName} · ${res.track.trackTitle}` : "Radio Off";
+    }
+  }
 };
 
 // =========================================================================
@@ -3383,7 +3394,7 @@ function tickFrame(now) {
     ghostSample: ghostSampleNow,
   };
 
-  audio.update(playerCar, inRace && clock > 0 && !optionsOpen && !photoModeOpen, cars, track.length, activeWeather, timeScale);
+  audio.update(playerCar, inRace && clock > 0 && !optionsOpen && !photoModeOpen, cars, track.length, activeWeather, timeScale, activeTrackId);
   draw(inRace ? cars : [menuHeroCar], viewCarId, !inRace, now / 1000, activeTrackId, cameraMode, cineState);
   requestAnimationFrame(tickFrame);
 }
