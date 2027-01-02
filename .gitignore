@@ -6,3 +6,5 @@ public/race.js
 .DS_Store
 .taste-skill/
 shots/
+.raw-glb-backup/
+media-tmp/
