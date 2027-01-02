@@ -121,23 +121,44 @@ function shouldUseBloom() {
   return !!composer && (eff === "ultra" || eff === "cinematic" || photoState.active || studioStageActive);
 }
 
-function resize() {
-  const dpr = Math.min(devicePixelRatio, getDprCap());
+export function resizeViewport() {
+  const vv = window.visualViewport;
+  const w = Math.max(1, Math.round(vv ? vv.width : innerWidth));
+  const h = Math.max(1, Math.round(vv ? vv.height : innerHeight));
+  const dpr = Math.min(devicePixelRatio || 1, getDprCap());
   renderer.setPixelRatio(dpr);
-  renderer.setSize(innerWidth, innerHeight);
-  cam.aspect = innerWidth / innerHeight;
+  renderer.setSize(w, h, false);
+  renderer.domElement.style.width = `${w}px`;
+  renderer.domElement.style.height = `${h}px`;
+  cam.aspect = w / h;
   cam.updateProjectionMatrix();
   if (composer) {
     composer.setPixelRatio(dpr);
-    composer.setSize(innerWidth, innerHeight);
+    composer.setSize(w, h);
     if (bloomPass) {
-      bloomPass.resolution.set(Math.max(1, Math.floor(innerWidth * 0.5)), Math.max(1, Math.floor(innerHeight * 0.5)));
+      bloomPass.resolution.set(Math.max(1, Math.floor(w * 0.5)), Math.max(1, Math.floor(h * 0.5)));
     }
   }
 }
+const resize = resizeViewport;
 initPostProcessing();
-onresize = resize;
-resize();
+window.addEventListener("resize", resizeViewport, { passive: true });
+window.addEventListener("orientationchange", () => {
+  resizeViewport();
+  setTimeout(resizeViewport, 160);
+}, { passive: true });
+document.addEventListener("fullscreenchange", () => {
+  resizeViewport();
+  setTimeout(resizeViewport, 120);
+});
+document.addEventListener("webkitfullscreenchange", () => {
+  resizeViewport();
+  setTimeout(resizeViewport, 120);
+});
+if (window.visualViewport) {
+  window.visualViewport.addEventListener("resize", resizeViewport, { passive: true });
+}
+resizeViewport();
 
 // Lights (configured per season/circuit & weather)
 const hemiLight = new T.HemisphereLight(0xdff1ff, 0x3b4836, 1.38);

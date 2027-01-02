@@ -15,8 +15,10 @@
       name="description"
       content="Browser 3D simcade motorsport across 8 original circuits, 10 vehicle classes, 9 weather conditions, 9 dynamic cameras including 540-degree cockpit, 10 game modes, and authoritative Cloudflare multiplayer."
     />
-    <meta name="theme-color" content="#101114" />
+    <meta name="theme-color" content="#0b0c0f" />
+    <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
     <link rel="manifest" href="/manifest.webmanifest" />
+    <link rel="apple-touch-icon" href="/assets/icons/icon-192.png" />
     <link rel="stylesheet" href="/style.css" />
     <link
       rel="icon"
@@ -86,6 +88,12 @@
         </button>
         <button id="sound" type="button" class="btn-utility" aria-pressed="true">
           Sound On
+        </button>
+        <button id="btn-fullscreen" type="button" class="btn-utility btn-fs" aria-pressed="false" aria-label="Toggle Fullscreen" title="Toggle Fullscreen">
+          <svg class="fs-icon" width="15" height="15" viewBox="0 0 16 16" fill="none" aria-hidden="true">
+            <path d="M2 6V2h4M10 2h4v4M14 10v4h-4M6 14H2v-4" stroke="currentColor" stroke-width="1.6" stroke-linecap="square" />
+          </svg>
+          <span class="fs-label">Fullscreen</span>
         </button>
         <button id="open-options" type="button" class="btn-utility">
           Settings
@@ -892,6 +900,20 @@
             <label class="toggle-row"><input id="opt-rumble" type="checkbox" checked /><span>Gamepad Haptic Feedback</span></label>
             <label class="toggle-row"><input id="opt-hud-minimap" type="checkbox" checked /><span>Show Racing Minimap</span></label>
 
+            <div class="selector-block" id="opt-fullscreen-block">
+              <div class="selector-head">
+                <span class="micro-label">Display &amp; Android Fullscreen</span>
+                <span id="fullscreen-status-meta" class="mono-meta">Windowed</span>
+              </div>
+              <div class="inline-pair mt-6">
+                <button type="button" id="opt-fullscreen-btn" class="btn-secondary btn-compact" aria-pressed="false">Enter Fullscreen</button>
+              </div>
+              <label class="toggle-row mt-6">
+                <input id="opt-landscape-lock" type="checkbox" checked />
+                <span>Lock Landscape in Fullscreen (when supported)</span>
+              </label>
+            </div>
+
             <div class="selector-block">
               <div class="selector-head">
                 <span class="micro-label">Key Bindings (Click to Rebind)</span>
@@ -904,6 +926,32 @@
         <footer id="build-diag-meta" class="build-diag-bar" aria-label="Build and server diagnostics">
           TOP RACING 5.2 · PROJECT PRECISION · physics v5.2-pacejka-solid-world · net v5
         </footer>
+      </section>
+    </div>
+
+    <!-- IN-RACE PAUSE MENU MODAL -->
+    <div id="pause-backdrop" class="modal-backdrop" hidden>
+      <section id="pause-modal" role="dialog" aria-modal="true" aria-labelledby="pause-title">
+        <div class="panel-top">
+          <div>
+            <h2 id="pause-title">PAUSED</h2>
+            <p id="pause-sub" class="panel-sub">Race paused cleanly — adjust display, HUD or settings</p>
+          </div>
+          <button id="pause-resume" type="button" class="btn-primary btn-compact">Resume</button>
+        </div>
+        <div class="pause-actions-grid">
+          <button id="pause-fullscreen" type="button" class="btn-secondary btn-fs" aria-pressed="false">
+            <svg class="fs-icon" width="15" height="15" viewBox="0 0 16 16" fill="none" aria-hidden="true">
+              <path d="M2 6V2h4M10 2h4v4M14 10v4h-4M6 14H2v-4" stroke="currentColor" stroke-width="1.6" stroke-linecap="square" />
+            </svg>
+            <span class="fs-label">Enter Fullscreen</span>
+          </button>
+          <button id="pause-camera" type="button" class="btn-secondary">Switch Camera</button>
+          <button id="pause-options" type="button" class="btn-secondary">Settings</button>
+          <button id="pause-photo" type="button" class="btn-secondary">Photo Mode</button>
+          <button id="pause-restart" type="button" class="btn-secondary">Restart Race</button>
+          <button id="pause-quit" type="button" class="btn-utility">Exit to Paddock</button>
+        </div>
       </section>
     </div>
 
@@ -982,6 +1030,13 @@
         <button id="hud-music" type="button" class="btn-utility">Radio</button>
         <button id="hud-sound" type="button" class="btn-utility">Sound</button>
         <button id="hud-options" type="button" class="btn-utility">Settings</button>
+        <button id="hud-fullscreen" type="button" class="btn-utility btn-fs" aria-pressed="false" aria-label="Toggle Fullscreen" title="Fullscreen">
+          <svg class="fs-icon" width="15" height="15" viewBox="0 0 16 16" fill="none" aria-hidden="true">
+            <path d="M2 6V2h4M10 2h4v4M14 10v4h-4M6 14H2v-4" stroke="currentColor" stroke-width="1.6" stroke-linecap="square" />
+          </svg>
+          <span class="fs-label">Full</span>
+        </button>
+        <button id="hud-pause" type="button" class="btn-utility" aria-label="Pause Race" title="Pause [Esc]">Pause</button>
         <button id="quit" type="button" class="btn-utility">Paddock</button>
       </div>
 

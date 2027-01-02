@@ -52,6 +52,7 @@ let capturePhotoPng,
   draw,
   getPhotoState,
   getTrackMapPoints,
+  resizeViewport,
   setBrakingLineVisible,
   setCollisionDebug,
   setDriverPlate,
@@ -70,6 +71,7 @@ try {
     draw,
     getPhotoState,
     getTrackMapPoints,
+    resizeViewport,
     setBrakingLineVisible,
     setCollisionDebug,
     setDriverPlate,
@@ -258,6 +260,7 @@ const gameOpts = readJson("topracing_opts_v4", readJson("topracing_opts_v3", {
   handlingProfile: "simcade",
   devTelemetry: false,
   collisionDebug: false,
+  landscapeLock: true,
   tcs: "on",
   abs: "on",
   driftAssist: "on",
@@ -381,6 +384,7 @@ let ids = [];
 let prevFrame = 0;
 let online = false;
 let optionsOpen = false;
+let pauseOpen = false;
 let photoModeOpen = false;
 let photoHideUi = false;
 let photoPrevWeather = "clear";
@@ -1050,6 +1054,9 @@ function syncOptionsUi() {
   $("opt-rumble").checked = gameOpts.rumble !== false;
   $("opt-hud-minimap").checked = gameOpts.hudMinimap !== false;
 
+  if ($("opt-landscape-lock")) $("opt-landscape-lock").checked = gameOpts.landscapeLock !== false;
+  syncFullscreenUi();
+
   $("opt-shake").value = String(gameOpts.cameraShake);
   $("opt-shake-val").textContent = `${gameOpts.cameraShake}%`;
   $("opt-deadzone").value = String(gameOpts.deadzone);
@@ -1620,6 +1627,172 @@ function setOptionsOpen(open) {
   }
 }
 
+// =========================================================================
+// PHASE 03: ANDROID / BROWSER FULLSCREEN, LANDSCAPE LOCK, 100dvh & PAUSE MENU
+// =========================================================================
+
+function syncDynamicViewport() {
+  const vv = window.visualViewport;
+  const h = Math.max(240, Math.round(vv ? vv.height : window.innerHeight));
+  const w = Math.max(240, Math.round(vv ? vv.width : window.innerWidth));
+  document.documentElement.style.setProperty("--vvh", `${h}px`);
+  document.documentElement.style.setProperty("--vvw", `${w}px`);
+  resizeViewport?.();
+}
+
+window.addEventListener("resize", syncDynamicViewport, { passive: true });
+window.addEventListener("orientationchange", () => {
+  syncDynamicViewport();
+  setTimeout(syncDynamicViewport, 180);
+}, { passive: true });
+if (window.visualViewport) {
+  window.visualViewport.addEventListener("resize", syncDynamicViewport, { passive: true });
+}
+syncDynamicViewport();
+
+function isFullscreenSupported() {
+  const el = document.documentElement;
+  return Boolean(
+    (document.fullscreenEnabled || document.webkitFullscreenEnabled) &&
+      (el.requestFullscreen || el.webkitRequestFullscreen),
+  );
+}
+
+function isFullscreenActive() {
+  return Boolean(document.fullscreenElement || document.webkitFullscreenElement);
+}
+
+function isPwaStandalone() {
+  return Boolean(
+    window.matchMedia?.("(display-mode: fullscreen)").matches ||
+      window.matchMedia?.("(display-mode: standalone)").matches ||
+      navigator.standalone === true,
+  );
+}
+
+function syncFullscreenUi() {
+  const active = isFullscreenActive();
+  const supported = isFullscreenSupported();
+  const pwa = isPwaStandalone();
+
+  const updateBtn = (id, onLabel, offLabel) => {
+    const btn = $(id);
+    if (!btn) return;
+    btn.setAttribute("aria-pressed", String(active));
+    const lbl = btn.querySelector(".fs-label");
+    if (lbl) lbl.textContent = active ? onLabel : offLabel;
+    else btn.textContent = active ? onLabel : offLabel;
+  };
+  updateBtn("btn-fullscreen", "Exit Full", "Fullscreen");
+  updateBtn("hud-fullscreen", "Exit", "Full");
+  updateBtn("pause-fullscreen", "Exit Fullscreen", "Enter Fullscreen");
+  updateBtn("opt-fullscreen-btn", "Exit Fullscreen", supported ? "Enter Fullscreen" : "Fullscreen Unavailable");
+
+  const meta = $("fullscreen-status-meta");
+  if (meta) {
+    meta.textContent = active
+      ? "Browser Fullscreen Active"
+      : pwa
+        ? "Installed PWA Standalone"
+        : supported
+          ? "Windowed · Supported"
+          : "Unavailable (Use Add to Home Screen)";
+  }
+}
+
+async function toggleFullscreen() {
+  audio.playUiClick();
+  if (!isFullscreenSupported()) {
+    const msg = isPwaStandalone()
+      ? "Running in Installed PWA mode"
+      : "Fullscreen API unavailable in this browser — rotate to landscape or Add to Home Screen.";
+    $("status").textContent = msg;
+    if (mode === "race") showEventToast("FULLSCREEN FALLBACK", "Rotate device or Add to Home Screen", 2.8);
+    syncFullscreenUi();
+    return false;
+  }
+  try {
+    if (isFullscreenActive()) {
+      const exitFn = document.exitFullscreen || document.webkitExitFullscreen;
+      if (exitFn) await exitFn.call(document);
+      try { screen.orientation?.unlock?.(); } catch {}
+    } else {
+      const el = document.documentElement;
+      if (el.requestFullscreen) {
+        await el.requestFullscreen({ navigationUI: "hide" }).catch(() => el.requestFullscreen());
+      } else if (el.webkitRequestFullscreen) {
+        el.webkitRequestFullscreen();
+      }
+      if (gameOpts.landscapeLock !== false && screen.orientation?.lock) {
+        try { await screen.orientation.lock("landscape"); } catch {}
+      }
+    }
+  } catch (err) {
+    const note = "Fullscreen request blocked by browser — tap again or rotate to landscape.";
+    $("status").textContent = note;
+    if (mode === "race") showEventToast("FULLSCREEN", "Blocked by browser policy", 2.2);
+  }
+  syncFullscreenUi();
+  syncDynamicViewport();
+  return isFullscreenActive();
+}
+
+const onFullscreenChanged = () => {
+  if (!isFullscreenActive()) {
+    try { screen.orientation?.unlock?.(); } catch {}
+  }
+  clearAllInputs();
+  syncFullscreenUi();
+  syncDynamicViewport();
+};
+document.addEventListener("fullscreenchange", onFullscreenChanged);
+document.addEventListener("webkitfullscreenchange", onFullscreenChanged);
+document.addEventListener("fullscreenerror", () => {
+  $("status").textContent = "Browser declined fullscreen request.";
+  syncFullscreenUi();
+});
+
+function setPauseOpen(open) {
+  if (open && mode !== "race") return;
+  pauseOpen = !!open;
+  if ($("pause-backdrop")) $("pause-backdrop").hidden = !pauseOpen;
+  if (pauseOpen) {
+    clearAllInputs();
+    if ($("pause-restart")) $("pause-restart").hidden = online;
+    if ($("pause-photo")) $("pause-photo").hidden = online;
+    if ($("pause-sub")) {
+      $("pause-sub").textContent = online
+        ? "Online race remains live while menu is open"
+        : "Race paused cleanly — adjust display, HUD or settings";
+    }
+    syncFullscreenUi();
+  }
+}
+
+if ($("btn-fullscreen")) $("btn-fullscreen").onclick = () => toggleFullscreen();
+if ($("hud-fullscreen")) $("hud-fullscreen").onclick = () => toggleFullscreen();
+if ($("pause-fullscreen")) $("pause-fullscreen").onclick = () => toggleFullscreen();
+if ($("opt-fullscreen-btn")) $("opt-fullscreen-btn").onclick = () => toggleFullscreen();
+
+if ($("hud-pause")) $("hud-pause").onclick = () => { audio.playUiClick(); setPauseOpen(true); };
+if ($("pause-resume")) $("pause-resume").onclick = () => { audio.playUiClick(); setPauseOpen(false); };
+if ($("pause-backdrop")) $("pause-backdrop").onclick = (e) => { if (e.target === $("pause-backdrop")) setPauseOpen(false); };
+if ($("pause-camera")) $("pause-camera").onclick = () => { cycleCamera(); };
+if ($("pause-options")) $("pause-options").onclick = () => { audio.playUiClick(); setPauseOpen(false); setOptionsOpen(true); };
+if ($("pause-photo")) $("pause-photo").onclick = () => { setPauseOpen(false); togglePhotoMode(true); };
+if ($("pause-restart")) $("pause-restart").onclick = () => { audio.playUiClick(); setPauseOpen(false); startSolo(); };
+if ($("pause-quit")) $("pause-quit").onclick = () => { audio.playUiClick(); setPauseOpen(false); goHome(); };
+
+// Register safe network-first versioned Service Worker (never traps stale builds!)
+if (
+  "serviceWorker" in navigator &&
+  (location.protocol === "https:" || location.hostname === "127.0.0.1" || location.hostname === "localhost")
+) {
+  window.addEventListener("load", () => {
+    navigator.serviceWorker.register("/sw.js").catch(() => {});
+  });
+}
+
 $("open-options").onclick = $("hud-options").onclick = () => {
   audio.playUiClick();
   setOptionsOpen(true);
@@ -1702,6 +1875,7 @@ bindOptCheck("opt-auto-nitro", "autoNitro");
 bindOptCheck("opt-slowmo", "cineSlowMo");
 if ($("opt-telemetry")) bindOptCheck("opt-telemetry", "devTelemetry");
 if ($("opt-collision-debug")) bindOptCheck("opt-collision-debug", "collisionDebug");
+if ($("opt-landscape-lock")) bindOptCheck("opt-landscape-lock", "landscapeLock");
 bindOptCheck("opt-reduced-motion", "reducedMotion");
 bindOptCheck("opt-streaks", "speedStreaks");
 bindOptCheck("opt-colorblind", "colorIndependent");
@@ -1781,6 +1955,7 @@ function goHome(note = "") {
   seatConfigs = {};
   playerNames = {};
   playerNums = {};
+  setPauseOpen(false);
   setOptionsOpen(false);
   showView("menu");
   updateCareerPill();
@@ -2802,7 +2977,7 @@ if ($("skip-intro")) {
     skipRaceIntro();
   };
 }
-$("touch-pause").onclick = () => setOptionsOpen(!optionsOpen);
+if ($("touch-pause")) $("touch-pause").onclick = () => { audio.playUiClick(); setPauseOpen(!pauseOpen); };
 $("sound").onclick = $("hud-sound").onclick = () => {
   audio.toggleSfx();
   syncAudioUi();
@@ -2862,14 +3037,16 @@ onkeydown = (e) => {
   if (e.code === "Escape") {
     if (photoModeOpen) togglePhotoMode(false);
     else if (optionsOpen) setOptionsOpen(false);
+    else if (pauseOpen) setPauseOpen(false);
     else if (replayActive) {
       replayActive = false;
       cameraMode = "chase";
       renderPanel(true);
-    } else if (mode !== "menu") goHome();
+    } else if (mode === "race") setPauseOpen(true);
+    else if (mode !== "menu") goHome();
     return;
   }
-  if (optionsOpen) return;
+  if (optionsOpen || pauseOpen) return;
   if (e.code === keybinds.photo && !e.repeat && (mode === "race" || mode === "menu")) {
     e.preventDefault();
     togglePhotoMode();
@@ -3520,7 +3697,7 @@ function tickFrame(now) {
 
   // Solo Cinematic Slow-Mo & Event Toasts (never slows authoritative MP!)
   let reflexActive = false;
-  if (mode === "race" && !optionsOpen && !photoModeOpen && !online && clock > 0 && myCarNow && !myCarNow.time) {
+  if (mode === "race" && !optionsOpen && !pauseOpen && !photoModeOpen && !online && clock > 0 && myCarNow && !myCarNow.time) {
     takedownCooldown = Math.max(0, takedownCooldown - frameDt);
     toastTimer = Math.max(0, toastTimer - frameDt);
 
@@ -3593,7 +3770,7 @@ function tickFrame(now) {
 
   let ghostSampleNow = null;
 
-  if (mode === "race" && !optionsOpen && !photoModeOpen) {
+  if (mode === "race" && !optionsOpen && !pauseOpen && !photoModeOpen) {
     if (!online) {
       const scaledDt = frameDt * (clock < 0 ? 1.0 : timeScale);
       physicsState.clock = clock;
@@ -3750,7 +3927,7 @@ function tickFrame(now) {
     }
     prevPlayerPos = curPos;
 
-    if (!optionsOpen && !photoModeOpen) updateSkillChain(playerCar, frameDt);
+    if (!optionsOpen && !pauseOpen && !photoModeOpen) updateSkillChain(playerCar, frameDt);
 
     const letterboxOn =
       !gameOpts.reducedMotion &&
@@ -4001,7 +4178,7 @@ function tickFrame(now) {
     ghostSample: ghostSampleNow,
   };
 
-  audio.update(playerCar, inRace && clock > 0 && !optionsOpen && !photoModeOpen, cars, track.length, activeWeather, timeScale, activeTrackId);
+  audio.update(playerCar, inRace && clock > 0 && !optionsOpen && !pauseOpen && !photoModeOpen, cars, track.length, activeWeather, timeScale, activeTrackId);
   draw(inRace ? cars : [menuHeroCar], viewCarId, !inRace, now / 1000, activeTrackId, cameraMode, cineState);
   requestAnimationFrame(tickFrame);
 }
