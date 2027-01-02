@@ -2926,7 +2926,7 @@ export function setTrack(trackId = "nurburgring") {
 // 0=gt3, 1=765lt, 2=gtr, 3=jdm, 4=hypercar
 // =========================================================================
 
-const modelTemplates = { 0: null, 1: null, 2: null, 3: null, 4: null };
+const modelTemplates = { 0: null, 1: null, 2: null, 3: null, 4: null, 5: null, 6: null, 7: null, 8: null, 9: null };
 const liveryTextureCache = new Map();
 
 function buildRecoloredTexture(baseTex, targetHex, modelIdx) {
@@ -2934,9 +2934,9 @@ function buildRecoloredTexture(baseTex, targetHex, modelIdx) {
   const cacheKey = `${modelIdx}:${targetHex}`;
   if (liveryTextureCache.has(cacheKey)) return liveryTextureCache.get(cacheKey);
 
-  // Downsample to 512x512 for 4x faster upload & smooth 60-120 FPS garage swaps
-  const w = 512;
-  const h = 512;
+  // Smooth chroma-preserving 768x768 paint recoloring strictly on the separated BodyPaint primitive
+  const w = 768;
+  const h = 768;
   const c = document.createElement("canvas");
   c.width = w;
   c.height = h;
@@ -2954,30 +2954,38 @@ function buildRecoloredTexture(baseTex, targetHex, modelIdx) {
     const r = px[i];
     const g = px[i + 1];
     const b = px[i + 2];
-    const isBodyPaint =
-      modelIdx === 0
-        ? r > 135 && g > 135 && b > 135 && Math.max(r, g, b) - Math.min(r, g, b) < 38 // GT3 RS silver-white body
-        : modelIdx === 1
-          ? r > 88 && r > b * 1.45 && r - b > 34 // 765LT papaya mask
-          : modelIdx === 2
-            ? b > 86 && b > r * 1.28 && b - r > 28 // GT-R ice-blue mask
-            : modelIdx === 3
-              ? r > 125 && g > 110 && b < 105 && r + g > b * 2.9 // RX-7 yellow mask
-              : g > 72 && g > r * 1.18 && b > 58; // Valkyrie AMR emerald-teal mask
-    if (isBodyPaint) {
-      const lum =
-        modelIdx === 0
-          ? Math.min(1.18, (r + g + b) / 620)
-          : modelIdx === 3
-            ? Math.min(1.24, (0.5 * r + 0.45 * g + 0.05 * b) / 215)
-            : modelIdx === 2
-              ? Math.min(1.26, (0.14 * r + 0.38 * g + 0.48 * b) / 172)
-              : modelIdx === 4
-                ? Math.min(1.25, (0.15 * r + 0.55 * g + 0.3 * b) / 145)
-                : Math.min(1.28, (0.58 * r + 0.34 * g + 0.08 * b) / 178);
-      px[i] = Math.min(255, tR * lum);
-      px[i + 1] = Math.min(255, tG * lum);
-      px[i + 2] = Math.min(255, tB * lum);
+    const cmax = Math.max(r, g, b);
+    const cmin = Math.min(r, g, b);
+    const lumNorm = (0.299 * r + 0.587 * g + 0.114 * b) / 255;
+    // Soft knee mask avoids jagged pixel edges while preserving deep dark vents/seams and decals
+    let blend = 0;
+    if (modelIdx === 0) {
+      // GT3 RS: white/silver paint with dark vents & green racing stripes preserved softly
+      const neutral = 1 - Math.min(1, Math.max(0, (cmax - cmin - 18) / 42));
+      const bright = Math.min(1, Math.max(0, (lumNorm - 0.34) / 0.24));
+      blend = neutral * bright;
+    } else if (modelIdx === 1) {
+      // Vendetta V8: warm papaya mask with smooth edge rolloff
+      blend = Math.min(1, Math.max(0, (r - b - 18) / 46)) * Math.min(1, Math.max(0, (r - 65) / 55));
+    } else if (modelIdx === 2) {
+      // Raijin GTR: blue paint mask with smooth rolloff
+      blend = Math.min(1, Math.max(0, (b - r - 16) / 42)) * Math.min(1, Math.max(0, (b - 65) / 55));
+    } else if (modelIdx === 3) {
+      // Kitsune JDM: yellow paint mask with smooth rolloff
+      blend = Math.min(1, Math.max(0, ((r + g) * 0.5 - b - 24) / 55)) * Math.min(1, Math.max(0, (lumNorm - 0.26) / 0.26));
+    } else if (modelIdx === 4) {
+      // Voltara Hyper: emerald-teal paint mask with smooth rolloff
+      blend = Math.min(1, Math.max(0, (g - r - 10) / 36)) * Math.min(1, Math.max(0, (g - 55) / 50));
+    }
+    if (blend > 0.01) {
+      // Preserve ambient occlusion & panel shading smoothly across recolored coachwork
+      const shade = Math.min(1.18, Math.max(0.28, 0.32 + lumNorm * 0.96));
+      const nr = Math.min(255, tR * shade);
+      const ng = Math.min(255, tG * shade);
+      const nb = Math.min(255, tB * shade);
+      px[i] = r + (nr - r) * blend;
+      px[i + 1] = g + (ng - g) * blend;
+      px[i + 2] = b + (nb - b) * blend;
     }
   }
   ctx.putImageData(data, 0, 0);
@@ -2985,48 +2993,107 @@ function buildRecoloredTexture(baseTex, targetHex, modelIdx) {
   const tex = new T.CanvasTexture(c);
   tex.flipY = baseTex.flipY;
   tex.colorSpace = T.SRGBColorSpace;
-  tex.anisotropy = renderer.capabilities.getMaxAnisotropy();
+  tex.anisotropy = Math.min(8, renderer.capabilities.getMaxAnisotropy());
   liveryTextureCache.set(cacheKey, tex);
   return tex;
 }
 
-// 5 REAL DISTINCT GEOMETRIC 3D WHEEL DESIGNS (Center-Lock GT3, Volk 6-Spoke, Aero Turbofan, Twin-5, Rally 16-Fin)
-function buildWheelAssembly(rimHex, caliperHex, wheelStyle, isLeft, sharedDiscMat) {
+// Contoured rounded-shoulder tyre geometry + procedural rubber sidewall texture (zero glossy cylinder toys!)
+const tyreSidewallTex = (() => {
+  const c = document.createElement("canvas");
+  c.width = 256;
+  c.height = 256;
+  const ctx = c.getContext("2d");
+  ctx.fillStyle = "#16181e";
+  ctx.fillRect(0, 0, 256, 256);
+  // Subtle tread grooves across tread band & fine rubber micro-grain
+  for (let y = 0; y < 256; y += 8) {
+    ctx.fillStyle = y % 16 === 0 ? "#0e1014" : "#1c1f26";
+    ctx.fillRect(0, y, 256, 3);
+  }
+  for (let i = 0; i < 42; i++) {
+    ctx.fillStyle = i % 2 === 0 ? "rgba(255,255,255,0.035)" : "rgba(0,0,0,0.22)";
+    ctx.fillRect(i * 6, 0, 2, 256);
+  }
+  const tex = new T.CanvasTexture(c);
+  tex.wrapS = tex.wrapT = T.RepeatWrapping;
+  tex.repeat.set(4, 2);
+  tex.colorSpace = T.SRGBColorSpace;
+  return tex;
+})();
+
+const tyreGeoCache = new Map();
+function getContouredTyreGeometry(outerR = 0.338, width = 0.265) {
+  const key = `${outerR.toFixed(3)}:${width.toFixed(3)}`;
+  if (tyreGeoCache.has(key)) return tyreGeoCache.get(key);
+  const hw = width * 0.5;
+  const rimR = outerR * 0.675;
+  const shR = outerR * 0.945;
+  // Lathe profile revolves around Y; rotated Z=90deg to align with X axle
+  const pts = [
+    new T.Vector2(rimR, -hw * 0.88),
+    new T.Vector2(rimR + (outerR - rimR) * 0.45, -hw * 1.02),
+    new T.Vector2(shR, -hw * 0.98),
+    new T.Vector2(outerR, -hw * 0.80),
+    new T.Vector2(outerR, hw * 0.80),
+    new T.Vector2(shR, hw * 0.98),
+    new T.Vector2(rimR + (outerR - rimR) * 0.45, hw * 1.02),
+    new T.Vector2(rimR, hw * 0.88),
+  ];
+  const geo = new T.LatheGeometry(pts, 28);
+  geo.rotateZ(Math.PI / 2);
+  tyreGeoCache.set(key, geo);
+  return geo;
+}
+
+const sharedTireMat = new T.MeshStandardMaterial({
+  map: tyreSidewallTex,
+  color: 0x1b1e25,
+  roughness: 0.82,
+  metalness: 0.04,
+});
+const sharedSuspArmMat = new T.MeshStandardMaterial({
+  color: 0x2a303a,
+  roughness: 0.45,
+  metalness: 0.72,
+});
+
+// 5 REAL DISTINCT GEOMETRIC 3D WHEEL DESIGNS + Rounded Tyres + Rotating Discs + Stationary Calipers + Wishbones
+function buildWheelAssembly(rimHex, caliperHex, wheelStyle, isLeft, sharedDiscMat, outerR = 0.338) {
   const knuckle = new T.Group();
   const spinGroup = new T.Group();
   knuckle.add(spinGroup);
   const sideSign = isLeft ? -1 : 1;
+  const sc = outerR / 0.338;
 
-  const tire = new T.Mesh(
-    new T.CylinderGeometry(0.335, 0.335, 0.26, 24),
-    new T.MeshStandardMaterial({ color: 0x15171d, roughness: 0.86, metalness: 0.05 }),
-  );
-  tire.rotation.z = Math.PI / 2;
+  const tire = new T.Mesh(getContouredTyreGeometry(outerR, 0.268 * sc), sharedTireMat);
   tire.castShadow = true;
+  tire.receiveShadow = true;
   spinGroup.add(tire);
 
   const barrel = new T.Mesh(
-    new T.CylinderGeometry(0.232, 0.232, 0.16, 20),
-    new T.MeshStandardMaterial({ color: 0x181c23, roughness: 0.38, metalness: 0.78 }),
+    new T.CylinderGeometry(0.232 * sc, 0.232 * sc, 0.17 * sc, 22),
+    new T.MeshStandardMaterial({ color: 0x14171e, roughness: 0.36, metalness: 0.82 }),
   );
   barrel.rotation.z = Math.PI / 2;
-  barrel.position.x = -sideSign * 0.03;
+  barrel.position.x = -sideSign * 0.03 * sc;
   spinGroup.add(barrel);
 
-  const rimMat = new T.MeshStandardMaterial({ color: rimHex, roughness: 0.2, metalness: 0.88 });
+  const rimMat = new T.MeshStandardMaterial({ color: rimHex, roughness: 0.18, metalness: 0.9, envMapIntensity: 1.5 });
   const detailGroup = new T.Group();
+  detailGroup.scale.setScalar(sc);
   spinGroup.add(detailGroup);
-  // Simplified LOD1 wheel face visible beyond 44m on rivals
+  // Simplified LOD1 wheel face visible beyond 48m on rivals
   const lodDisc = new T.Mesh(
-    new T.CylinderGeometry(0.228, 0.228, 0.025, 14),
+    new T.CylinderGeometry(0.228 * sc, 0.228 * sc, 0.025, 14),
     new T.MeshStandardMaterial({ color: rimHex, roughness: 0.35, metalness: 0.72 }),
   );
   lodDisc.rotation.z = Math.PI / 2;
-  lodDisc.position.x = sideSign * 0.115;
+  lodDisc.position.x = sideSign * 0.115 * sc;
   lodDisc.visible = false;
   spinGroup.add(lodDisc);
 
-  const lip = new T.Mesh(new T.TorusGeometry(0.234, 0.018, 10, 24), rimMat);
+  const lip = new T.Mesh(new T.TorusGeometry(0.232, 0.017, 10, 26), rimMat);
   lip.rotation.y = Math.PI / 2;
   lip.position.x = sideSign * 0.122;
   detailGroup.add(lip);
@@ -3121,18 +3188,26 @@ function buildWheelAssembly(rimHex, caliperHex, wheelStyle, isLeft, sharedDiscMa
     detailGroup.add(hub);
   }
 
-  // Ventilated carbon-ceramic brake disc spins with wheel; caliper stays stationary on steering knuckle!
-  const disc = new T.Mesh(new T.CylinderGeometry(0.188, 0.188, 0.032, 20), sharedDiscMat);
+  // Ventilated carbon-ceramic brake disc spins with wheel; caliper & wishbone arms stay on upright!
+  const disc = new T.Mesh(new T.CylinderGeometry(0.188, 0.188, 0.03, 22), sharedDiscMat);
   disc.rotation.z = Math.PI / 2;
-  disc.position.x = sideSign * 0.065;
+  disc.position.x = sideSign * 0.064;
   detailGroup.add(disc);
 
   const caliper = new T.Mesh(
-    new T.BoxGeometry(0.078, 0.14, 0.084),
-    new T.MeshStandardMaterial({ color: caliperHex, roughness: 0.24, metalness: 0.52 }),
+    new T.BoxGeometry(0.076 * sc, 0.145 * sc, 0.084 * sc),
+    new T.MeshStandardMaterial({ color: caliperHex, roughness: 0.22, metalness: 0.56 }),
   );
-  caliper.position.set(sideSign * 0.075, 0.055, 0.13);
+  caliper.position.set(sideSign * 0.074 * sc, 0.052 * sc, 0.128 * sc);
   knuckle.add(caliper);
+
+  // Visible upper & lower suspension control arms linking knuckle upright inward into wheel well
+  for (const armY of [-0.08, 0.09]) {
+    const arm = new T.Mesh(new T.CylinderGeometry(0.014, 0.014, 0.26, 6), sharedSuspArmMat);
+    arm.rotation.z = Math.PI / 2;
+    arm.position.set(-sideSign * 0.14 * sc, armY * sc, 0);
+    knuckle.add(arm);
+  }
 
   return { knuckle, spinGroup, detailGroup, lodDisc };
 }
@@ -3446,11 +3521,17 @@ function buildCarRig(cfgRaw, isPlayerSlot = false) {
   const bodyHolder = new T.Group();
   chassis.add(bodyHolder);
   const paintMats = [];
+  const headLensMats = [];
+  const tailLensMats = [];
 
   function mountBodyMesh() {
     bodyHolder.clear();
     paintMats.length = 0;
+    headLensMats.length = 0;
+    tailLensMats.length = 0;
     const tpl = modelTemplates[modelIdx];
+    const usePhysical =
+      isPlayerSlot && graphicsQuality !== "battery" && graphicsQuality !== "low" && graphicsQuality !== "performance";
     if (tpl) {
       const clone = tpl.clone(true);
       clone.traverse((node) => {
@@ -3458,44 +3539,105 @@ function buildCarRig(cfgRaw, isPlayerSlot = false) {
         node.castShadow = true;
         node.receiveShadow = true;
         const srcMat = node.material;
-        const keepOriginal =
-          (modelIdx === 0 && cfg.paint === 0) ||
-          (modelIdx === 1 && cfg.paint === 1) ||
-          (modelIdx === 2 && cfg.paint === 2) ||
-          (modelIdx === 3 && cfg.paint === 3) ||
-          (modelIdx === 4 && cfg.paint === 7);
-        const recolored = keepOriginal
-          ? srcMat.map
-          : buildRecoloredTexture(srcMat.map, liv.hex, modelIdx);
-        // Reserve dual-lobe Clearcoat Physical shader for the player's hero car; use fast Standard PBR on rivals!
-        node.material =
-          isPlayerSlot && graphicsQuality !== "battery" && graphicsQuality !== "low" && graphicsQuality !== "performance"
+        const mName = (srcMat?.name || "").toLowerCase();
+
+        if (mName.includes("glass")) {
+          node.material = new T.MeshPhysicalMaterial({
+            color: 0x0b121c,
+            metalness: 0.14,
+            roughness: 0.05,
+            clearcoat: 1.0,
+            clearcoatRoughness: 0.04,
+            transparent: true,
+            opacity: modelIdx >= 5 ? 0.58 : 0.78,
+            envMapIntensity: 2.0,
+          });
+          node.castShadow = false;
+        } else if (mName.includes("carbon")) {
+          node.material = new T.MeshStandardMaterial({
+            map: carbonWeaveTex,
+            color: 0x262b34,
+            roughness: 0.44,
+            metalness: 0.28,
+            envMapIntensity: 0.8,
+          });
+        } else if (mName.includes("interior")) {
+          node.material = new T.MeshStandardMaterial({
+            color: 0x16181f,
+            roughness: 0.88,
+            metalness: 0.05,
+          });
+        } else if (mName.includes("chrome")) {
+          node.material = new T.MeshStandardMaterial({
+            color: 0xd8dfe8,
+            roughness: 0.15,
+            metalness: 0.94,
+            envMapIntensity: 1.8,
+          });
+        } else if (mName.includes("headlamp")) {
+          const hm = new T.MeshStandardMaterial({
+            color: 0xf4f8ff,
+            emissive: new T.Color(0xfff6e5),
+            emissiveIntensity: 1.4,
+            roughness: 0.08,
+            metalness: 0.12,
+          });
+          node.material = hm;
+          headLensMats.push(hm);
+        } else if (mName.includes("taillamp")) {
+          const tm = new T.MeshStandardMaterial({
+            color: 0x8a0c0c,
+            emissive: new T.Color(0xff1810),
+            emissiveIntensity: 0.85,
+            roughness: 0.12,
+            metalness: 0.12,
+          });
+          node.material = tm;
+          tailLensMats.push(tm);
+        } else {
+          // BodyPaint: dedicated clearcoat metallic automotive paint strictly on coachwork!
+          const isSplineCar = modelIdx >= 5;
+          const keepOriginal =
+            !isSplineCar &&
+            ((modelIdx === 0 && cfg.paint === 0) ||
+              (modelIdx === 1 && cfg.paint === 1) ||
+              (modelIdx === 2 && cfg.paint === 2) ||
+              (modelIdx === 3 && cfg.paint === 3) ||
+              (modelIdx === 4 && cfg.paint === 7));
+          const mapTex = isSplineCar
+            ? srcMat.map
+            : keepOriginal
+              ? srcMat.map
+              : buildRecoloredTexture(srcMat.map, liv.hex, modelIdx);
+          const tintCol = isSplineCar ? new T.Color(liv.hex) : new T.Color(0xffffff);
+          node.material = usePhysical
             ? new T.MeshPhysicalMaterial({
-                map: recolored || null,
+                map: mapTex || null,
                 normalMap: srcMat.normalMap || null,
                 roughnessMap: srcMat.roughnessMap || null,
                 metalnessMap: srcMat.metalnessMap || null,
-                color: new T.Color(0xffffff),
+                color: tintCol,
                 metalness: fin.metalness,
                 roughness: fin.roughness,
                 clearcoat: fin.clearcoat,
-                clearcoatRoughness: Math.max(0.15, fin.clearcoatRoughness),
-                envMapIntensity: fin.env * 0.74,
+                clearcoatRoughness: Math.max(0.06, fin.clearcoatRoughness),
+                envMapIntensity: fin.env * 1.15,
               })
             : new T.MeshStandardMaterial({
-                map: recolored || null,
+                map: mapTex || null,
                 roughnessMap: srcMat.roughnessMap || null,
-                color: new T.Color(0xffffff),
+                color: tintCol,
                 metalness: fin.metalness * 0.9,
-                roughness: Math.max(0.24, fin.roughness),
-                envMapIntensity: fin.env * 0.66,
+                roughness: Math.max(0.18, fin.roughness),
+                envMapIntensity: fin.env * 0.95,
               });
-        paintMats.push({
-          mat: node.material,
-          baseRough: node.material.roughness,
-          baseCoat: node.material.clearcoat || 0,
-          baseColor: node.material.color.clone(),
-        });
+          paintMats.push({
+            mat: node.material,
+            baseRough: node.material.roughness,
+            baseCoat: node.material.clearcoat || 0,
+            baseColor: node.material.color.clone(),
+          });
+        }
       });
       bodyHolder.add(clone);
     } else {
@@ -3554,11 +3696,12 @@ function buildCarRig(cfgRaw, isPlayerSlot = false) {
     { name: "RL", x: -hubSpecs.xR, y: hubSpecs.yR, z: hubSpecs.zR, front: false, left: true },
     { name: "RR", x: hubSpecs.xR, y: hubSpecs.yR, z: hubSpecs.zR, front: false, left: false },
   ];
+  const tyreOuterR = modelIdx === 7 ? 0.415 : 0.338;
   const wheels = wheelDefs.map((w) => {
-    const rig = buildWheelAssembly(rimCol, calCol, cfg.wheel, w.left, discMat);
+    const rig = buildWheelAssembly(rimCol, calCol, cfg.wheel, w.left, discMat, tyreOuterR);
     rig.knuckle.position.set(w.x, w.y, w.z);
     root.add(rig.knuckle);
-    return { ...w, ...rig };
+    return { ...w, ...rig, tyreOuterR };
   });
 
   // Working LED Headlights, Brake Lights, White Reverse Lights & Booster Plasma Jets!
@@ -3590,45 +3733,44 @@ function buildCarRig(cfgRaw, isPlayerSlot = false) {
 
   const flameMeshes = [];
   for (const s of [-1, 1]) {
-    // Models 0 (GT3 RS) and 4 (Valkyrie AMR) have sculpted glass projector headlights baked into the GLB
-    if (modelIdx !== 0 && modelIdx !== 4) {
-      const headBlade = new T.Mesh(new T.BoxGeometry(0.32, 0.038, 0.1), drlMat);
-      headBlade.position.set(s * 0.66, modelIdx === 2 ? 0.58 : 0.5, -2.08);
+    // Models 5-9 have molded 3D HeadlampLens & TaillampLens inside their GLBs; only add slim blades on 0-4 if missing
+    if (modelIdx >= 1 && modelIdx <= 3) {
+      const headBlade = new T.Mesh(new T.BoxGeometry(0.28, 0.032, 0.08), drlMat);
+      headBlade.position.set(s * 0.66, modelIdx === 2 ? 0.58 : 0.5, -2.06);
       headBlade.rotation.y = s * -0.24;
       chassis.add(headBlade);
     }
 
     if (modelIdx === 2) {
       for (const offset of [0.4, 0.54]) {
-        const ring = new T.Mesh(new T.TorusGeometry(0.042, 0.01, 8, 18), brakeMat);
-        ring.position.set(s * offset, 0.88, 2.125);
+        const ring = new T.Mesh(new T.TorusGeometry(0.04, 0.009, 8, 18), brakeMat);
+        ring.position.set(s * offset, 0.86, 2.11);
         chassis.add(ring);
       }
     } else if (modelIdx === 0) {
-      // GT3 RS flush recessed ruby LED tail blades
-      const gt3Tail = new T.Mesh(new T.BoxGeometry(0.3, 0.022, 0.024), brakeMat);
-      gt3Tail.position.set(s * 0.32, 0.7, 2.075);
-      gt3Tail.rotation.y = s * 0.2;
+      // Recessed ruby LED tail strip flush inside GT3 rear fascia
+      const gt3Tail = new T.Mesh(new T.BoxGeometry(0.26, 0.018, 0.02), brakeMat);
+      gt3Tail.position.set(s * 0.32, 0.7, 2.04);
+      gt3Tail.rotation.y = s * 0.16;
       chassis.add(gt3Tail);
     } else if (modelIdx === 3) {
-      const rxTail = new T.Mesh(new T.BoxGeometry(0.42, 0.04, 0.03), brakeMat);
-      rxTail.position.set(s * 0.44, 0.72, 2.08);
+      const rxTail = new T.Mesh(new T.BoxGeometry(0.38, 0.034, 0.024), brakeMat);
+      rxTail.position.set(s * 0.44, 0.72, 2.05);
       chassis.add(rxTail);
     } else if (modelIdx === 4) {
-      // Valkyrie AMR slim curved diffuser-lip LED strips
-      const valkTail = new T.Mesh(new T.BoxGeometry(0.24, 0.018, 0.024), brakeMat);
-      valkTail.position.set(s * 0.46, 0.59, 2.09);
+      const valkTail = new T.Mesh(new T.BoxGeometry(0.22, 0.016, 0.02), brakeMat);
+      valkTail.position.set(s * 0.46, 0.59, 2.06);
       valkTail.rotation.y = s * 0.22;
       chassis.add(valkTail);
-    } else {
-      const tailBlade = new T.Mesh(new T.BoxGeometry(0.34, 0.024, 0.03), brakeMat);
-      tailBlade.position.set(s * 0.5, 0.665, 2.12);
+    } else if (modelIdx === 1) {
+      const tailBlade = new T.Mesh(new T.BoxGeometry(0.32, 0.022, 0.024), brakeMat);
+      tailBlade.position.set(s * 0.5, 0.665, 2.09);
       tailBlade.rotation.y = s * 0.24;
       chassis.add(tailBlade);
     }
 
-    const revLamp = new T.Mesh(new T.BoxGeometry(0.14, 0.024, 0.024), revMat);
-    revLamp.position.set(s * 0.24, modelIdx === 7 ? 0.78 : 0.62, modelIdx === 3 ? 2.09 : 2.13);
+    const revLamp = new T.Mesh(new T.BoxGeometry(0.12, 0.02, 0.02), revMat);
+    revLamp.position.set(s * 0.22, modelIdx === 7 ? 0.78 : 0.60, modelIdx === 3 ? 2.06 : 2.10);
     chassis.add(revLamp);
 
     const exX = s * (modelIdx === 0 || modelIdx === 1 ? 0.18 : modelIdx === 4 ? 0.28 : 0.5);
@@ -3654,6 +3796,8 @@ function buildCarRig(cfgRaw, isPlayerSlot = false) {
     chassis,
     bodyHolder,
     paintMats,
+    headLensMats,
+    tailLensMats,
     wheels,
     discMat,
     brakeMat,
@@ -3748,11 +3892,16 @@ let trafficSedanLoading = false;
 const loader = new GLTFLoader();
 
 const PLAYABLE_CAR_SPECS = [
-  { url: "/assets/models/gt3.glb", len: 4.5 },
-  { url: "/assets/models/supercar.glb", len: 4.48 },
-  { url: "/assets/models/gtr.glb", len: 4.46 },
-  { url: "/assets/models/jdm.glb", len: 4.38 },
-  { url: "/assets/models/hypercar.glb", len: 4.54 },
+  { url: "/assets/models/gt3.glb", len: 4.5, preAligned: true },
+  { url: "/assets/models/supercar.glb", len: 4.48, preAligned: true },
+  { url: "/assets/models/gtr.glb", len: 4.46, preAligned: true },
+  { url: "/assets/models/jdm.glb", len: 4.38, preAligned: true },
+  { url: "/assets/models/hypercar.glb", len: 4.54, preAligned: true },
+  { url: "/assets/models/muscle.glb", len: 4.58, preAligned: true },
+  { url: "/assets/models/rally.glb", len: 4.18, preAligned: true },
+  { url: "/assets/models/suv.glb", len: 4.56, preAligned: true },
+  { url: "/assets/models/classic.glb", len: 4.36, preAligned: true },
+  { url: "/assets/models/concept.glb", len: 4.52, preAligned: true },
 ];
 
 function downsampleTexture(tex, maxDim, isColor = false) {
@@ -3779,18 +3928,20 @@ function downsampleTexture(tex, maxDim, isColor = false) {
   return out;
 }
 
-function normalizeForgeCarGlb(root, targetLen = 4.46, yLift = 0.04, maxColorDim = 1024, maxAuxDim = 512) {
+function normalizeForgeCarGlb(root, targetLen = 4.46, yLift = 0.04, maxColorDim = 1024, maxAuxDim = 512, preAligned = false) {
   const holder = new T.Group();
-  root.rotation.y = -Math.PI / 2;
-  root.updateMatrixWorld(true);
-  const box = new T.Box3().setFromObject(root);
-  const sz = box.getSize(new T.Vector3());
-  const scale = targetLen / Math.max(sz.x, sz.z, 0.001);
-  root.scale.setScalar(scale);
-  root.updateMatrixWorld(true);
-  const box2 = new T.Box3().setFromObject(root);
-  const ctr = box2.getCenter(new T.Vector3());
-  root.position.set(-ctr.x, -box2.min.y + yLift, -ctr.z);
+  if (!preAligned) {
+    root.rotation.y = -Math.PI / 2;
+    root.updateMatrixWorld(true);
+    const box = new T.Box3().setFromObject(root);
+    const sz = box.getSize(new T.Vector3());
+    const scale = targetLen / Math.max(sz.x, sz.z, 0.001);
+    root.scale.setScalar(scale);
+    root.updateMatrixWorld(true);
+    const box2 = new T.Box3().setFromObject(root);
+    const ctr = box2.getCenter(new T.Vector3());
+    root.position.set(-ctr.x, -box2.min.y + yLift, -ctr.z);
+  }
   root.traverse((n) => {
     if (!n.isMesh || !n.material) return;
     const m = n.material;
@@ -3811,7 +3962,7 @@ function ensureModelLoaded(modelIdx) {
   loader.load(
     spec.url,
     (gltf) => {
-      modelTemplates[modelIdx] = normalizeForgeCarGlb(gltf.scene, spec.len, 0.04, 1024, 512);
+      modelTemplates[modelIdx] = normalizeForgeCarGlb(gltf.scene, spec.len, 0.04, 1024, 512, !!spec.preAligned);
       for (const entry of slotPool) {
         if (entry.rig) entry.rig.mountBodyMesh();
       }
@@ -4234,8 +4385,17 @@ export function draw(
 
     rig.discMat.emissiveIntensity = (c.brakeHeat || 0) * 2.6;
     const hazardFlash = c.wipeout > 0 && Math.floor(time * 16) % 2 === 0;
-    if (c.braking || hazardFlash) rig.brakeMat.color.setRGB(3.4, 0.07, 0.04);
+    const brakeLit = c.braking || hazardFlash;
+    if (brakeLit) rig.brakeMat.color.setRGB(3.4, 0.07, 0.04);
     else rig.brakeMat.color.setRGB(0.52, 0.02, 0.03);
+    if (rig.tailLensMats && rig.tailLensMats.length) {
+      const tInt = brakeLit ? 3.6 : weatherMode === "night" || c.inTunnel ? 1.35 : 0.82;
+      for (let ti = 0; ti < rig.tailLensMats.length; ti++) rig.tailLensMats[ti].emissiveIntensity = tInt;
+    }
+    if (rig.headLensMats && rig.headLensMats.length) {
+      const hInt = weatherMode === "night" || weatherMode === "fog" || weatherMode === "rain" || c.inTunnel ? 2.6 : 1.15;
+      for (let hi = 0; hi < rig.headLensMats.length; hi++) rig.headLensMats[hi].emissiveIntensity = hInt;
+    }
     if (rig.revMat) {
       if (c.reversing) rig.revMat.color.setRGB(2.8, 2.9, 3.0);
       else rig.revMat.color.setRGB(0.18, 0.2, 0.24);
