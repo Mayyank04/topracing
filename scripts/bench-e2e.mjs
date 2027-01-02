@@ -381,7 +381,7 @@ async function main() {
     assertCheck("mobile_390_no_horizontal_overflow", mobileOverflow, "Horizontal overflow on 390x844");
 
     if (MODE === "full") {
-      // Multi-viewport layout checks (1440x900, 1280x800, 768x1024, 390x844, 360x800)
+      // Test all 5 viewports (1440x900, 1280x800, 768x1024, 390x844, 360x800)
       const viewports = [
         [1440, 900],
         [1280, 800],
@@ -397,8 +397,21 @@ async function main() {
         assertCheck(`viewport_${vw}x${vh}_overflow`, fits, `scrollWidth overflow at ${vw}x${vh}`);
       }
 
-      // Test Display Name sanitization & settings persistence across reload
+      // Fresh empty-localStorage onboarding & corrupted JSON resilience check
       await navigate(cdp, `${baseUrl}/`, 1440, 900);
+      await cdp.evalJs(`(() => {
+        localStorage.setItem("topracing_career_v2", "{broken-json");
+        localStorage.setItem("topracing_garage_v2", "[[bad");
+        localStorage.setItem("topracing_opts_v4", "not-json");
+        return true;
+      })()`);
+      await navigate(cdp, `${baseUrl}/`, 1440, 900);
+      const bootedClean = await cdp.evalJs(`!!document.getElementById("hero-car-title")?.textContent`);
+      assertCheck("corrupted_localstorage_recovery", bootedClean, "App must recover cleanly from corrupted localStorage");
+      await cdp.evalJs("localStorage.clear(); true");
+      await navigate(cdp, `${baseUrl}/`, 1440, 900);
+
+      // Test Display Name sanitization & persistence across reload
       await cdp.evalJs(`(() => {
         const el = document.getElementById("driver-name");
         if (el) { el.value = "<img src=x>Apex_04"; el.dispatchEvent(new Event("input", { bubbles: true })); }
@@ -408,10 +421,85 @@ async function main() {
       const savedName = await cdp.evalJs(`document.getElementById("driver-name")?.value || ""`);
       assertCheck("display_name_sanitized_persisted", !savedName.includes("<") && savedName.includes("Apex_04"), `Got: ${savedName}`);
 
+      // Test Garage preview / stat delta / apply / revert / presets + Career / Maps / Profile tabs
+      await cdp.evalJs(`document.getElementById("tab-garage")?.click(); true`);
+      await sleep(550);
+      await capturePng(cdp, "qa-garage-cars-1440x900.png");
+      await cdp.evalJs(`document.querySelector('[data-gsub="upgrades"]')?.click(); true`);
+      await sleep(350);
+      await cdp.evalJs(`document.querySelector('[data-eng="2"]')?.click(); true`);
+      await sleep(350);
+      const previewDeltaVisible = await cdp.evalJs(`!document.getElementById("garage-preview-bar")?.hidden`);
+      assertCheck("garage_preview_delta_bar", previewDeltaVisible, "Garage preview bar should appear on unsaved upgrade");
+      await capturePng(cdp, "qa-garage-upgrades-1440x900.png");
+      await cdp.evalJs(`document.getElementById("garage-apply")?.click(); true`);
+      await sleep(200);
+      const previewApplied = await cdp.evalJs(`document.getElementById("garage-preview-bar")?.hidden === true`);
+      assertCheck("garage_apply_persists", previewApplied, "Garage apply should commit changes and hide preview bar");
+
+      await cdp.evalJs(`document.getElementById("tab-career")?.click(); true`);
+      await sleep(400);
+      const careerCards = await cdp.evalJs(`document.querySelectorAll("#career-event-strip .career-card").length`);
+      assertCheck("career_12_events", careerCards === 12, `Expected 12 career events, got ${careerCards}`);
+      await capturePng(cdp, "qa-career-1440x900.png");
+
+      await cdp.evalJs(`document.getElementById("tab-maps")?.click(); true`);
+      await sleep(400);
+      await capturePng(cdp, "qa-maps-1440x900.png");
+
+      await cdp.evalJs(`document.getElementById("tab-profile")?.click(); true`);
+      await sleep(400);
+      const achCount = await cdp.evalJs(`document.querySelectorAll("#achievements-list .ach-badge").length`);
+      assertCheck("profile_16_achievements", achCount === 16, `Expected 16 achievements, got ${achCount}`);
+      await capturePng(cdp, "qa-profile-1440x900.png");
+
+      // Test Solo Photo Mode open, canvas export, and clean exit
+      await cdp.evalJs(`document.getElementById("open-photo")?.click(); true`);
+      await sleep(450);
+      const photoOpen = await cdp.evalJs(`!document.getElementById("photo-bar")?.hidden && document.getElementById("menu")?.hidden`);
+      assertCheck("solo_photo_mode_open", photoOpen, "Photo mode studio bar should open cleanly");
+      await capturePng(cdp, "qa-photo-mode-1440x900.png");
+      await cdp.evalJs(`document.getElementById("photo-exit")?.click(); true`);
+      await sleep(300);
+
+      // Test all 10 game modes cleanly via the Play dock
+      await cdp.evalJs(`document.getElementById("tab-race")?.click(); true`);
+      await sleep(250);
+      const modeTests = [
+        ["freeroam", "ROAM"],
+        ["timetrial", "SOLO"],
+        ["circuit", "P"],
+        ["sprint", "STAGE"],
+        ["drift", "PTS"],
+        ["checkpoint", "TIME LEFT"],
+        ["rally", "LAP"],
+        ["ghost", "SOLO"],
+        ["custom", "LAP"],
+      ];
+      for (const [mId, expectedToken] of modeTests) {
+        await cdp.evalJs(`document.querySelector('[data-mode="${mId}"]')?.click(); true`);
+        await sleep(120);
+        await cdp.evalJs(`document.getElementById("solo")?.click(); true`);
+        await sleep(450);
+        const hudSummary = await cdp.evalJs(`(() => {
+          const ids = ["position", "grid-total", "lap", "right-timing-lbl", "hud-cp"];
+          return ids.map(i => document.getElementById(i)?.textContent || "").join(" | ");
+        })()`);
+        assertCheck(`mode_${mId}_launch`, hudSummary.includes(expectedToken), `HUD=${hudSummary}`);
+        await cdp.evalJs(`document.getElementById("quit")?.click(); true`);
+        await sleep(250);
+      }
+      // Mode #10: Multiplayer tab navigation
+      await cdp.evalJs(`document.querySelector('[data-mode="multiplayer"]')?.click(); true`);
+      await sleep(200);
+      const mpTabShown = await cdp.evalJs(`!document.getElementById("view-multi")?.hidden`);
+      assertCheck("mode_multiplayer_tab", mpTabShown, "Multiplayer mode chip should open Multiplayer dock tab");
+
       // Test all 7 maps & key cameras in full mode
       const maps = ["nurburgring", "hakone", "tokyo", "bayside", "frozen", "derwent", "desert"];
       for (const m of maps) {
-        await navigate(cdp, `${baseUrl}/?qa=chase&track=${m}`, 1440, 900);
+        const wParam = m === "nurburgring" ? "&weather=rain" : "";
+        await navigate(cdp, `${baseUrl}/?qa=chase&track=${m}${wParam}`, 1440, 900);
         await sleep(550);
         const hudText = await cdp.evalJs(`document.getElementById("hud-track")?.textContent || ""`);
         assertCheck(`map_load_${m}`, hudText.length > 0, `HUD track text empty on ${m}`);
@@ -420,7 +508,7 @@ async function main() {
         }
       }
 
-      // Test Cockpit camera, Drift, Photo Mode
+      // Test Cockpit camera (540-deg steering wheel), Drift Action, and Classification Results
       await navigate(cdp, `${baseUrl}/?qa=cockpit&track=nurburgring`, 1440, 900);
       await sleep(600);
       await capturePng(cdp, "cam-cockpit-1440x900.png");
@@ -429,20 +517,33 @@ async function main() {
       await sleep(600);
       await capturePng(cdp, "action-drift-1440x900.png");
 
-      // Test Multiplayer room create & join between two real WebSocket clients through local.js
-      const wsCreate = new WebSocket(`ws://127.0.0.1:${PORT}/room/E2E99?create`);
-      const id0 = await new Promise((res, rej) => {
-        wsCreate.once("message", (d) => res(JSON.parse(String(d)).id));
+      await navigate(cdp, `${baseUrl}/?qa=results&track=nurburgring`, 1440, 900);
+      await sleep(650);
+      await capturePng(cdp, "qa-results-1440x900.png");
+
+      // Test Mobile Race HUD at 390x844
+      await navigate(cdp, `${baseUrl}/?qa=chase&track=bayside`, 390, 844);
+      await sleep(550);
+      await capturePng(cdp, "vp-race-390x844.png");
+      const mobRaceOverflow = await cdp.evalJs("document.documentElement.scrollWidth <= window.innerWidth + 2");
+      assertCheck("mobile_390_race_overflow", mobRaceOverflow, "Horizontal overflow on mobile race 390x844");
+
+      // Test Multiplayer room create & join + POST /matchmake through local.js
+      const mmRes = await (await fetch(`${baseUrl}/matchmake`, { method: "POST" })).json();
+      assertCheck("mp_matchmake_http", mmRes.ok && /^[A-Z0-9]{5}$/.test(mmRes.code), JSON.stringify(mmRes));
+      const wsCreate = new WebSocket(`ws://127.0.0.1:${PORT}/room/E2E99?create=1`);
+      const p0 = await new Promise((res, rej) => {
+        wsCreate.once("message", (d) => res(JSON.parse(String(d))));
         wsCreate.once("error", rej);
       });
       const wsJoin = new WebSocket(`ws://127.0.0.1:${PORT}/room/E2E99`);
-      const id1 = await new Promise((res, rej) => {
-        wsJoin.once("message", (d) => res(JSON.parse(String(d)).id));
+      const p1 = await new Promise((res, rej) => {
+        wsJoin.once("message", (d) => res(JSON.parse(String(d))));
         wsJoin.once("error", rej);
       });
       wsCreate.close();
       wsJoin.close();
-      assertCheck("mp_create_and_join", id0 === 0 && id1 === 1, `Seats: ${id0}, ${id1}`);
+      assertCheck("mp_create_and_join", p0.id === 0 && p1.id === 1 && !!p0.reconnectToken, `Seats: ${p0.id}, ${p1.id}`);
     }
 
     report.consoleErrors = cdp.consoleErrors;

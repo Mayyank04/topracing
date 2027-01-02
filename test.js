@@ -427,3 +427,38 @@ test("worker handles /health (7 tracks), /matchmake CORS, and topracing.cv WS or
   assert.equal(isAllowedOrigin("https://www.topracing.cv", workerOrigin), true);
   assert.equal(isAllowedOrigin("https://untrusted.example.com", workerOrigin), false);
 });
+
+test("Phase 07 modes: Sprint point-to-point finish, Free Roam endless off-road, and Ghost interpolation", () => {
+  const track = TRACKS.hakone;
+  // Sprint finishes cleanly at 94% of track length without requiring 3 laps
+  const sprinter = { ...grid(0, false, { model: 1 }), d: track.length * 0.935, x: 0, v: 55, nextCp: 3 };
+  step([sprinter], { 0: 1 }, 0.5, 42.0, "hakone", { sprint: true, laps: 1 });
+  assert.ok(sprinter.time > 0, "Sprint race must record finish time at 94% distance");
+
+  // Free Roam never triggers finish or off-road forced reset even past 3 full laps
+  const roamer = { ...grid(0, false, { model: 7 }), d: track.length * 3.2, x: 26, v: 42 };
+  step([roamer], { 0: 1 }, 0.25, 190.0, "hakone", { freeRoam: true });
+  assert.equal(roamer.time, 0, "Free Roam must never end the session automatically");
+  assert.ok(roamer.x > 20, "Free Roam must preserve off-road exploration coordinates");
+
+  // Verify app.js exposes all 10 game modes, 12 career events, 16 achievements, and online Photo Mode lock
+  const appSrc = readFileSync("public/app.js", "utf8");
+  for (const modeId of [
+    "freeroam",
+    "timetrial",
+    "circuit",
+    "sprint",
+    "drift",
+    "checkpoint",
+    "rally",
+    "multiplayer",
+    "ghost",
+    "custom",
+  ]) {
+    assert.ok(appSrc.includes(`${modeId}:`), `app.js must define mode ${modeId}`);
+  }
+  const careerMatches = appSrc.match(/id:\s*"c\d+"/g) || [];
+  assert.equal(careerMatches.length, 12, "Career ladder must define 12 progressive events");
+  assert.ok(appSrc.includes("Photo Mode is disabled in online multiplayer"), "Photo Mode must stay locked in online multiplayer");
+  assert.ok(appSrc.includes("sampleGhostAt("), "Ghost Race must use interpolated Ghost sampling");
+});
