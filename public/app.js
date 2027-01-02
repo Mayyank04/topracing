@@ -270,6 +270,10 @@ const gameOpts = readJson("topracing_opts_v4", readJson("topracing_opts_v3", {
   hudMinimap: true,
 }));
 gameOpts.weather = normalizeWeather(gameOpts.weather);
+if (gameOpts.graphics === "battery") gameOpts.graphics = "performance";
+if (!["performance", "low", "medium", "high", "ultra", "cinematic", "auto"].includes(gameOpts.graphics)) {
+  gameOpts.graphics = "ultra";
+}
 gameOpts.textSize = [92, 100, 114].includes(Number(gameOpts.textSize)) ? Number(gameOpts.textSize) : 100;
 gameOpts.cameraShake = clampNum(gameOpts.cameraShake, 0, 100, 75);
 gameOpts.deadzone = clampNum(gameOpts.deadzone, 2, 25, 7);

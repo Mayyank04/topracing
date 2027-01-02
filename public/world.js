@@ -71,15 +71,17 @@ function detectAutoGraphicsQuality() {
 function getDprCap() {
   const q = graphicsQuality === "auto" ? detectAutoGraphicsQuality() : graphicsQuality;
   const base =
-    q === "battery"
-      ? 0.75
-      : q === "low" || q === "performance"
-        ? 0.85
+    q === "performance"
+      ? 0.78
+      : q === "low"
+        ? 0.88
         : q === "medium"
           ? 1.0
           : q === "high"
             ? 1.15
-            : 1.35;
+            : q === "cinematic"
+              ? 1.5
+              : 1.35;
   return Math.max(0.7, base * adaptiveDprScale);
 }
 
@@ -113,7 +115,7 @@ function initPostProcessing() {
 
 function shouldUseBloom() {
   const eff = graphicsQuality === "auto" ? detectAutoGraphicsQuality() : graphicsQuality;
-  return !!composer && (eff === "ultra" || photoState.active || studioStageActive);
+  return !!composer && (eff === "ultra" || eff === "cinematic" || photoState.active || studioStageActive);
 }
 
 function resize() {
@@ -1213,6 +1215,7 @@ let roadMeshRef = null;
 let plazaMeshRefs = [];
 let brakingLineMesh = null;
 let festivalFlags = [];
+let canopyShadowMeshes = [];
 let startLightMeshes = [];
 let paddockSpots = [];
 let spatialGrid = new Map();
@@ -1223,6 +1226,7 @@ let chunkLoaded = [];
 let pendingChunkQueue = [];
 let chunkBuilderFn = null;
 let activeTrackTerrainParams = null;
+let activeTerrainGrid = null;
 const windUniform = { value: 0 };
 
 function isNearAnyPlaza(wx, wz, margin = 6.0) {
@@ -1312,6 +1316,29 @@ function evalTerrainHeight(wx, wz) {
   return plazaBlend > 0 ? y * (1 - plazaBlend) + plazaElev * plazaBlend : y;
 }
 
+function sampleTerrainMeshHeight(wx, wz) {
+  const g = activeTerrainGrid;
+  if (!g) return evalTerrainHeight(wx, wz);
+  const gx = ((wx - g.minX) / g.tSize) * g.segs;
+  const gz = ((wz - g.minZ) / g.tSize) * g.segs;
+  if (gx < 0 || gz < 0 || gx >= g.segs || gz >= g.segs) return evalTerrainHeight(wx, wz);
+  const ix = Math.floor(gx);
+  const iz = Math.floor(gz);
+  const fx = gx - ix;
+  const fz = gz - iz;
+  const stride = g.segs + 1;
+  const h = g.heights;
+  const y00 = h[iz * stride + ix];
+  const y10 = h[iz * stride + ix + 1];
+  const y01 = h[(iz + 1) * stride + ix];
+  const y11 = h[(iz + 1) * stride + ix + 1];
+  // Exact barycentric interpolation matching PlaneGeometry's (0,1)-(1,0) diagonal split
+  if (fx + fz <= 1) {
+    return y00 + fx * (y10 - y00) + fz * (y01 - y00);
+  }
+  return y11 + (1 - fx) * (y01 - y11) + (1 - fz) * (y10 - y11);
+}
+
 function groundHeightAtWorld(wx, wz, track, projOverride = null) {
   const net = activeTrackNet || compileTrackNetwork(track);
   const proj = projOverride || projectWorldToTrack(net, wx, wz);
@@ -1321,7 +1348,7 @@ function groundHeightAtWorld(wx, wz, track, projOverride = null) {
   if (Math.abs(proj.x) <= rH + 1.5 || onBridge(track, proj.d) || inTunnel(track, proj.d)) {
     return roadY;
   }
-  const terrY = evalTerrainHeight(wx, wz);
+  const terrY = Math.max(evalTerrainHeight(wx, wz), sampleTerrainMeshHeight(wx, wz)) + 0.02;
   const blend = smoothstep(rH + 1.5, rH + 14.0, Math.abs(proj.x));
   return roadY * (1 - blend) + terrY * blend;
 }
@@ -1337,7 +1364,7 @@ export function groundHeightAt(d, x) {
   if (Math.abs(x) <= rh + 1.5 || onBridge(track, d) || inTunnel(track, d)) {
     return roadY;
   }
-  const terrY = evalTerrainHeight(wx, wz);
+  const terrY = Math.max(evalTerrainHeight(wx, wz), sampleTerrainMeshHeight(wx, wz)) + 0.02;
   const blend = smoothstep(rh + 1.5, rh + 14.0, Math.abs(x));
   return roadY * (1 - blend) + terrY * blend;
 }
@@ -2097,20 +2124,39 @@ export function setBrakingLineVisible(visible) {
 }
 
 export function setGraphicsQuality(quality = "ultra") {
-  const mapOld = { performance: "low" };
+  const mapOld = { battery: "performance" };
   const norm = mapOld[quality] || quality;
-  graphicsQuality = ["battery", "low", "medium", "high", "ultra", "auto"].includes(norm)
+  graphicsQuality = ["performance", "low", "medium", "high", "ultra", "cinematic", "auto"].includes(norm)
     ? norm
     : "ultra";
   const eff = graphicsQuality === "auto" ? detectAutoGraphicsQuality() : graphicsQuality;
-  sunLight.castShadow = eff !== "battery" && eff !== "low";
-  const shMap = eff === "ultra" ? 1536 : eff === "high" ? 1024 : 512;
-  if (sunLight.shadow.mapSize.x !== shMap) {
-    sunLight.shadow.mapSize.set(shMap, shMap);
+  const tiers = {
+    performance: { shadows: false, map: 512, frustum: 42, soft: false, canopyShadows: false },
+    low: { shadows: true, map: 512, frustum: 42, soft: false, canopyShadows: false },
+    medium: { shadows: true, map: 1024, frustum: 38, soft: false, canopyShadows: false },
+    high: { shadows: true, map: 1024, frustum: 36, soft: true, canopyShadows: false },
+    ultra: { shadows: true, map: 1536, frustum: 34, soft: true, canopyShadows: true },
+    cinematic: { shadows: true, map: 2048, frustum: 30, soft: true, canopyShadows: true },
+  };
+  const tier = tiers[eff] || tiers.ultra;
+  sunLight.castShadow = tier.shadows;
+  const wantType = tier.soft ? T.PCFSoftShadowMap : T.PCFShadowMap;
+  const typeChanged = renderer.shadowMap.type !== wantType;
+  if (typeChanged) renderer.shadowMap.type = wantType;
+  sunLight.shadow.camera.left = -tier.frustum;
+  sunLight.shadow.camera.right = tier.frustum;
+  sunLight.shadow.camera.top = tier.frustum;
+  sunLight.shadow.camera.bottom = -tier.frustum;
+  sunLight.shadow.camera.updateProjectionMatrix();
+  if (sunLight.shadow.mapSize.x !== tier.map || typeChanged) {
+    sunLight.shadow.mapSize.set(tier.map, tier.map);
     if (sunLight.shadow.map) {
       sunLight.shadow.map.dispose();
       sunLight.shadow.map = null;
     }
+  }
+  for (let ci = 0; ci < canopyShadowMeshes.length; ci++) {
+    canopyShadowMeshes[ci].castShadow = tier.canopyShadows;
   }
   resize();
 }
@@ -2563,6 +2609,7 @@ export function setTrack(trackId = "nurburgring") {
   plazaMeshRefs = [];
   brakingLineMesh = null;
   festivalFlags = [];
+  canopyShadowMeshes = [];
   startLightMeshes = [];
   paddockSpots = [];
   chunkGroups = Array.from({ length: WORLD_CHUNKS }, () => {
@@ -2644,19 +2691,29 @@ export function setTrack(trackId = "nurburgring") {
   };
   {
     const tSize = 3000;
-    const segs = 148;
+    const segs = 192;
     const tGeo = new T.PlaneGeometry(tSize, tSize, segs, segs);
     tGeo.rotateX(-Math.PI / 2);
     const posAttr = tGeo.attributes.position;
     const vCount = posAttr.count;
+    const heights = new Float32Array(vCount);
 
     for (let i = 0; i < vCount; i++) {
       const wx = posAttr.getX(i) + cx;
       const wz = posAttr.getZ(i) + cz;
+      const wy = evalTerrainHeight(wx, wz);
       posAttr.setX(i, wx);
       posAttr.setZ(i, wz);
-      posAttr.setY(i, evalTerrainHeight(wx, wz));
+      posAttr.setY(i, wy);
+      heights[i] = wy;
     }
+    activeTerrainGrid = {
+      heights,
+      segs,
+      tSize,
+      minX: cx - tSize * 0.5,
+      minZ: cz - tSize * 0.5,
+    };
 
     tGeo.computeVertexNormals();
     const normAttr = tGeo.attributes.normal;
@@ -3873,11 +3930,13 @@ export function setTrack(trackId = "nurburgring") {
       }
     }
 
-    const addInst = (geo, mat, mats, cols, castSh = false) => {
+    const effQ = graphicsQuality === "auto" ? detectAutoGraphicsQuality() : graphicsQuality;
+    const canopySh = effQ === "ultra" || effQ === "cinematic";
+    const addInst = (geo, mat, mats, cols, castSh = false, isCanopy = false) => {
       if (!mats.length) return;
       const im = new T.InstancedMesh(geo, mat, mats.length);
-      im.castShadow = castSh;
-      im.receiveShadow = !castSh;
+      im.castShadow = isCanopy ? canopySh : castSh;
+      im.receiveShadow = !castSh && !isCanopy;
       mats.forEach((mtx, idx) => {
         im.setMatrixAt(idx, mtx);
         if (cols) im.setColorAt(idx, cols[idx]);
@@ -3886,15 +3945,16 @@ export function setTrack(trackId = "nurburgring") {
       im.updateMatrix();
       im.matrixAutoUpdate = false;
       cg.add(im);
+      if (isCanopy) canopyShadowMeshes.push(im);
     };
 
     addInst(sharedRock, rockMatShared, rockMatrices, rockColors, false);
-    addInst(branchingBroadleaf.woodGeo, barkMatShared, broadWoodM, null, true);
-    addInst(branchingBroadleaf.crownGeo, fMatPrimary, broadCrownM, broadCrownC, true);
-    addInst(branchingBroadleaf.woodGeo, barkMatShared, accentWoodM, null, false);
-    addInst(branchingBroadleaf.crownGeo, fMatAccent, accentCrownM, accentCrownC, false);
-    addInst(branchingConifer.woodGeo, barkMatShared, coniferWoodM, null, true);
-    addInst(branchingConifer.crownGeo, fMatConifer, coniferCrownM, coniferCrownC, true);
+    addInst(branchingBroadleaf.woodGeo, barkMatShared, broadWoodM, null, true, true);
+    addInst(branchingBroadleaf.crownGeo, fMatPrimary, broadCrownM, broadCrownC, true, true);
+    addInst(branchingBroadleaf.woodGeo, barkMatShared, accentWoodM, null, true, true);
+    addInst(branchingBroadleaf.crownGeo, fMatAccent, accentCrownM, accentCrownC, true, true);
+    addInst(branchingConifer.woodGeo, barkMatShared, coniferWoodM, null, true, true);
+    addInst(branchingConifer.crownGeo, fMatConifer, coniferCrownM, coniferCrownC, true, true);
     addInst(branchingBushGeo, fMatAccent, bushM, bushC, false);
     addInst(sharedFoliagePlane, gMatShared, grassMatrices, grassColors, false);
   };
@@ -4301,7 +4361,21 @@ function buildWheelAssembly(rimHex, caliperHex, wheelStyle, isLeft, sharedDiscMa
     knuckle.add(arm);
   }
 
-  return { knuckle, spinGroup, detailGroup, lodDisc };
+  // Dedicated per-wheel tyre contact patch AO decal (grounds each tyre onto tarmac!)
+  const contactAo = new T.Mesh(
+    new T.PlaneGeometry(0.46 * sc, 0.64 * sc),
+    new T.MeshBasicMaterial({
+      map: contactShadowTex,
+      transparent: true,
+      opacity: 0.52,
+      depthWrite: false,
+    }),
+  );
+  contactAo.rotation.x = -Math.PI / 2;
+  contactAo.position.y = -outerR + 0.018;
+  knuckle.add(contactAo);
+
+  return { knuckle, spinGroup, detailGroup, lodDisc, contactAo };
 }
 
 function applyLiveryShader(mat, pat, accentHex) {
@@ -4727,7 +4801,7 @@ function buildCarRig(cfgRaw, isPlayerSlot = false) {
     flameCoreMat,
     flameMeshes,
     mountBodyMesh,
-    wheelAngle: 0,
+    wheelAngles: [0, 0, 0, 0],
     stanceOffset,
     cfgKey: `${encodeCarConfig(cfg)}:${isPlayerSlot ? 1 : 0}`,
   };
@@ -5399,23 +5473,28 @@ export function draw(
     rig.chassis.rotation.x = -renderPitch;
     rig.chassis.rotation.z = renderRoll + kerbRoll + wipeRoll + revRock;
 
-    const wheelSpinSpeed = menu && garageFocus === "wheels" ? 4.5 : (c.v || 0) / 0.345;
-    rig.wheelAngle -= wheelSpinSpeed * vfxDt;
     const camDistToCar = cam.position.distanceTo(pos);
     const useLod1 = !menu && c.id !== myId && camDistToCar > 44;
     for (let wi = 0; wi < rig.wheels.length; wi++) {
       const w = rig.wheels[wi];
-      w.spinGroup.rotation.x = rig.wheelAngle;
-      w.knuckle.position.y = w.y + (c.susp ? c.susp[wi] || 0 : 0);
+      const suspY = c.susp ? c.susp[wi] || 0 : 0;
+      const wOmega =
+        menu && garageFocus === "wheels"
+          ? 13.0
+          : c.wheelSpin && Number.isFinite(c.wheelSpin[wi])
+            ? c.wheelSpin[wi]
+            : (c.v || 0) / (w.tyreOuterR || 0.34);
+      rig.wheelAngles[wi] -= wOmega * vfxDt;
+      w.spinGroup.rotation.x = rig.wheelAngles[wi];
+      w.knuckle.position.y = w.y + suspY;
+      if (w.contactAo) w.contactAo.position.y = -(w.tyreOuterR || 0.34) - suspY + 0.018;
       if (w.detailGroup && w.lodDisc) {
         w.detailGroup.visible = !useLod1;
         w.lodDisc.visible = useLod1;
       }
       if (w.front) {
-        w.knuckle.rotation.y =
-          menu && garageFocus === "wheels"
-            ? 0
-            : -(c.steerAngle || 0) + driftYaw * 0.65;
+        // True Ackermann front steering angle (zero synthetic yaw offset!)
+        w.knuckle.rotation.y = menu && garageFocus === "wheels" ? 0 : -(c.steerAngle || 0);
       }
     }
 
@@ -5489,13 +5568,14 @@ export function draw(
       }
     }
 
-    // True 4-Wheel World-Space Contact-Patch VFX (aligned skid marks, tyre smoke, dust, snow & wet spray!)
+    // True 4-Wheel World-Space Slip-Gated Contact-Patch VFX (zero smoke on gripped turns!)
     const carWorldSpd = Math.hypot(c.vx || 0, c.vz || 0);
-    if (!menu && carWorldSpd > 6.5 && rig.wheels && rig.wheels.length === 4) {
+    if (!menu && carWorldSpd > 3.2 && rig.wheels && rig.wheels.length === 4) {
       const wSlip = c.wheelSlip || [0, 0, 0, 0];
       const maxRearSlip = Math.max(wSlip[2] || 0, wSlip[3] || 0);
-      const driftingNow = !!c.drifting || maxRearSlip > 0.17 || c.wipeout > 0.1;
-      const skidding = driftingNow || (c.braking && carWorldSpd > 26 && (wSlip[0] || 0) > 0.14);
+      const maxAnySlip = Math.max(wSlip[0] || 0, wSlip[1] || 0, maxRearSlip);
+      const driftingNow = maxRearSlip > 0.17 || (!!c.drifting && maxRearSlip > 0.13) || c.wipeout > 0.1;
+      const skidding = driftingNow || (c.braking && carWorldSpd > 24 && maxAnySlip > 0.17);
       const wetSpray = isWet && !c.inTunnel && carWorldSpd > 16;
       const snowSpray = isSnowNow && carWorldSpd > 24;
       const offDust = c.onVerge && carWorldSpd > 14;
@@ -5503,15 +5583,15 @@ export function draw(
       if (skidding || wetSpray || snowSpray || offDust) {
         rig.root.updateMatrixWorld(true);
         const travelYaw =
-          carWorldSpd > 2.5 ? Math.atan2(c.vx || 0, -(c.vz || 0)) : heading;
+          carWorldSpd > 2.2 ? Math.atan2(c.vx || 0, -(c.vz || 0)) : heading;
         const dirX = Math.sin(travelYaw);
         const dirZ = -Math.cos(travelYaw);
 
-        // Stamp world-space skid-mark ribbons ONLY beneath genuinely slipping tyres!
+        // Stamp world-space dual skid-mark ribbons strictly beneath genuinely slipping tyres (> 0.17 slip)!
         if (skidding && !c.onVerge) {
-          const skidIndices = c.braking && carWorldSpd > 30 ? [0, 1, 2, 3] : [2, 3];
+          const skidIndices = c.braking && carWorldSpd > 28 ? [0, 1, 2, 3] : [2, 3];
           for (const wi of skidIndices) {
-            if (!c.wipeout && (wSlip[wi] || 0) < 0.16 && !c.drifting) continue;
+            if (!c.wipeout && (wSlip[wi] || 0) < 0.17) continue;
             const wObj = rig.wheels[wi];
             wObj.knuckle.getWorldPosition(_tmpWheelWorld);
             _tmpWheelWorld.y = Math.max(pos.y, _tmpWheelWorld.y - (wObj.tyreOuterR || 0.338));
@@ -5519,8 +5599,8 @@ export function draw(
           }
         }
 
-        const lowQ = graphicsQuality === "battery" || graphicsQuality === "low" || graphicsQuality === "performance";
-        const particleRate = driftingNow ? (lowQ ? 0.45 : 0.92) : lowQ ? 0.22 : 0.62;
+        const lowQ = graphicsQuality === "low" || graphicsQuality === "performance";
+        const particleRate = driftingNow ? (lowQ ? 0.45 : 0.92) : lowQ ? 0.22 : 0.58;
         if (Math.random() < particleRate) {
           const surf =
             wetSpray && !driftingNow
@@ -5531,10 +5611,10 @@ export function draw(
                   ? "gravel"
                   : "asphalt";
           const smokeInt = driftingNow
-            ? Math.min(1.15, 0.56 + Math.abs(driftYaw) * 0.95 + maxRearSlip * 0.35)
+            ? Math.min(1.15, 0.52 + Math.abs(driftYaw) * 0.95 + maxRearSlip * 0.38)
             : wetSpray
               ? Math.min(1.0, carWorldSpd / 82)
-              : Math.min(1.0, maxRearSlip + (c.braking ? 0.32 : 0));
+              : Math.min(1.0, maxRearSlip + (c.braking ? 0.28 : 0));
           const spdWorld = Math.min(28, carWorldSpd * 0.24);
           const slipLat =
             -Math.sign(driftYaw || c.dx || 0) * (driftingNow ? 1.4 + Math.abs(driftYaw) * 2.2 : 0.35);
@@ -5542,6 +5622,7 @@ export function draw(
           const vzB = dirZ * spdWorld + dirX * slipLat;
           const emitWheels = wetSpray || offDust ? [0, 1, 2, 3] : [2, 3];
           for (const wi of emitWheels) {
+            if (surf === "asphalt" && !c.wipeout && (wSlip[wi] || 0) < 0.17) continue;
             if (emitWheels.length === 4 && Math.random() > 0.6) continue;
             const wObj = rig.wheels[wi];
             wObj.knuckle.getWorldPosition(_tmpWheelWorld);
@@ -5605,7 +5686,8 @@ export function draw(
       const nextChunk = pendingChunkQueue.shift();
       if (nextChunk !== undefined && !chunkLoaded[nextChunk]) chunkBuilderFn(nextChunk);
     }
-    const maxSectorSpan = graphicsQuality === "battery" || graphicsQuality === "low" ? 2 : 3;
+    const effSpanQ = graphicsQuality === "auto" ? detectAutoGraphicsQuality() : graphicsQuality;
+    const maxSectorSpan = effSpanQ === "cinematic" ? 4 : effSpanQ === "performance" || effSpanQ === "low" ? 2 : 3;
     let activeChunks = 0;
     for (let ci = 0; ci < WORLD_CHUNKS; ci++) {
       const diff = Math.abs(ci - curChunk);
@@ -5854,43 +5936,52 @@ export function draw(
 
       const speedPull = reducedMotion
         ? 0
-        : (Math.abs(player.v) / 100) * 0.72 +
-          (player.boost ? 0.62 : 0) -
-          (player.braking ? 0.48 : 0) +
-          tdCam * 1.1;
-      const impactShake = (player.collided || 0) > 0.2 ? player.collided * 0.08 : 0;
-      const shake =
-        (impactShake + (player.onCurb ? 0.018 : player.boost ? 0.01 : Math.max(0, Math.abs(player.v) - 72) * 0.00035)) *
-        shakeScale *
-        Math.sin(time * 58);
+        : Math.min(0.48, (Math.abs(player.v) / 100) * 0.45) +
+          (player.boost ? 0.35 : 0) -
+          (player.braking ? 0.28 : 0) +
+          tdCam * 0.9;
+      // Grounded Forza/GT7 chase camera: ZERO synthetic sinusoidal vibration on smooth tarmac!
+      // Physical impulse shake ONLY on curbs, rough off-road surfaces, or collisions.
+      const impactShake = (player.collided || 0) > 0.15 ? player.collided * 0.075 : 0;
+      const surfaceRumble =
+        player.onCurb && Math.abs(player.v) > 8
+          ? 0.015
+          : player.onVerge && Math.abs(player.v) > 10
+            ? 0.012
+            : 0;
+      const shake = (impactShake + surfaceRumble) * shakeScale * Math.sin(time * 54);
 
-      const baseDist = isFar ? 7.1 : isClose ? 4.25 : 5.35;
-      const baseH = isFar ? 2.45 : isClose ? 1.44 : 1.72;
+      const baseDist = isFar ? 6.65 : isClose ? 4.05 : 4.78;
+      const baseH = isFar ? 2.18 : isClose ? 1.26 : 1.42;
       const distBack = baseDist + speedPull;
       const fwdX = Math.sin(camHeadingSmooth);
       const fwdZ = -Math.cos(camHeadingSmooth);
       const rightX = Math.cos(camHeadingSmooth);
       const rightZ = Math.sin(camHeadingSmooth);
 
-      const latKick = -tdDir * 2.2 * tdCam + shake * 0.5;
+      const latKick = -tdDir * 2.1 * tdCam + shake * 0.45;
       desiredPos.set(
         playerPos.x - fwdX * distBack + rightX * latKick,
-        playerPos.y + baseH - camPitchSmooth * 1.8 - tdCam * 0.34 + shake,
+        playerPos.y + baseH - camPitchSmooth * 1.65 - tdCam * 0.30 + shake,
         playerPos.z - fwdZ * distBack + rightZ * latKick,
       );
       // Terrain collision clamp: camera never clips underground on steep hills or embankments!
-      const camGroundY = evalTerrainHeight(desiredPos.x, desiredPos.z);
+      const camGroundY = Math.max(evalTerrainHeight(desiredPos.x, desiredPos.z), sampleTerrainMeshHeight(desiredPos.x, desiredPos.z));
       if (desiredPos.y < camGroundY + 0.72) desiredPos.y = camGroundY + 0.72;
 
-      const lookAhead = isFar ? 13.5 : isClose ? 9.0 : 10.8;
+      const lookAhead = isFar ? 13.0 : isClose ? 9.0 : 10.6;
       desiredLook.set(
-        playerPos.x + fwdX * lookAhead + rightX * (tdDir * 1.8 * tdCam),
-        playerPos.y + (isFar ? 1.08 : isClose ? 0.86 : 0.96) - camPitchSmooth * 1.2,
-        playerPos.z + fwdZ * lookAhead + rightZ * (tdDir * 1.8 * tdCam),
+        playerPos.x + fwdX * lookAhead + rightX * (tdDir * 1.6 * tdCam),
+        playerPos.y + (isFar ? 1.0 : isClose ? 0.78 : 0.84) - camPitchSmooth * 1.05,
+        playerPos.z + fwdZ * lookAhead + rightZ * (tdDir * 1.6 * tdCam),
       );
-      applyRollZ = reducedMotion ? -roadBank * 0.25 : camRollSmooth;
-      const baseFov = isFar ? 58 : isClose ? 52 : 55;
-      desiredFov = baseFov + (reducedMotion ? 0 : (Math.abs(player.v) / 100) * 11 + (player.boost ? 6.5 : 0) - tdCam * 4.5);
+      applyRollZ = reducedMotion ? -roadBank * 0.22 : camRollSmooth;
+      const baseFov = isFar ? 55 : isClose ? 48 : 50;
+      desiredFov =
+        baseFov +
+        (reducedMotion
+          ? 0
+          : Math.min(1, Math.abs(player.v) / 85) * 5.0 + (player.boost ? 3.0 : 0) - tdCam * 4.0);
     }
 
     if (camBlendTimer > 0 && cameraMode !== "cockpit" && cameraMode !== "bumper") {
