@@ -622,6 +622,20 @@ select:focus-visible {
   min-width: 0;
 }
 
+#rivals-picker {
+  flex: 2.35;
+}
+
+#rivals-picker button {
+  font-size: 11px;
+  padding: 0 2px;
+}
+
+#boost-rule-toggle {
+  flex: 1;
+  white-space: nowrap;
+}
+
 /* SEGMENTED CONTROLS & SELECTS */
 .segmented {
   display: grid;
@@ -701,10 +715,11 @@ select:focus-visible {
 .career-strip {
   display: grid;
   grid-template-columns: repeat(4, minmax(0, 1fr));
-  gap: 8px;
-  max-height: 142px;
+  gap: 6px;
+  max-height: 172px;
   overflow-y: auto;
   padding-right: 4px;
+  padding-bottom: 4px;
 }
 
 .career-card {
@@ -1036,16 +1051,22 @@ select:focus-visible {
 .ach-grid {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
+  grid-auto-rows: max-content;
+  align-content: start;
   gap: 5px;
-  max-height: 112px;
+  max-height: 126px;
   overflow-y: auto;
 }
 
 .ach-pill {
-  padding: 4px 7px;
+  min-height: 26px;
+  display: flex;
+  align-items: center;
+  padding: 4px 8px;
   border: 1px solid var(--border-line);
   background: var(--surface-raised);
   font-size: 12px;
+  line-height: 1.2;
   color: var(--ink-titanium);
   white-space: nowrap;
   overflow: hidden;
@@ -1683,10 +1704,10 @@ select:focus-visible {
     display: flex;
   }
   .hud-minimap-wrap {
-    bottom: 130px;
+    bottom: 162px;
   }
   .hud-telemetry {
-    bottom: 130px;
+    bottom: 162px;
     width: 210px;
   }
 }
@@ -1826,7 +1847,7 @@ body.reduced-motion *::after {
   }
   #stage-hero {
     left: 12px;
-    top: 104px;
+    top: 108px;
   }
   #orbit-hint {
     display: none;
@@ -1835,13 +1856,25 @@ body.reduced-motion *::after {
     left: 12px;
     right: 12px;
     bottom: max(10px, env(safe-area-inset-bottom));
-    max-height: 56vh;
+    max-height: 54vh;
     overflow-y: auto;
   }
   .dock-header {
-    flex-wrap: wrap;
-    padding: 6px 10px;
+    flex-direction: column;
+    align-items: stretch;
+    padding: 8px 10px;
     gap: 8px;
+    min-height: auto;
+  }
+  .dock-tabs {
+    width: 100%;
+    overflow-x: auto;
+    flex-wrap: nowrap;
+    -webkit-overflow-scrolling: touch;
+  }
+  .dock-cta {
+    width: 100%;
+    justify-content: center;
   }
   .dock-meta-strip {
     display: none;
@@ -1866,9 +1899,123 @@ body.reduced-motion *::after {
   }
 }
 
+@media (max-width: 640px) {
+  #topbar {
+    gap: 6px;
+  }
+  .top-actions {
+    width: 100%;
+    justify-content: flex-start;
+    flex-wrap: nowrap;
+    overflow-x: auto;
+    gap: 4px;
+  }
+  .top-actions .btn-utility {
+    min-height: 30px;
+    padding: 0 7px;
+    font-size: 11px;
+    white-space: nowrap;
+  }
+  #stage-hero {
+    top: 94px;
+  }
+  #stage-hero h1 {
+    font-size: 28px;
+  }
+  .hero-meta {
+    font-size: 11px;
+  }
+  #menu {
+    max-height: 50vh;
+  }
+  .hud-top-left {
+    top: max(10px, env(safe-area-inset-top));
+    left: 10px;
+    min-width: 132px;
+    padding: 6px 10px;
+  }
+  .hud-pos {
+    font-size: 26px;
+  }
+  .hud-top-right {
+    top: max(10px, env(safe-area-inset-top));
+    right: 10px;
+    gap: 4px;
+  }
+  #cam-btn,
+  #hud-photo,
+  #hud-music,
+  #hud-options {
+    display: none;
+  }
+  .hud-skill-feed {
+    top: 128px;
+    font-size: 11.5px;
+    padding: 4px 10px;
+  }
+  .hud-minimap-wrap {
+    left: 10px;
+    bottom: 186px;
+    width: 104px;
+    padding: 4px;
+  }
+  #minimap {
+    width: 94px;
+    height: 94px;
+  }
+  .hud-telemetry {
+    right: 10px;
+    bottom: 186px;
+    width: 186px;
+    padding: 7px 10px;
+  }
+  .speed-val {
+    font-size: 30px;
+  }
+  .gear-box {
+    width: 32px;
+    height: 32px;
+    font-size: 22px;
+  }
+  .touch-steer-pad {
+    width: 122px;
+    height: 58px;
+    padding: 0 10px;
+  }
+  .steer-knob {
+    width: 38px;
+    height: 38px;
+  }
+  .touch-group {
+    max-width: 204px;
+    gap: 4px;
+  }
+  .touch-group button {
+    min-width: 54px;
+    min-height: 44px;
+    padding: 0 6px;
+    font-size: 11px;
+  }
+  .touch-gas {
+    min-width: 64px !important;
+    min-height: 54px !important;
+  }
+  .touch-brake {
+    min-width: 60px !important;
+    min-height: 54px !important;
+  }
+}
+
 @media (max-width: 480px) {
   #driver-name {
-    width: 112px;
+    width: 110px;
+    min-height: 32px;
+    font-size: 12px;
+  }
+  #driver-num {
+    min-height: 32px;
+    width: 36px;
+    font-size: 13px;
   }
   .career-pill {
     display: none;
@@ -1879,8 +2026,11 @@ body.reduced-motion *::after {
   .ledger-4 {
     grid-template-columns: 1fr;
   }
-  .top-actions .btn-utility {
-    padding: 0 8px;
-    font-size: 12px;
+  #rivals-picker {
+    flex: 2.35;
+  }
+  .segmented-4 button {
+    font-size: 11px;
+    padding: 0 2px;
   }
 }

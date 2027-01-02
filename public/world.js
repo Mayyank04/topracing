@@ -3956,44 +3956,48 @@ const cockpitWiper = new T.Group();
   const redAccent = new T.MeshBasicMaterial({ color: 0xff4938 });
   const cyanAccent = new T.MeshBasicMaterial({ color: 0x55dfff });
 
-  // Dashboard cowl + digital telemetry screen
+  // Dashboard cowl + digital telemetry screen (positioned cleanly above steering wheel rim)
   const cowl = new T.Mesh(new T.BoxGeometry(1.55, 0.24, 0.46), alcantara);
-  cowl.position.set(0, -0.34, -0.68);
+  cowl.position.set(0, -0.35, -0.68);
   cockpitGroup.add(cowl);
-  const screen = new T.Mesh(new T.PlaneGeometry(0.32, 0.12), new T.MeshBasicMaterial({ map: dashTex }));
-  screen.position.set(0, -0.19, -0.58);
-  screen.rotation.x = -0.18;
+  const binnacle = new T.Mesh(new T.BoxGeometry(0.36, 0.145, 0.06), carbon);
+  binnacle.position.set(0, -0.125, -0.6);
+  binnacle.rotation.x = -0.14;
+  cockpitGroup.add(binnacle);
+  const screen = new T.Mesh(new T.PlaneGeometry(0.33, 0.125), new T.MeshBasicMaterial({ map: dashTex }));
+  screen.position.set(0, -0.125, -0.568);
+  screen.rotation.x = -0.14;
   cockpitGroup.add(screen);
 
   // Subtle left & right A-pillars + top rollbar framing the sightline
   for (const s of [-1, 1]) {
-    const pillar = new T.Mesh(new T.BoxGeometry(0.055, 0.92, 0.08), alcantara);
-    pillar.position.set(s * 0.72, 0.12, -0.58);
+    const pillar = new T.Mesh(new T.BoxGeometry(0.052, 0.94, 0.08), alcantara);
+    pillar.position.set(s * 0.78, 0.12, -0.56);
     pillar.rotation.z = s * 0.18;
     cockpitGroup.add(pillar);
   }
-  const topBar = new T.Mesh(new T.CylinderGeometry(0.022, 0.022, 1.48, 8), carbon);
+  const topBar = new T.Mesh(new T.CylinderGeometry(0.022, 0.022, 1.56, 8), carbon);
   topBar.rotation.z = Math.PI / 2;
   topBar.position.set(0, 0.49, -0.52);
   cockpitGroup.add(topBar);
 
-  // 540-degree GT3 Carbon Butterfly Steering Wheel
-  cockpitWheel.position.set(0, -0.25, -0.44);
+  // 540-degree GT3 Carbon Butterfly Steering Wheel (clear sightline to digital dash!)
+  cockpitWheel.position.set(0, -0.305, -0.44);
   cockpitWheel.rotation.x = -0.16;
-  const rimRing = new T.Mesh(new T.TorusGeometry(0.155, 0.017, 10, 28), alcantara);
+  const rimRing = new T.Mesh(new T.TorusGeometry(0.145, 0.016, 10, 28), alcantara);
   cockpitWheel.add(rimRing);
-  const topStripe = new T.Mesh(new T.BoxGeometry(0.022, 0.036, 0.038), redAccent);
-  topStripe.position.set(0, 0.155, 0);
+  const topStripe = new T.Mesh(new T.BoxGeometry(0.02, 0.032, 0.036), redAccent);
+  topStripe.position.set(0, 0.145, 0);
   cockpitWheel.add(topStripe);
-  const plate = new T.Mesh(new T.BoxGeometry(0.24, 0.11, 0.022), carbon);
+  const plate = new T.Mesh(new T.BoxGeometry(0.21, 0.068, 0.02), carbon);
   cockpitWheel.add(plate);
-  for (const bx of [-0.07, 0.07]) {
-    const btn = new T.Mesh(new T.CylinderGeometry(0.012, 0.012, 0.028, 8), bx < 0 ? redAccent : cyanAccent);
+  for (const bx of [-0.068, 0.068]) {
+    const btn = new T.Mesh(new T.CylinderGeometry(0.011, 0.011, 0.026, 8), bx < 0 ? redAccent : cyanAccent);
     btn.rotation.x = Math.PI / 2;
-    btn.position.set(bx, 0.02, 0.008);
+    btn.position.set(bx, 0.012, 0.008);
     cockpitWheel.add(btn);
   }
-  const hubBoss = new T.Mesh(new T.CylinderGeometry(0.034, 0.034, 0.04, 14), metal);
+  const hubBoss = new T.Mesh(new T.CylinderGeometry(0.03, 0.03, 0.036, 14), metal);
   hubBoss.rotation.x = Math.PI / 2;
   cockpitWheel.add(hubBoss);
   cockpitGroup.add(cockpitWheel);
@@ -4182,7 +4186,8 @@ export function draw(
 
     const slotId = Math.max(0, Math.min(GRID_SIZE - 1, c.id % GRID_SIZE));
     const rig = ensureVehicle(slotId, c.cfg ?? c.livery ?? c.id, c.id === myId);
-    rig.root.visible = true;
+    // Hide player's exterior shell in first-person cockpit camera so the dedicated 3D cockpit rig never clips
+    rig.root.visible = !(!menu && c.id === myId && cameraMode === "cockpit");
 
     const pos = pointOnGround(c.d, c.x, wipeHop);
     const driftYaw = c.yawOffset || c.driftAngle || 0;
