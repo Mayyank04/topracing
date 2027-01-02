@@ -18,7 +18,7 @@ const DURATION_SEC = Number(process.env.SOAK_SECONDS || "1800"); // True 30 minu
 const SAMPLE_INTERVAL_SEC = Number(process.env.SAMPLE_SECONDS || "60");
 const CYCLE_INTERVAL_SEC = Number(process.env.CYCLE_SECONDS || "90");
 const OUT_DIR =
-  "/Users/mayankgautam/.gemini/antigravity/brain/1037514c-0be7-424f-b620-b76244135a48/media/v4";
+  "/Users/mayankgautam/.gemini/antigravity/brain/1037514c-0be7-424f-b620-b76244135a48/media/v5";
 fs.mkdirSync(OUT_DIR, { recursive: true });
 
 const TRACKS = ["hakone", "nurburgring", "tokyo", "bayside", "frozen", "derwent", "desert", "drift_arena"];
@@ -129,10 +129,14 @@ async function main() {
     listeners.push((m) => { if (m.method === "Page.loadEventFired") loaded = true; });
     await send("Page.navigate", { url: `http://127.0.0.1:${PORT}/` });
     for (let i = 0; i < 200 && !loaded; i++) await sleep(50);
-    await evalJs(`localStorage.setItem('topracing_career_v1', JSON.stringify({
-      credits: 500000, xp: 60000, level: 28, ownedCars: [0,1,2,3,4,5,6,7,8,9],
-      completedEvents: [], achievements: [], carMastery: {}
-    }));`);
+    await evalJs(`(() => {
+      const data = JSON.stringify({
+        credits: 500000, xp: 60000, level: 28, wins: 12, races: 20, bestLaps: {},
+        ownedCars: [0,1,2,3,4,5,6,7,8,9], completedEvents: [], achievements: [], carMastery: {}
+      });
+      localStorage.setItem('topracing_career_v1', data);
+      localStorage.setItem('topracing_career_v2', data);
+    })();`);
 
     // Single persistent page load for the ENTIRE 30-minute soak!
     loaded = false;
@@ -169,7 +173,7 @@ async function main() {
     const minutes = [];
 
     console.log(
-      `=== TOP RACING 4.0 — GENUINE ${Math.round(DURATION_SEC / 60)}-MINUTE SINGLE-CONTEXT WEBGL2 SOAK STARTED (${new Date().toISOString()}) ===`,
+      `=== TOP RACING 5.0 (APEX DYNAMICS) — GENUINE ${Math.round(DURATION_SEC / 60)}-MINUTE SINGLE-CONTEXT WEBGL2 SOAK STARTED (${new Date().toISOString()}) ===`,
     );
 
     // Hold W + periodic drift/boost input pulses during live non-qaAutoDrive cycles
@@ -205,7 +209,8 @@ async function main() {
           document.getElementById('tab-garage')?.click();
           const mBtns = [...document.querySelectorAll('#model-picker button')];
           if (mBtns[${curModel}]) mBtns[${curModel}].click();
-          document.getElementById('tab-play')?.click();
+          document.getElementById('garage-apply')?.click();
+          document.getElementById('tab-race')?.click();
           const ws = document.getElementById('weather-select');
           if (ws) { ws.value = '${curWeather}'; ws.dispatchEvent(new Event('change')); }
           document.querySelector('[data-mode="${curTrack === "drift_arena" ? "drift" : "circuit"}"]')?.click();

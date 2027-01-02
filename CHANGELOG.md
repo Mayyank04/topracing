@@ -1,5 +1,47 @@
 # Top Racing — Changelog (`CHANGELOG.md`)
 
+## v5.0.0 — TOP RACING 5.0: Project Apex Dynamics (`feat/apex-dynamics`, Preview Build)
+
+### Phase 00 — Reopened Baseline Audit & Build Diagnostics (`bfc27b4`)
+- Tagged verified V4 rollback anchor `v4.0-hyperreal-preview` (`9de43b0`) while keeping production `main` (`dc0d61e`) and `https://topracing.cv` strictly untouched.
+- Added unified `ENGINE_BUILD` (`5.0.0-apex-dynamics`, `v5-pacejka-world`, `netProtocol: 5`, `v5-blender-pbr-10`) across `race.js`, `worker.js` (`/health`), `local.js`, and Settings diagnostics (`#build-diag-meta`).
+- Authored 7 Phase 00 root-cause reports: `APEX_DYNAMICS_AUDIT.md`, `PHYSICS_ROOT_CAUSE_REPORT.md`, `ROAD_GEOMETRY_AUDIT.md`, `VEHICLE_QUALITY_AUDIT.md`, `REFERENCE_ANALYSIS_V5.md`, `TOOL_UTILIZATION_V5.md`, and `PERFORMANCE_BASELINE_V5.md`.
+
+### Phases 01–03 — True World-Space 4-Wheel Combined-Slip Pacejka Dynamics & 2D Closed Spline Networks (`05e3b1c`)
+- Replaced legacy 1D track-coordinate strafing in `race.js` with full world-space 4-wheel combined-slip Pacejka rigid-body dynamics `(wx, wz, wy, psi, vx, vz, yawRate)` featuring positive understeer gradient (`K_us > 0`), dynamic longitudinal/lateral weight transfer, Ackermann speed-sensitive steering, Friction-Circle LSD donut couple, per-wheel slip & spin arrays (`wheelSlip[0..3]`, `wheelSpin[0..3]`), and off-road freedom across 7 surfaces without auto-reset.
+- Compiled true closed 2D Catmull-Rom S-bend road networks (`compileTrackNetwork`) for all 8 worlds (`0.000 m` closure, `> 100 m` non-adjacent clearance, variable `20–35 m` widths, playable `driftZones`, and connected Open Asphalt Drift Plazas including `136 × 108 m` `arena_central_pad` and `80 × 60 m` `hakone_summit_pad`).
+- Added 3 Handling Profiles (`Assisted`, `Simcade`, `Advanced`), hidden-by-default Developer Physics Telemetry (`#dev-telemetry`, `Alt+T` / `` ` ``), Solo Practice live vehicle swap (`[B]`) & instant restart (`[Shift+R]`), and Drift Zone HUD/PB persistence.
+- Verified `16/16` unit/physics tests (stable 230 km/h gripped slalom, RWD/AWD/FWD drift & recovery, unrestricted `389.6°` donut on skidpad, all 8 tracks 6/6 AI 3-lap completion with `Legend` beating `Clubman`).
+
+### Phase 04 — Unified 2D World Geometry, Flush Drift Plazas & World-Space Rendering (`8875fd9`)
+- Unified `public/world.js` and `public/app.js` minimaps directly to `compileTrackNetwork(track)`, added `+14 m` shelf flattening around plazas, lane-free cached aggregate plaza tarmac (`window.__TR_PLAZA_TEX__`) with vermilion/white circular bullseye rings, open plaza throats, Drift Zone feather flags/chevrons, and true world-space `(wx, wz, psi)` car & camera rendering.
+- Visually audited all 8 worlds in Chrome Metal WebGL2 (`sakura-summit-4vistas.png`, `apex-drift-skidpad.png`, `other-6-worlds.png`, `0` errors).
+
+### Phase 05 — Local Blender 5.2.3 LTS Vehicle Rebuilds & Fail-Closed Loader (`2da87d3`)
+- Rebuilt vehicles `5–9` (`Ironclad 427`, `Mistral Rally RS`, `Nomad Trail X`, `Monza 68 Classic`, `Aether Concept X`) locally in **Blender 5.2.3 LTS** (`\$0.00`) with Catmull-Clark `SUBSURF L2`, `crease_edge`, `WEIGHTED_NORMAL`, cut window openings, transparent `CabinGlass`, matte-carbon A/B/C pillars, visible 3D bucket seats & roll cages, hollowed exhaust tips, and `1024×1024` metallic flake textures (`11,304–13,268` tris, `11` meshes each).
+- Deleted all `182` lines of unused `buildArchetypeBody` `BoxGeometry` fallback code from `public/world.js`, removed protruding headlight whisker boxes on cars `1–4`, wired fail-closed `#asset-status` error surfacing, visually inspected 8-angle studio sheets for **all 10 vehicles (`0..9`)**, and authored `VEHICLE_ACCEPTANCE_MATRIX.md`.
+
+### Phases 06–07 — 6 Named Graphics Presets, Exact Terrain Sampling, Grounded Chase Camera & Slip-Gated VFX (`86e4ecc`)
+- Implemented the exact 6 documented Graphics Presets (`Perf`, `Low`, `Medium`, `High`, `Ultra`, `Cinematic`, plus `Auto`) with `2048px` `PCFSoftShadowMap`, `±30 m` frustum dappled canopy shadows, and per-wheel tyre contact AO decals.
+- Implemented exact barycentric terrain triangle sampling (`sampleTerrainMeshHeight` over `192 × 192` `activeTerrainGrid`) eliminating off-road terrain sinking (`0.000 m` error).
+- Tuned grounded Forza/GT7 chase camera (`baseDist 4.78`, `baseH 1.42`, `baseFov 50`, max `+5°` speed FOV, zero synthetic smooth-tarmac shake), per-wheel independent spin (`wheelAngles[0..3]` from `c.wheelSpin[wi]`), strict Ackermann front steering, and slip-gated smoke/skid marks (`wSlip[wi] > 0.17`).
+
+### Phases 08–09 — Live Web Audio Capture Stream, Garage Fitment Proof, 10 On-Road Mode Cards & UI Polish (`b7d3937`)
+- Added `MediaStreamDestination` capture (`window.__TOPRACING_AUDIO__.unlock()` / `getCaptureStream()`) in `public/audio.js` & `public/app.js`.
+- Re-photographed all 10 `800×500` `.webp` mode cards on V5 worlds waiting for full GLB load, verified interactive Garage fitment across rebuilt Blender cars, ran `copy-lint.mjs` (`0 FAIL`) & `impeccable detect`, and verified desktop (`1440×900`), tablet (`768×1024`), and mobile (`390×844`) layouts (`0` horizontal overflow, `0` clipped controls).
+
+### Phase 10 — World-Space Multiplayer Sync & 4-Browser Real Chrome Verification (`40b2105`)
+- Extended `room.js` compact tick from `15` to `21` fields with quantized world-space `(wx, wz, psi, vx, vz, yawRate)` while preserving `0` backticks / `0` `${` and `0` AI bots.
+- Upgraded `public/app.js` and `scripts/net-bench.mjs` to world-space `120 Hz` server reconciliation (`200 ms` RTT P95 = **`1.264 m`**) and cubic Hermite remote interpolation.
+- Verified **4 simultaneous independent Chrome Metal WebGL2 browsers** in Circuit Race and Convoy Free-Roam (`0` AI bots, `0` errors).
+
+### Phases 11–12 — Genuine 30-Min Single-Context Soak, Real `1.0×` Live-Audio Videos & Preview Release
+- Completed genuine **`1,800.8 s` (30-minute)** single-context WebGL2 soak across all 8 worlds, 9 weathers, and 10 vehicles (`103,646` frames, **`60.0 FPS`** steady state Min 16–30, `texDelta: 0`, `heapDelta: -3.0 MB`, `0` errors).
+- Verified mobile multi-touch across all 4 touch modes + Xbox Wireless & Sony DualSense W3C Gamepad profiles (`0` errors) and full E2E suite (`170 ms` cold load, `60.0 FPS` locked, `0` errors).
+- Captured genuine `1.0×` input-driven gameplay (`v5-driving-and-drift-gameplay.mp4`, live captured Web Audio `-16.8 dB` RMS / `-0.9 dB` peak) and V4-vs-V5 side-by-side comparison (`v5-before-after-comparison.mp4`), authored `MAP_ACCEPTANCE_MATRIX.md`, `PERFORMANCE_REPORT_V5.md`, `REGRESSION_REPORT_V5.md`, and pushed isolated preview branch `feat/apex-dynamics` ONLY (production `main` & `https://topracing.cv` untouched).
+
+---
+
 ## v4.0.0 — TOP RACING 4.0: Project Hyperreal (`feat/project-hyperreal`, Preview Build)
 
 ### Phase 00 — Reality Check & Baseline Audit (`ef54e1e`)

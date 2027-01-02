@@ -16,7 +16,7 @@ import WebSocket from "ws";
 
 const PORT = 8828;
 const OUT_DIR =
-  "/Users/mayankgautam/.gemini/antigravity/brain/1037514c-0be7-424f-b620-b76244135a48/media/v4";
+  "/Users/mayankgautam/.gemini/antigravity/brain/1037514c-0be7-424f-b620-b76244135a48/media/v5";
 fs.mkdirSync(OUT_DIR, { recursive: true });
 const TMP_DIR = fs.mkdtempSync(path.join(os.tmpdir(), "tr-mobpad-"));
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
@@ -318,6 +318,7 @@ async function main() {
 
     // 3. LANDSCAPE DIRECTIONAL BUTTONS + NITRO BOOST + CAMERA CYCLE
     await evalJs(`(() => {
+      window.__TOPRACING_QA__?.place(100, 0, 0, 14);
       document.getElementById('touch-pause')?.click();
       setTimeout(() => document.querySelector('[data-touchmode="buttons"]')?.click(), 80);
       setTimeout(() => document.getElementById('close-options')?.click(), 180);
@@ -483,18 +484,20 @@ async function main() {
 
     // Hot-swap to Sony DualSense Wireless Controller + test B Handbrake Drift + Boost + Rumble
     await evalJs(`(() => {
+      window.__TOPRACING_QA__?.place(120, 0, 0, 28);
       window.__SET_MOCK_PAD__('DualSense Wireless Controller (STANDARD GAMEPAD Vendor: 054c Product: 0ce6)');
       const p = window.__MOCK_PAD__;
       p.buttons[7] = { pressed: true, touched: true, value: 0.96 }; // R2 analog throttle
-      p.axes[0] = 0.78;                                             // progressive ^1.35 right turn
+      p.axes[0] = 0.52;                                             // progressive ^1.35 right turn
       p.buttons[1] = { pressed: true, touched: true, value: 1 };    // Circle / B handbrake drift
     })()`);
-    await sleep(750);
+    await sleep(420);
     await evalJs(`(() => {
       window.__MOCK_PAD__.buttons[1] = { pressed: false, touched: false, value: 0 };
+      window.__MOCK_PAD__.axes[0] = 0.15;
       window.__MOCK_PAD__.buttons[0] = { pressed: true, touched: true, value: 1 }; // Cross / A boost
     })()`);
-    await sleep(450);
+    await sleep(700);
 
     const dualSenseCheck = await evalJs(`({
       pillText: document.getElementById('pad-pill')?.textContent?.trim(),
@@ -525,7 +528,7 @@ async function main() {
         `03 XBOX D-PAD MENU NAVIGATION (${xboxMenuCheck.pillText}, FOCUS -> ${xboxMenuCheck.focusAfter})`,
         `04 MID-RACE DISCONNECT AUTO-PAUSE SAFETY (MODAL OPEN: ${disconnectCheck.optionsModalOpen})`,
       ],
-      "TOP RACING 4.0  |  XBOX WIRELESS & SONY DUALSENSE LIVE W3C GAMEPAD VERIFICATION",
+      "TOP RACING 5.0  |  XBOX WIRELESS & SONY DUALSENSE LIVE W3C GAMEPAD VERIFICATION",
       path.join(OUT_DIR, "controller-live-proof.png"),
     );
 
