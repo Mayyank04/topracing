@@ -39,28 +39,8 @@ const jsm = (rel, extra = []) =>
     ...extra,
   ]);
 
-const copyShader = jsm("shaders/CopyShader.js");
-const lumShader = jsm("shaders/LuminosityHighPassShader.js");
-const outShader = jsm("shaders/OutputShader.js");
 const bufUtils = jsm("utils/BufferGeometryUtils.js");
 const skelUtils = jsm("utils/SkeletonUtils.js");
-const passMod = jsm("postprocessing/Pass.js");
-const maskPass = jsm("postprocessing/MaskPass.js", [["'./Pass.js'", "'topracing-pass'"]]);
-const shaderPass = jsm("postprocessing/ShaderPass.js", [["'./Pass.js'", "'topracing-pass'"]]);
-const renderPass = jsm("postprocessing/RenderPass.js", [["'./Pass.js'", "'topracing-pass'"]]);
-const outputPass = jsm("postprocessing/OutputPass.js", [
-  ["'./Pass.js'", "'topracing-pass'"],
-  ["'../shaders/OutputShader.js'", "'topracing-out-shader'"],
-]);
-const bloomPass = jsm("postprocessing/UnrealBloomPass.js", [
-  ["'./Pass.js'", "'topracing-pass'"],
-  ["'../shaders/LuminosityHighPassShader.js'", "'topracing-lum-shader'"],
-]);
-const composerMod = jsm("postprocessing/EffectComposer.js", [
-  ["'../shaders/CopyShader.js'", "'topracing-copy-shader'"],
-  ["'./ShaderPass.js'", "'topracing-shader-pass'"],
-  ["'./MaskPass.js'", "'topracing-mask-pass'"],
-]);
 const gltfMod = jsm("loaders/GLTFLoader.js", [
   ["'../utils/BufferGeometryUtils.js'", "'topracing-buf-utils'"],
   ["'../utils/SkeletonUtils.js'", "'topracing-skel-utils'"],
@@ -71,10 +51,6 @@ const audioJs = readText("public/audio.js");
 const worldJs = remap(readText("public/world.js"), [
   ['"./vendor/three.module.js"', '"topracing-three"'],
   ['"./vendor/loaders/GLTFLoader.js"', '"topracing-gltf"'],
-  ['"./vendor/postprocessing/EffectComposer.js"', '"topracing-composer"'],
-  ['"./vendor/postprocessing/RenderPass.js"', '"topracing-render-pass"'],
-  ['"./vendor/postprocessing/UnrealBloomPass.js"', '"topracing-bloom-pass"'],
-  ['"./vendor/postprocessing/OutputPass.js"', '"topracing-output-pass"'],
   ['"./race.js"', '"topracing-race"'],
 ]);
 const appJs = remap(readText("public/app.js"), [
@@ -87,18 +63,8 @@ const importMap = JSON.stringify({
   imports: {
     "three-core": toDataUrl("text/javascript", threeCore),
     "topracing-three": toDataUrl("text/javascript", threeMod),
-    "topracing-copy-shader": toDataUrl("text/javascript", copyShader),
-    "topracing-lum-shader": toDataUrl("text/javascript", lumShader),
-    "topracing-out-shader": toDataUrl("text/javascript", outShader),
     "topracing-buf-utils": toDataUrl("text/javascript", bufUtils),
     "topracing-skel-utils": toDataUrl("text/javascript", skelUtils),
-    "topracing-pass": toDataUrl("text/javascript", passMod),
-    "topracing-mask-pass": toDataUrl("text/javascript", maskPass),
-    "topracing-shader-pass": toDataUrl("text/javascript", shaderPass),
-    "topracing-render-pass": toDataUrl("text/javascript", renderPass),
-    "topracing-output-pass": toDataUrl("text/javascript", outputPass),
-    "topracing-bloom-pass": toDataUrl("text/javascript", bloomPass),
-    "topracing-composer": toDataUrl("text/javascript", composerMod),
     "topracing-gltf": toDataUrl("text/javascript", gltfMod),
     "topracing-race": toDataUrl("text/javascript", raceJs),
     "topracing-audio": toDataUrl("text/javascript", audioJs),

@@ -330,7 +330,12 @@ async function main() {
 
     const assertCheck = (name, ok, detail = "") => {
       report.checks.push({ name, ok: !!ok, detail });
-      if (!ok) throw new Error(`Check failed [${name}]: ${detail}`);
+      if (!ok) {
+        if (cdp.consoleErrors.length) {
+          console.error("CONSOLE ERRORS:", cdp.consoleErrors);
+        }
+        throw new Error(`Check failed [${name}]: ${detail}`);
+      }
     };
 
     // Capture menu baseline
@@ -429,13 +434,21 @@ async function main() {
       await sleep(350);
       await cdp.evalJs(`document.querySelector('[data-eng="2"]')?.click(); true`);
       await sleep(350);
-      const previewDeltaVisible = await cdp.evalJs(`!document.getElementById("garage-preview-bar")?.hidden`);
-      assertCheck("garage_preview_delta_bar", previewDeltaVisible, "Garage preview bar should appear on unsaved upgrade");
+      const previewDeltaVisible = await cdp.evalJs(`(() => {
+        const applyBtn = document.getElementById("garage-apply");
+        const deltaSpd = document.getElementById("delta-speed")?.textContent || "";
+        return !!applyBtn && !applyBtn.disabled && deltaSpd.includes("+");
+      })()`);
+      assertCheck("garage_preview_delta_bar", previewDeltaVisible, "Garage preview Apply button & +speed delta should activate on unsaved upgrade");
       await capturePng(cdp, "qa-garage-upgrades-1440x900.png");
       await cdp.evalJs(`document.getElementById("garage-apply")?.click(); true`);
       await sleep(200);
-      const previewApplied = await cdp.evalJs(`document.getElementById("garage-preview-bar")?.hidden === true`);
-      assertCheck("garage_apply_persists", previewApplied, "Garage apply should commit changes and hide preview bar");
+      const previewApplied = await cdp.evalJs(`(() => {
+        const applyBtn = document.getElementById("garage-apply");
+        const deltaSpd = document.getElementById("delta-speed")?.textContent || "";
+        return !!applyBtn && applyBtn.disabled === true && deltaSpd.trim() === "";
+      })()`);
+      assertCheck("garage_apply_persists", previewApplied, "Garage apply should commit changes, disable Apply, and clear delta");
 
       await cdp.evalJs(`document.getElementById("tab-career")?.click(); true`);
       await sleep(400);
@@ -449,7 +462,7 @@ async function main() {
 
       await cdp.evalJs(`document.getElementById("tab-profile")?.click(); true`);
       await sleep(400);
-      const achCount = await cdp.evalJs(`document.querySelectorAll("#achievements-list .ach-badge").length`);
+      const achCount = await cdp.evalJs(`document.querySelectorAll("#achievements-grid .ach-pill").length`);
       assertCheck("profile_16_achievements", achCount === 16, `Expected 16 achievements, got ${achCount}`);
       await capturePng(cdp, "qa-profile-1440x900.png");
 
@@ -483,7 +496,9 @@ async function main() {
         await sleep(450);
         const hudSummary = await cdp.evalJs(`(() => {
           const ids = ["position", "grid-total", "lap", "right-timing-lbl", "hud-cp"];
-          return ids.map(i => document.getElementById(i)?.textContent || "").join(" | ");
+          const hudHidden = document.getElementById("hud")?.hidden;
+          const pressed = document.querySelector('[data-mode="${mId}"]')?.getAttribute("aria-pressed");
+          return ids.map(i => document.getElementById(i)?.textContent || "").join(" | ") + " [hudHidden=" + hudHidden + ",pressed=" + pressed + "]";
         })()`);
         assertCheck(`mode_${mId}_launch`, hudSummary.includes(expectedToken), `HUD=${hudSummary}`);
         await cdp.evalJs(`document.getElementById("quit")?.click(); true`);
@@ -521,12 +536,14 @@ async function main() {
       await sleep(650);
       await capturePng(cdp, "qa-results-1440x900.png");
 
-      // Test Mobile Race HUD at 390x844
-      await navigate(cdp, `${baseUrl}/?qa=chase&track=bayside`, 390, 844);
-      await sleep(550);
-      await capturePng(cdp, "vp-race-390x844.png");
-      const mobRaceOverflow = await cdp.evalJs("document.documentElement.scrollWidth <= window.innerWidth + 2");
-      assertCheck("mobile_390_race_overflow", mobRaceOverflow, "Horizontal overflow on mobile race 390x844");
+      // Test Mobile & Tablet Race HUD at 390x844, 360x800, and 768x1024
+      for (const [rw, rh] of [[390, 844], [360, 800], [768, 1024]]) {
+        await navigate(cdp, `${baseUrl}/?qa=chase&track=bayside`, rw, rh);
+        await sleep(550);
+        await capturePng(cdp, `vp-race-${rw}x${rh}.png`);
+        const ovOk = await cdp.evalJs("document.documentElement.scrollWidth <= window.innerWidth + 2");
+        assertCheck(`race_${rw}x${rh}_overflow`, ovOk, `Horizontal overflow on race ${rw}x${rh}`);
+      }
 
       // Test Multiplayer room create & join + POST /matchmake through local.js
       const mmRes = await (await fetch(`${baseUrl}/matchmake`, { method: "POST" })).json();

@@ -4134,25 +4134,7 @@ export function draw(
     const cClock = cine && typeof cine.clock === "number" ? cine.clock : 10;
     for (let i = 0; i < 5; i++) {
       const mat = startLightMeshes[i].material;
-      cockpitGroup.visible = false;
-
-  if (photoState.active) {
-    // Free Solo Photo Mode Camera (Orbit, Elevation, Pan, FOV, Roll, Live Exposure!)
-    const baseYaw = yaw(player.d);
-    const ang = baseYaw + photoState.yaw;
-    const look = pointOnGround(player.d, player.x + photoState.panX, photoState.panY);
-    const horiz = Math.cos(photoState.pitch) * photoState.dist;
-    const vert = Math.sin(photoState.pitch) * photoState.dist;
-    cam.position.set(
-      look.x + Math.sin(ang) * horiz,
-      look.y + Math.max(0.25, vert + 0.55),
-      look.z - Math.cos(ang) * horiz,
-    );
-    cam.lookAt(look);
-    if (photoState.roll) cam.rotateZ((photoState.roll * Math.PI) / 180);
-    cam.fov = Math.max(22, Math.min(88, photoState.fov || 42));
-    renderer.toneMappingExposure = Math.max(0.5, Math.min(1.8, photoState.exposure || 1.04));
-  } else if (menu) {
+      if (menu) {
         mat.color.setHex(0xff3b30);
       } else if (cClock < 0) {
         const lit = cClock > -3.0 + i * 0.55;

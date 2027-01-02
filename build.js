@@ -11,16 +11,6 @@ const jsmFiles = [
   "loaders/GLTFLoader.js",
   "utils/BufferGeometryUtils.js",
   "utils/SkeletonUtils.js",
-  "postprocessing/EffectComposer.js",
-  "postprocessing/RenderPass.js",
-  "postprocessing/UnrealBloomPass.js",
-  "postprocessing/OutputPass.js",
-  "postprocessing/Pass.js",
-  "postprocessing/ShaderPass.js",
-  "postprocessing/MaskPass.js",
-  "shaders/CopyShader.js",
-  "shaders/LuminosityHighPassShader.js",
-  "shaders/OutputShader.js",
 ];
 
 for (const rel of jsmFiles) {
