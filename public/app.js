@@ -3371,10 +3371,10 @@ let steerPointerId = null;
 
 function updateTouchSteer(clientX) {
   const rect = steerPad.getBoundingClientRect();
-  const sens = (gameOpts.steerSensitivity || 100) / 100;
-  const rawNorm = ((clientX - rect.left) / Math.max(1, rect.width)) * 2 - 1;
+  const sens = clampNum(gameOpts.steerSensitivity, 60, 150, 100) / 100;
+  const rawNorm = (((clientX - rect.left) / Math.max(1, rect.width)) * 2 - 1) / 0.82;
   const norm = Math.max(-1, Math.min(1, rawNorm * sens));
-  touchAnalogSteer = Math.abs(norm) < 0.06 ? 0 : norm;
+  touchAnalogSteer = Math.abs(norm) < 0.035 ? 0 : norm;
   steerKnob.style.left = `${50 + touchAnalogSteer * 34}%`;
 }
 
@@ -3403,10 +3403,10 @@ const touchWheelRing = $("touch-wheel-ring");
 let wheelPtrId = null;
 const updateWheelTouch = (cx, cy) => {
   const r = touchWheel.getBoundingClientRect();
-  const sens = (gameOpts.steerSensitivity || 100) / 100;
+  const sens = clampNum(gameOpts.steerSensitivity, 60, 150, 100) / 100;
   const ang = Math.atan2(cx - (r.left + r.width * 0.5), -(cy - (r.top + r.height * 0.5)));
-  const norm = Math.max(-1, Math.min(1, (ang / 1.45) * sens));
-  touchAnalogSteer = Math.abs(norm) < 0.06 ? 0 : norm;
+  const norm = Math.max(-1, Math.min(1, (ang / 1.22) * sens));
+  touchAnalogSteer = Math.abs(norm) < 0.035 ? 0 : norm;
   touchWheelRing.style.transform = `rotate(${Math.round(touchAnalogSteer * 110)}deg)`;
 };
 touchWheel.addEventListener("pointerdown", (e) => {
@@ -3584,7 +3584,8 @@ function pollControls(playerCar) {
     const rawX = pad.axes[0] || 0;
     const dead = (gameOpts.deadzone || 7) / 100;
     const mag = Math.abs(rawX) > dead ? (Math.abs(rawX) - dead) / (1 - dead) : 0;
-    const curvedSteer = Math.sign(rawX) * Math.pow(Math.min(1, mag), 1.35);
+    const padSens = clampNum(gameOpts.steerSensitivity, 60, 150, 100) / 100;
+    const curvedSteer = Math.max(-1, Math.min(1, Math.sign(rawX) * Math.pow(Math.min(1, mag), 1.18) * padSens));
     const rt = pad.buttons[7]?.value || 0;
     const lt = pad.buttons[6]?.value || 0;
 

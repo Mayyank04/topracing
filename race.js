@@ -3,8 +3,8 @@
 // INVARIANT: Keep 0 backticks and 0 dollar-brace template tokens in this file for Worker deployment safety.
 
 export const ENGINE_BUILD = {
-  release: "5.2.0-project-precision",
-  physicsVersion: "v5.2-pacejka-solid-world",
+  release: "5.3.0-precision-drive",
+  physicsVersion: "v5.3-pacejka-agile-solid",
   netProtocol: 5,
   assetManifest: "v5-blender-pbr-10",
   storageSchema: "topracing_v5",
@@ -804,7 +804,7 @@ const TRACK_DEFS = {
       { id: "arena_south", name: "South Switchback Drift Stadium", startFrac: 0.52, endFrac: 0.84, goldPts: 7500 },
     ],
     plazas: [
-      { id: "arena_central_pad", name: "Apex Central Drift Skidpad", frac: 0.07, side: 1, rx: 68, rz: 54, throatHalf: 70 },
+      { id: "arena_central_pad", name: "Apex Central Drift Skidpad", frac: 0.07, side: 1, rx: 68, rz: 82, throatHalf: 74 },
     ],
     waypoints: [
       [0, 120, 0, 16.0],
@@ -1560,6 +1560,9 @@ function compileTrackSceneryAndColliders(t, net) {
     plazaTireStacks: [],
     plazaMasts: [],
     plazaPavilions: [],
+    cornerTireStacks: [],
+    startFlags: [],
+    driftZoneFlags: [],
     grandstands: [],
     toriiGates: [],
     pagoda: null,
@@ -1583,6 +1586,69 @@ function compileTrackSceneryAndColliders(t, net) {
     paddockVehicles: [],
     chunks: Array.from({ length: WORLD_CHUNK_COUNT }, () => ({ rocks: [], trees: [] })),
   };
+
+  const hasGuardrailNet = (d, side) => {
+    if (inPlazaThroatNet(d, side)) return false;
+    if (t.urbanWalls) return true;
+    if (inTunnelNet(d) || onBridgeNet(d)) return true;
+    const dm = mod(d, L);
+    if (dm < 68 || dm > L - 44) return true;
+    const k = net.curvs[Math.floor(dm) % L];
+    if (Math.abs(k) > 0.0085) {
+      const outSide = k > 0 ? -1 : 1;
+      if (side === 0 || Math.sign(side) === outSide) return true;
+    }
+    return false;
+  };
+
+  // 0. Guardrail End-Cap Colliders + Outer-Bend Corner Tire Walls (100% solid, zero shoulder-entry bypass!)
+  for (const side of [-1, 1]) {
+    for (let i = 0; i < L; i++) {
+      if (inTunnelNet(i) || onBridgeNet(i)) continue;
+      const curW = hasGuardrailNet(i, side);
+      const prevW = hasGuardrailNet((i - 1 + L) % L, side);
+      if (curW !== prevW) {
+        const dEnd = curW ? i : (i - 1 + L) % L;
+        if (!inTunnelNet(dEnd) && !onBridgeNet(dEnd)) {
+          const se = sampleNet(dEnd);
+          const whE = Math.max(wHalf, se.roadHalf + 4.8);
+          const ex = se.wx + se.rightX * (side * (whE + 0.22));
+          const ez = se.wz + se.rightZ * (side * (whE + 0.22));
+          if (!isNearAnyPlazaNet(ex, ez, 1.5)) {
+            addCircle(ex, ez, 0.38, "guardrail_endcap", COLLIDER_CAT.SOLID_STATIC, 0.16, 0.28, true);
+          }
+        }
+      }
+      if (curW && i % 8 === 0) {
+        const bVal = bendNet(i);
+        if (Math.abs(bVal) > 1.48) {
+          const outSide = bVal > 0 ? -1 : 1;
+          if (side === outSide) {
+            const st = sampleNet(i);
+            const whT = Math.max(wHalf, st.roadHalf + 4.8);
+            const tx = st.wx + st.rightX * (side * (whT + 0.95));
+            const tz = st.wz + st.rightZ * (side * (whT + 0.95));
+            if (!isNearAnyPlazaNet(tx, tz, 1.5)) {
+              const tCol = isEifel ? (i % 16 === 0 ? 0xff4938 : 0xf4f4f2) : i % 16 === 0 ? 0x2a2f38 : 0x181c22;
+              sceneryPlan.cornerTireStacks.push({ d: i, side, lat: side * (whT + 0.95), wx: tx, wz: tz, yaw: st.yaw, color: tCol });
+              addCircle(tx, tz, 0.86, "corner_tire_wall", COLLIDER_CAT.SOLID_STATIC, 0.30, 0.28, true);
+            }
+            if (isEifel) {
+              const d2 = (i + 2) % L;
+              const st2 = sampleNet(d2);
+              const whT2 = Math.max(wHalf, st2.roadHalf + 4.8);
+              const tx2 = st2.wx + st2.rightX * (side * (whT2 + 1.55));
+              const tz2 = st2.wz + st2.rightZ * (side * (whT2 + 1.55));
+              if (!isNearAnyPlazaNet(tx2, tz2, 1.5)) {
+                sceneryPlan.cornerTireStacks.push({ d: d2, side, lat: side * (whT2 + 1.55), wx: tx2, wz: tz2, yaw: st2.yaw, color: 0x1c2026 });
+                addCircle(tx2, tz2, 0.86, "corner_tire_wall", COLLIDER_CAT.SOLID_STATIC, 0.30, 0.28, true);
+              }
+            }
+          }
+        }
+      }
+    }
+  }
 
   // 1. Bridge parapets & piers (respecting variable road width so asphalt stays 100% open!)
   for (let bi = 0; bi < net.bridges.length; bi++) {
@@ -1677,15 +1743,29 @@ function compileTrackSceneryAndColliders(t, net) {
       hx: sMid.roadHalf,
       hz: 2.0,
     });
-    // Feather-flag poles on Drift Zone gates -> LIGHTWEIGHT_PROP
+    // Feather-flag poles on Drift Zone gates -> LIGHTWEIGHT_PROP (with 3D breakaway colId!)
     for (const dGate of [dz.startD, dz.endD]) {
+      const isEntry = dGate === dz.startD;
       const sg = sampleNet(dGate);
       const rhg = sg.roadHalf || rHalf;
       for (const side of [-1, 1]) {
         const px = sg.wx + sg.rightX * (side * (rhg + 1.55));
         const pz = sg.wz + sg.rightZ * (side * (rhg + 1.55));
-        addCircle(px, pz, 0.22, "feather_flag", COLLIDER_CAT.LIGHTWEIGHT_PROP, 0.08, 0.12, true);
+        const colId = addCircle(px, pz, 0.22, "feather_flag", COLLIDER_CAT.LIGHTWEIGHT_PROP, 0.08, 0.12, true);
+        sceneryPlan.driftZoneFlags.push({ d: dGate, isEntry, side, wx: px, wz: pz, yaw: sg.yaw, rh: rhg, colId });
       }
+    }
+  }
+
+  // Start/Finish Festival Flagpoles -> LIGHTWEIGHT_PROP (synced 1:1 with world.js & breakaway!)
+  for (let fi = -30; fi <= 90; fi += 15) {
+    const fd = mod(fi, L);
+    for (const side of [-1, 1]) {
+      if (inPlazaThroatNet(fd, side)) continue;
+      const fp = pointNet(fd, side * (wHalf + 1.5));
+      if (isNearAnyPlazaNet(fp.wx, fp.wz, 1.5)) continue;
+      const colId = addCircle(fp.wx, fp.wz, 0.22, "start_flag", COLLIDER_CAT.LIGHTWEIGHT_PROP, 0.08, 0.12, true);
+      sceneryPlan.startFlags.push({ i: fi, d: fd, side, wx: fp.wx, wz: fp.wz, yaw: fp.yaw, colId });
     }
   }
 
@@ -1780,21 +1860,21 @@ function compileTrackSceneryAndColliders(t, net) {
     const gx = -(wHalf + 6.5);
     const sp = pointNet(dStand, gx);
     if (minDistToTrackNet(sp.wx, sp.wz) >= wHalf + 4.5 && !isNearAnyPlazaNet(sp.wx, sp.wz, 10.0)) {
-      const centerP = pointNet(dStand, gx - 2.0);
+      const centerP = pointNet(dStand, gx - 2.1);
       sceneryPlan.grandstands.push({ d: dStand, gx, yaw: sp.yaw, wx: centerP.wx, wz: centerP.wz });
-      addObb(centerP.wx, centerP.wz, sp.yaw, 3.1, 11.4, "grandstand", COLLIDER_CAT.SOLID_STATIC, 0.12, 0.32, false);
+      addObb(centerP.wx, centerP.wz, sp.yaw, 3.25, 11.8, "grandstand", COLLIDER_CAT.SOLID_STATIC, 0.12, 0.32, false);
     }
   }
 
-  // 7. Corner Chevron Signs & Brake Distance Marker Boards (LIGHTWEIGHT_PROP — knockable without stopping car!)
+  // 7. Corner Chevron Signs & Brake Distance Marker Boards (LIGHTWEIGHT_PROP — visibly knockable!)
   for (let i = 40; i < L - 40; i += 24) {
     const bVal = bendNet(i);
     if (Math.abs(bVal) > 1.4) {
       const outSide = bVal > 0 ? -1 : 1;
       if (inPlazaThroatNet(i, outSide)) continue;
       const p = pointNet(i, outSide * (wHalf + 0.65));
-      sceneryPlan.chevronSigns.push({ d: i, outSide, bVal, wx: p.wx, wz: p.wz, yaw: p.yaw });
-      addCircle(p.wx, p.wz, 0.32, "chevron_sign", COLLIDER_CAT.LIGHTWEIGHT_PROP, 0.08, 0.15, true);
+      const colId = addCircle(p.wx, p.wz, 0.32, "chevron_sign", COLLIDER_CAT.LIGHTWEIGHT_PROP, 0.08, 0.15, true);
+      sceneryPlan.chevronSigns.push({ d: i, outSide, bVal, wx: p.wx, wz: p.wz, yaw: p.yaw, colId });
     }
   }
   let lastBoardD = -220;
@@ -1809,8 +1889,8 @@ function compileTrackSceneryAndColliders(t, net) {
         const bd = mod(i - dist, L);
         if (inPlazaThroatNet(bd, outSide)) continue;
         const p = pointNet(bd, outSide * (wHalf + 0.9));
-        sceneryPlan.brakeBoards.push({ d: bd, dist, outSide, wx: p.wx, wz: p.wz, yaw: p.yaw });
-        addCircle(p.wx, p.wz, 0.30, "brake_board", COLLIDER_CAT.LIGHTWEIGHT_PROP, 0.08, 0.15, true);
+        const colId = addCircle(p.wx, p.wz, 0.30, "brake_board", COLLIDER_CAT.LIGHTWEIGHT_PROP, 0.08, 0.15, true);
+        sceneryPlan.brakeBoards.push({ d: bd, dist, outSide, wx: p.wx, wz: p.wz, yaw: p.yaw, colId });
       }
     }
   }
@@ -1976,7 +2056,7 @@ function compileTrackSceneryAndColliders(t, net) {
         signY,
         signH,
       });
-      addObb(wx, wz, sB.yaw, w * 0.5, d * 0.5, "building", COLLIDER_CAT.SOLID_STATIC, 0.12, 0.34, false);
+      addObb(wx, wz, sB.yaw, w * 0.5 + 0.25, d * 0.5 + 0.25, "building", COLLIDER_CAT.SOLID_STATIC, 0.12, 0.34, false);
     }
   }
 
@@ -2016,7 +2096,7 @@ function compileTrackSceneryAndColliders(t, net) {
       const sR = sampleNet(i);
       for (const side of [-1, 1]) {
         if (!isDesert && cRand() < 0.40) continue;
-        const rDist = wHalf + 7.5 + cRand() * 42;
+        const rDist = wHalf + (t.id === "drift_arena" ? 14.5 : 7.5) + cRand() * 42;
         const wx = sR.wx + sR.rightX * (side * rDist);
         const wz = sR.wz + sR.rightZ * (side * rDist);
         if (minDistToTrackNet(wx, wz) < wHalf + 5.5 || isNearAnyPlazaNet(wx, wz, 8.0)) continue;
@@ -2028,8 +2108,7 @@ function compileTrackSceneryAndColliders(t, net) {
         const rotZ = cRand() * 0.25;
         const colChoice = cRand();
         chunkRec.rocks.push({ d: i, side, rDist, wx, wz, rx, ry, rz, rotX, rotY, rotZ, colChoice });
-        const rockRad = Math.max(1.0, Math.min(rx, rz) * 0.44);
-        addCircle(wx, wz, rockRad, "rock_boulder", COLLIDER_CAT.SOLID_STATIC, 0.14, 0.36, false);
+        addObb(wx, wz, rotY, Math.max(1.0, rx * 0.44), Math.max(1.0, rz * 0.44), "rock_boulder", COLLIDER_CAT.SOLID_STATIC, 0.14, 0.36, false);
       }
     }
 
@@ -2059,25 +2138,26 @@ function compileTrackSceneryAndColliders(t, net) {
           kind = "accent";
         }
         chunkRec.trees.push({ d: i, side, dist, wx, wz, sc, sy, rotX, rotY, rotZ, kind, shadeRoll });
-        // Physical wooden tree trunk base only (never wide leafy canopy!)
-        const trunkR = Math.max(0.32, 0.38 * sc);
+        // Physical wooden tree trunk base (matched to flared bark trunk, never wide leafy canopy!)
+        const trunkR = Math.max(0.45, 0.50 * sc);
         addCircle(wx, wz, trunkR, "tree_trunk", COLLIDER_CAT.SOLID_STATIC, 0.15, 0.34, false);
       }
     }
   }
 
-  // 12. Streetlamps & Overhead Highway Sign Gantries
+  // 12. Solid Steel Streetlamps & Overhead Highway Sign Gantries
   const lampStep = isNaturalRoad ? 64 : 30;
+  const lampLat = t.id === "drift_arena" ? wHalf + 4.8 : wHalf + 1.45;
   for (let i = 20; i < L; i += lampStep) {
     if (inTunnelNet(i) || onBridgeNet(i)) continue;
     const sL = sampleNet(i);
     for (const side of [-1, 1]) {
       if (inPlazaThroatNet(i, side)) continue;
-      const px = sL.wx + sL.rightX * (side * (wHalf + 0.95));
-      const pz = sL.wz + sL.rightZ * (side * (wHalf + 0.95));
-      if (isNearAnyPlazaNet(px, pz, 2.0)) continue;
-      sceneryPlan.streetlamps.push({ d: i, side, wx: px, wz: pz, yaw: sL.yaw });
-      addCircle(px, pz, 0.20, "streetlamp_pole", COLLIDER_CAT.LIGHTWEIGHT_PROP, 0.10, 0.16, true);
+      const px = sL.wx + sL.rightX * (side * lampLat);
+      const pz = sL.wz + sL.rightZ * (side * lampLat);
+      if (minDistToTrackNet(px, pz) < wHalf + 1.0 || isNearAnyPlazaNet(px, pz, 2.5)) continue;
+      sceneryPlan.streetlamps.push({ d: i, side, lat: side * lampLat, wx: px, wz: pz, yaw: sL.yaw });
+      addCircle(px, pz, 0.26, "streetlamp_pole", COLLIDER_CAT.SOLID_STATIC, 0.16, 0.26, true);
     }
   }
   const gantryStart = isNight ? 260 : 540;
@@ -2261,16 +2341,23 @@ function testObbVsObb(ax, az, aux, auz, avx, avz, ahx, ahz, bx, bz, bux, buz, bv
   return true;
 }
 
-function resolveStaticImpulse(c, mass, Iz, nx, nz, px, pz, pen, e, mu, cat, kind) {
+function resolveStaticImpulse(c, mass, Iz, nx, nz, px, pz, pen, e, mu, cat, kind, colId) {
+  const cid = colId !== undefined ? colId : -1;
   if (cat === COLLIDER_CAT.LIGHTWEIGHT_PROP) {
-    // Knockable lightweight sign/flag: minor speed scrub & rattle, never stops a race car dead
-    c.vx *= 0.985;
-    c.vz *= 0.985;
+    // Knockable lightweight sign/flag: scrub speed once per hit + preserve SOLID_STATIC lastContact!
+    if (cid >= 0 && c._lastPropColId === cid && (c._propCooldown || 0) > 0) return;
+    c._lastPropColId = cid;
+    c._propCooldown = 0.65;
+    c.vx *= 0.97;
+    c.vz *= 0.97;
     c.collided = Math.max(c.collided || 0, 0.20);
     c.sparkPower = Math.max(c.sparkPower || 0, 0.25);
     c._propHitCount = (c._propHitCount || 0) + 1;
-    c.lastContact = { wx: px, wz: pz, nx, nz, cat, kind, impact: 0.20 };
-    c.contactTimer = 0.18;
+    c.lastPropContact = { wx: px, wz: pz, cat, kind, colId: cid };
+    if (!(c.lastContact && c.lastContact.cat === COLLIDER_CAT.SOLID_STATIC && (c.contactTimer || 0) > 0.05)) {
+      c.lastContact = { wx: px, wz: pz, nx, nz, cat, kind, impact: 0.20, colId: cid };
+      c.contactTimer = 0.18;
+    }
     return;
   }
 
@@ -2336,11 +2423,11 @@ function resolveStaticImpulse(c, mass, Iz, nx, nz, px, pz, pen, e, mu, cat, kind
     if (Math.hypot(vcx, vcz) > 8.0 && closing > 0.9) {
       c.sparkPower = Math.max(c.sparkPower || 0, clamp(0.32 + closing * 0.06, 0.32, 1.0));
     }
-    c.lastContact = { wx: px, wz: pz, nx, nz, cat, kind, impact };
+    c.lastContact = { wx: px, wz: pz, nx, nz, cat, kind, impact, colId: cid };
     c.contactTimer = 0.18;
   } else if (corr > 0.01) {
     // Resting contact against solid surface
-    c.lastContact = { wx: px, wz: pz, nx, nz, cat, kind, impact: 0.05 };
+    c.lastContact = { wx: px, wz: pz, nx, nz, cat, kind, impact: 0.05, colId: cid };
     c.contactTimer = 0.12;
   }
 }
@@ -3115,6 +3202,7 @@ export function step(cars, inputs, dt, time, trackId = "nurburgring", opts = {})
   const tcsMode = opts.tcs || profile.tcsDefault || "on";
   const absEnabled = opts.abs !== "off";
   const driftAssistOff = opts.driftAssist === "off";
+  const steerAssistMode = opts.steerAssist || "normal";
   const manualGear = !!opts.manualGear;
   const autoNitro = !!opts.autoNitro;
   const boostAllowed = opts.boostAllowed !== false;
@@ -3130,6 +3218,8 @@ export function step(cars, inputs, dt, time, trackId = "nurburgring", opts = {})
     }
 
     c.collided = Math.max(0, (c.collided || 0) - dt * 4);
+    c._propCooldown = Math.max(0, (c._propCooldown || 0) - dt);
+    if (c._propCooldown <= 0) c.lastPropContact = null;
     c.overrun = Math.max(0, (c.overrun || 0) - dt);
     c.sparkPower = Math.max(0, (c.sparkPower || 0) - dt * 4.2);
     c.justTakedown = Math.max(0, (c.justTakedown || 0) - dt);
@@ -3570,7 +3660,7 @@ export function step(cars, inputs, dt, time, trackId = "nurburgring", opts = {})
             }
           }
           if (Math.abs(projPre.x) > rHalfNow - 1.2) {
-            allowedV = Math.min(allowedV, 34 * aiSurfGrip + 6);
+            allowedV = Math.min(allowedV, (Math.abs(projPre.x) > rHalfNow + 2.4 ? 21 : 33) * aiSurfGrip + 5);
           }
 
           // TTC Rear-End Safety Braking (bots NEVER intentionally ram the player from behind!)
@@ -3712,9 +3802,16 @@ export function step(cars, inputs, dt, time, trackId = "nurburgring", opts = {})
 
     // Exhaust overrun pop-and-bang (skipped on electric hypercar!)
     const isAntiLag = booster.id === "antilag" || veh.id === "rally";
+    const throttleDrop = (c.prevThrottle || 0) - ctrl.throttle;
     if (!c.bot && !veh.isElectric && c.prevThrottle > 0.55 && ctrl.throttle < 0.12 && c.rpm > 0.58 && vLong > 22) {
       c.overrun = isAntiLag ? 0.36 : 0.24;
     }
+    c.liftTransfer = clamp(
+      (c.liftTransfer || 0) * Math.max(0, 1 - dt * 5.5) +
+        (!c.bot && throttleDrop > 0.32 && speedAbs > 16 ? 0.055 : 0),
+      0,
+      0.065,
+    );
     c.prevThrottle = ctrl.throttle;
 
     // Reverse Gear & ABS Braking State Machine (shared by human drivers AND AI physical reverse recovery!)
@@ -3772,34 +3869,71 @@ export function step(cars, inputs, dt, time, trackId = "nurburgring", opts = {})
 
     // Steering input smoothing + physical Ackermann speed-sensitive rack + pneumatic-trail SAT
     const handbrakeOn = !c.bot && ctrl.handbrake && speedAbs > 3.2;
-    const steerRate = Math.abs(ctrl.steer) > Math.abs(c.steerSmooth || 0) ? 11.5 : 18.0;
-    c.steerSmooth = (c.steerSmooth || 0) + (ctrl.steer - (c.steerSmooth || 0)) * Math.min(1, dt * steerRate);
+    const prevSmooth = c.steerSmooth || 0;
+    const reversingSteer = ctrl.steer !== 0 && prevSmooth * ctrl.steer < -0.01;
+    const steerRate = reversingSteer
+      ? 38.0
+      : Math.abs(ctrl.steer) > Math.abs(prevSmooth)
+        ? 23.0
+        : 28.0;
+    c.steerSmooth = prevSmooth + (ctrl.steer - prevSmooth) * Math.min(1, dt * steerRate);
     const steerInput = c.bot ? ctrl.steer : c.steerSmooth;
 
     const maxLock = veh.steerLockRad || 0.62;
-    // Speed-sensitive steering rack calibrated to real cornering G envelope (zero 300 km/h twitchiness!)
-    const gripLock = clamp(
-      Math.atan((Lwb * 19.5) / Math.max(22, speedAbs * speedAbs)) +
-        0.017 * clamp(1 - speedAbs / 120, 0.2, 1),
-      0.025,
-      maxLock,
-    );
-    const driftLockBoost =
-      absBeta > 0.14 || handbrakeOn
-        ? Math.min(maxLock, absBeta * 1.18 + (handbrakeOn ? 0.18 : 0.06))
-        : 0;
+    const turnAgility = clamp((veh.turnGain || 1.08) / 1.08, 0.95, 1.08);
+    // Speed-sensitive steering rack WITH low/mid-speed Pacejka front tire slip authority & counter-steer-only drift lock
+    const lowMidSlip = 0.082 * Math.pow(clamp(1 - speedAbs / 60, 0, 1), 1.35) * turnAgility;
+    const gripLock = c.bot
+      ? clamp(
+          Math.atan((Lwb * 19.5) / Math.max(22, speedAbs * speedAbs)) +
+            0.017 * clamp(1 - speedAbs / 120, 0.2, 1),
+          0.025,
+          maxLock,
+        )
+      : clamp(
+          Math.atan((Lwb * 24.5 * turnAgility) / Math.max(14, speedAbs * speedAbs)) + lowMidSlip + 0.006,
+          0.021,
+          maxLock,
+        );
+    const isCounterOrSlide =
+      handbrakeOn || (absBeta > 0.14 && (steerInput * betaRad < -0.01 || speedAbs < 32));
+    const isCounterNow = steerInput * betaRad < -0.01;
+    const driftLockBoost = isCounterOrSlide
+      ? Math.min(maxLock, absBeta * (isCounterNow ? 1.24 : 0.96) + (handbrakeOn ? 0.10 : 0.04))
+      : 0;
     const effLock = c.bot ? Math.max(gripLock, 0.22) : Math.max(gripLock, driftLockBoost);
-    const satGain = c.bot ? 0 : driftAssistOff ? 0 : profile.satAssist;
+    const satBoost = !c.bot && !driftAssistOff && steerAssistMode === "high" ? 0.14 : 0;
+    const satGain = c.bot ? 0 : driftAssistOff ? 0 : profile.satAssist + satBoost;
     // Self-Aligning Torque (SAT): scales cleanly with slip angle to assist counter-steering
     const satCounter = !c.bot && vLong > 6 && absBeta > 0.09 ? -betaRad * satGain : 0;
     c.satActive = Math.abs(satCounter) > 0.04;
-    const delta = clamp(steerInput * effLock + satCounter, -maxLock, maxLock);
-    c.steerAngle += (delta - c.steerAngle) * Math.min(1, dt * 22);
+    // Optional active-corner steering assist (only during gripped cornering; never fights drifts or centered free-roam!)
+    let assistDelta = 0;
+    if (
+      !c.bot &&
+      !handbrakeOn &&
+      absBeta < 0.12 &&
+      steerAssistMode !== "off" &&
+      !projPre.plaza &&
+      Math.abs(projPre.x) <= rHalfHere + 1.5 &&
+      speedAbs > 10 &&
+      Math.abs(steerInput) > 0.12
+    ) {
+      const roadAck = Math.atan(Lwb * (projPre.curv || 0));
+      if (steerInput * roadAck > 0) {
+        const assistFade = clamp(1 - (speedAbs - 42) / 28, 0, 1);
+        const assistGain = (steerAssistMode === "high" ? 0.24 : 0.12) * assistFade;
+        assistDelta = clamp(roadAck * assistGain, -0.04, 0.04);
+      }
+    }
+    const delta = clamp(steerInput * effLock + satCounter + assistDelta, -maxLock, maxLock);
+    c.steerAngle += (delta - c.steerAngle) * Math.min(1, dt * (c.bot ? 22 : 36));
 
-    // Dynamic 4-corner vertical loads Fz[FL, FR, RL, RR] with aero downforce & weight transfer
+    // Dynamic 4-corner vertical loads Fz[FL, FR, RL, RR] with aero downforce, lift-off bite & weight transfer
     const dfN = mass * veh.clDownforce * vLong * vLong * g * (1.05 + 0.18 * stats.gripMult);
-    const fzFStatic = weightN * frontBias + dfN * 0.36;
-    const fzRStatic = weightN * (1 - frontBias) + dfN * 0.64;
+    const liftN = !c.bot && !handbrakeOn && absBeta < 0.14 ? weightN * (c.liftTransfer || 0) : 0;
+    const fzFStatic = weightN * frontBias + dfN * 0.36 + liftN;
+    const fzRStatic = weightN * (1 - frontBias) + dfN * 0.64 - liftN;
     const clampedALongForLoad = clamp(c.aLong || 0, -18, 16);
     const clampedALatForLoad = clamp(c.aLat || 0, -24, 24);
     const dFzLong = clamp(mass * clampedALongForLoad * (veh.cogH / Lwb), -weightN * 0.22, weightN * 0.22);
@@ -3816,10 +3950,10 @@ export function step(cars, inputs, dt, time, trackId = "nurburgring", opts = {})
     c.wheelLoad[2] = fzRL;
     c.wheelLoad[3] = fzRR;
 
-    // Peak tire friction coefficient: rear-engine/mid-engine cars run wider staggered rear tires (K_us > 0!)
+    // Peak tire friction coefficient: sharper front bite for human drivers, calibrated baseline for AI
     const rearStagger = 1.08 + Math.max(0, 0.52 - frontBias) * 1.15;
     const baseMu = (track.grip || 1.08) * surfGrip * (0.94 + 0.22 * stats.gripMult) * 1.56;
-    const muF = baseMu * 0.94;
+    const muF = baseMu * (c.bot ? 0.94 : 0.965);
     const muR = baseMu * rearStagger;
 
     // Longitudinal powertrain, braking & handbrake forces (coupled via friction circle!)
@@ -3935,7 +4069,7 @@ export function step(cars, inputs, dt, time, trackId = "nurburgring", opts = {})
     const latCapF = Math.sqrt(Math.max(0.45, 1 - frontLongRatio * frontLongRatio));
     const rawLatCapR = Math.sqrt(Math.max(0.08, 1 - rearSlipRatio * rearSlipRatio));
     // Front-engine RWD/AWD chassis break rear cleanly on handbrake while rear-engine GT3 stays controllable
-    const hbFloor = isFwd ? 0.68 : isAwd ? 0.25 : frontBias > 0.48 ? 0.20 : 0.30;
+    const hbFloor = isFwd ? 0.68 : isAwd ? 0.19 : frontBias > 0.48 ? 0.20 : 0.33;
     const latCapR = handbrakeOn
       ? Math.max(hbFloor, rawLatCapR)
       : Math.max(isFwd ? 0.86 : profile.rearSlipFloor, rawLatCapR);
@@ -3949,14 +4083,14 @@ export function step(cars, inputs, dt, time, trackId = "nurburgring", opts = {})
     c.alphaF = alphaF;
     c.alphaR = alphaR;
 
-    // Pacejka Magic Formula lateral axle forces (wider rear tire -> 1.22x rear cornering stiffness -> rock-solid gripped stability!)
+    // Pacejka Magic Formula lateral axle forces (crisp front bite + rock-solid high-stiffness rear grip!)
     const pacB = veh.pacejkaB || 8.8;
     const pacC = veh.pacejkaC || 1.46;
     const pacE = veh.pacejkaE || -0.32;
     const lowSpeedFade = clamp(speedAbs / 2.2, 0, 1);
 
-    let fyF = -fMaxF * latCapF * pacejkaLat(alphaF, pacB * 0.94, pacC, pacE) * lowSpeedFade;
-    let fyR = -fMaxR * latCapR * pacejkaLat(alphaR, pacB * 1.22, pacC, pacE * 0.82) * lowSpeedFade;
+    let fyF = -fMaxF * latCapF * pacejkaLat(alphaF, pacB * (c.bot ? 0.94 : 1.06), pacC, pacE) * lowSpeedFade;
+    let fyR = -fMaxR * latCapR * pacejkaLat(alphaR, pacB * (c.bot ? 1.22 : 1.30), pacC, pacE * 0.82) * lowSpeedFade;
 
     // Clean standstill stability (no creeping/jitter at speed < 1.8 m/s)
     if (speedAbs < 1.8) {
@@ -4019,6 +4153,12 @@ export function step(cars, inputs, dt, time, trackId = "nurburgring", opts = {})
 
     nextVx = clampedVLong * fwdX + clampedVLat * rightX;
     nextVz = clampedVLong * fwdZ + clampedVLat * rightZ;
+    const totalSpd = Math.hypot(nextVx, nextVz);
+    if (totalSpd > stats.boostTopSpeed) {
+      const capScale = stats.boostTopSpeed / totalSpd;
+      nextVx *= capScale;
+      nextVz *= capScale;
+    }
 
     // Rigid-body yaw torque & rotational integration (with RWD LSD donut yaw & profile stability guard)
     let tauZ = aDist * (fyF * cosD + fxF * sinD) - bDist * fyR;
@@ -4028,14 +4168,18 @@ export function step(cars, inputs, dt, time, trackId = "nurburgring", opts = {})
       if (lsdSign !== 0 && lsdSign * steerInput > 0) {
         const biasScale = clamp(frontBias / 0.45, 0.85, 1.38);
         const donutGain = isDonutSpin ? 5.8 : 1.75 * biasScale;
-        const capAngle = isDonutSpin ? 1.35 : 0.66;
+        const capAngle = isDonutSpin ? 1.35 : 0.50;
         if (absBeta < capAngle) {
           tauZ += lsdSign * activeThrottle * (rearSlipRatio - 0.38) * (isRwd ? donutGain : donutGain * 0.62) * (veh.lsdLock || 0.7) * Iz;
         }
       }
     }
-    // Pneumatic yaw damping + smooth counter-steer return damper (zero tank-slapper whip in Assisted/Simcade; 0 in Advanced!)
-    let yawDampCoeff = (speedAbs < 4 ? 2.2 : isDonutSpin ? 0.65 : 1.15) * Iz;
+    // Pneumatic yaw damping + smooth counter-steer return damper (nimble on active turn-in, crisp straight, smooth drift exit!)
+    const activeTurnIn = !c.bot && speedAbs < 56 && Math.abs(steerInput) > 0.18 && absBeta < 0.14;
+    const centeringStraight = !c.bot && Math.abs(steerInput) < 0.10 && absBeta < 0.08;
+    let yawDampCoeff =
+      (speedAbs < 4 ? 2.2 : isDonutSpin ? 0.65 : activeTurnIn ? 0.92 : centeringStraight ? 1.26 : 1.15) * Iz;
+    if (c.bot) yawDampCoeff = (speedAbs < 4 ? 2.2 : 1.15) * Iz;
     if (!c.bot && !driftAssistOff && absBeta > 0.14 && Math.abs(steerInput) < 0.16 && omega * betaRad < 0) {
       const returnDamp = profile.id === "assisted" ? 0.32 : profile.id === "simcade" ? 0.18 : 0;
       yawDampCoeff += returnDamp * Iz;
@@ -4071,7 +4215,7 @@ export function step(cars, inputs, dt, time, trackId = "nurburgring", opts = {})
     const hullL = veh.hullHalfL || 2.20;
     const hullRad = Math.hypot(hullW, hullL);
     const moveDist = Math.hypot(c.vx * dt, c.vz * dt);
-    const subSteps = clamp(Math.ceil(moveDist / 0.30), 1, 6);
+    const subSteps = clamp(Math.ceil(moveDist / 0.22), 1, 10);
     const dtSub = dt / subSteps;
 
     // Pre-query spatial hash grid once over the full swept AABB for O(1) broad phase!
@@ -4140,6 +4284,30 @@ export function step(cars, inputs, dt, time, trackId = "nurburgring", opts = {})
           const pz = c.wz - nz * hullW;
           resolveStaticImpulse(c, mass, Iz, nx, nz, px, pz, pen + 0.005, 0.16, 0.24, COLLIDER_CAT.SOLID_STATIC, "guardrail_outer");
           proj = projectWorldToTrack(net, c.wx, c.wz, c.d);
+        } else if (absCur > innerLimit && absCur < outerLimit) {
+          // Watertight shoulder-entry catch: prevent entering a guardrail end-on from an unwalled shoulder!
+          const sWall = sampleTrackWorld(net, proj.d);
+          const pushIn = absPrev <= barrierFace;
+          const nx = (pushIn ? -sideSign : sideSign) * sWall.rightX;
+          const nz = (pushIn ? -sideSign : sideSign) * sWall.rightZ;
+          const pen = pushIn ? absCur - innerLimit : outerLimit - absCur;
+          const px = c.wx - nx * hullW;
+          const pz = c.wz - nz * hullW;
+          resolveStaticImpulse(
+            c,
+            mass,
+            Iz,
+            nx,
+            nz,
+            px,
+            pz,
+            pen + 0.005,
+            0.16,
+            0.26,
+            COLLIDER_CAT.SOLID_STATIC,
+            pushIn ? "guardrail_endcap" : "guardrail_outer",
+          );
+          proj = projectWorldToTrack(net, c.wx, c.wz, c.d);
         }
       } else if (!proj.plaza && Math.abs(proj.x) > worldEdgeLimit) {
         const sWall = sampleTrackWorld(net, proj.d);
@@ -4204,6 +4372,7 @@ export function step(cars, inputs, dt, time, trackId = "nurburgring", opts = {})
               col.mu,
               col.cat,
               col.kind,
+              col.id,
             );
           }
         }

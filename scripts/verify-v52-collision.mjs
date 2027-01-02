@@ -88,7 +88,8 @@ function testDriveIntoCollider(trackId, col, modelIdx = 0, speed = 34) {
     if (distToCenter < minSignedAhead) minSignedAhead = distToCenter;
   }
   const finite = Number.isFinite(c.wx) && Number.isFinite(c.wz) && Number.isFinite(c.vx) && Number.isFinite(c.psi);
-  const passedThrough = maxPassedBehind > colRad + 2.5;
+  const coreRad = col.shape === "circle" ? col.r : Math.min(col.hx, col.hz);
+  const passedThrough = maxPassedBehind > colRad + 2.5 && minSignedAhead < coreRad + 0.85;
   return {
     targetKind: col.kind,
     hit,

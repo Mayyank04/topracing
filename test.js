@@ -715,8 +715,8 @@ test("all 8 worlds expose >= 2 non-overlapping curved drift zones (16 total) + f
 // =========================================================================
 
 test("V5.2 Phase 01: deterministic world colliders, spatial grid & zero road/plaza intrusion across all 8 maps", () => {
-  assert.equal(ENGINE_BUILD.release, "5.2.0-project-precision");
-  assert.equal(ENGINE_BUILD.physicsVersion, "v5.2-pacejka-solid-world");
+  assert.equal(ENGINE_BUILD.release, "5.3.0-precision-drive");
+  assert.equal(ENGINE_BUILD.physicsVersion, "v5.3-pacejka-agile-solid");
   let totalSolid = 0;
   let totalLight = 0;
   let totalTriggers = 0;
@@ -996,4 +996,149 @@ test("V5.2 Phase 06: multiplayer Room authoritative collision parity (solid boun
   } finally {
     r.destroy();
   }
+});
+
+test("V5.3 Steering Agility: crisp turn-in at 30/55/85 m/s, <80ms opposite-lock reversal, steerAssist & dead-straight release", () => {
+  // 1. Crisp lateral turn-in displacement across 30, 55, and 85 m/s over 0.6s full steering (~2x V5.2 baseline!)
+  for (const [v0, minDx] of [[30, 1.35], [55, 0.98], [85, 1.35]]) {
+    const c = grid(0, false, { model: 0 }, "nurburgring");
+    placeCarOnTrack(c, "nurburgring", 40, 0, 0);
+    c.vx = Math.sin(c.psi) * v0;
+    c.vz = -Math.cos(c.psi) * v0;
+    c.v = v0;
+    const x0 = c.x;
+    const st = { clock: 1, accum: 0 };
+    for (let i = 0; i < 36; i++) {
+      stepFixed([c], { 0: { throttle: 0.45, steer: 1.0 } }, 1 / 60, st, "nurburgring", { freeRoam: true });
+    }
+    const dx = Math.abs(c.x - x0);
+    assert.ok(dx >= minDx, `Turn-in at ${v0} m/s must displace >= ${minDx}m in 0.6s, got ${dx.toFixed(2)}m`);
+  }
+
+  // 2. Fast opposite-lock sign reversal (< 80 ms -> within 5 frames at 60 Hz)
+  const rev = grid(0, false, { model: 0 }, "nurburgring");
+  placeCarOnTrack(rev, "nurburgring", 60, 0, 0);
+  rev.vx = Math.sin(rev.psi) * 38;
+  rev.vz = -Math.cos(rev.psi) * 38;
+  rev.v = 38;
+  const stR = { clock: 1, accum: 0 };
+  for (let i = 0; i < 20; i++) {
+    stepFixed([rev], { 0: { throttle: 0.5, steer: 1.0 } }, 1 / 60, stR, "nurburgring", { freeRoam: true });
+  }
+  assert.ok(rev.steerAngle > 0.04, "Right steer must build positive wheel angle");
+  let reversedFrame = -1;
+  for (let i = 1; i <= 8; i++) {
+    stepFixed([rev], { 0: { throttle: 0.5, steer: -1.0 } }, 1 / 60, stR, "nurburgring", { freeRoam: true });
+    if (rev.steerAngle < 0 && reversedFrame < 0) reversedFrame = i;
+  }
+  assert.ok(reversedFrame > 0 && reversedFrame <= 5, `Opposite-lock wheel reversal must complete within 80ms (<=5 frames), took ${reversedFrame} frames`);
+
+  // 3. Releasing steering settles straight with zero oscillation (|yawRate| < 0.02 rad/s)
+  for (let i = 0; i < 50; i++) {
+    stepFixed([rev], { 0: { throttle: 0.3, steer: 0 } }, 1 / 60, stR, "nurburgring", { freeRoam: true });
+  }
+  assert.ok(Math.abs(rev.yawRate) < 0.02, `Released steering must settle straight (|yawRate|<0.02), got ${rev.yawRate.toFixed(4)}`);
+
+  // 4. steerAssist ("high" vs "off") adds active-corner apex help without ever pulling when centered
+  const runCorner = (assistMode) => {
+    const netH = compileTrackNetwork("hakone");
+    let curveD = 200;
+    for (let d = 180; d < netH.length - 100; d++) {
+      if (netH.curvs[d] > 0.010) {
+        curveD = d;
+        break;
+      }
+    }
+    const c = grid(0, false, { model: 0 }, "hakone");
+    placeCarOnTrack(c, "hakone", curveD, 0, 0);
+    c.vx = Math.sin(c.psi) * 32;
+    c.vz = -Math.cos(c.psi) * 32;
+    c.v = 32;
+    const st = { clock: 1, accum: 0 };
+    for (let i = 0; i < 20; i++) {
+      stepFixed([c], { 0: { throttle: 0.4, steer: 0.5 } }, 1 / 60, st, "hakone", { freeRoam: true, steerAssist: assistMode });
+    }
+    return c.steerAngle;
+  };
+  assert.ok(runCorner("high") > runCorner("off") + 0.002, "steerAssist='high' must assist active corner turn-in vs 'off'");
+});
+
+test("V5.3 Watertight Collisions: guardrail shoulder-entry anti-bypass + solid streetlamp_pole & corner_tire_wall + breakaway colId", () => {
+  // 1. Shoulder-entry anti-bypass: car aligned wide on unwalled shoulder driving into guardrail start NEVER occupies barrier band
+  const netN = compileTrackNetwork("nurburgring");
+  let transD = -1;
+  let transSide = 1;
+  for (const side of [-1, 1]) {
+    for (let d = 80; d < netN.length - 80; d++) {
+      if (!hasGuardrail("nurburgring", d - 1, side) && hasGuardrail("nurburgring", d, side) && !inTunnel("nurburgring", d) && !onBridge("nurburgring", d)) {
+        transD = d;
+        transSide = side;
+        break;
+      }
+    }
+    if (transD >= 0) break;
+  }
+  assert.ok(transD > 0, "Apex Circuit must have an unwalled -> walled guardrail transition");
+  const sT = sampleTrackWorld(netN, transD);
+  const bFace = Math.max(TRACKS.nurburgring.wallHalf, sT.roadHalf + 4.8);
+  const cWall = grid(0, false, { model: 0 }, "nurburgring");
+  // Place car 4m before guardrail starts, aimed straight into the physical barrier band (transSide * bFace)
+  const sPre = sampleTrackWorld(netN, transD - 4);
+  const startWx = sPre.wx + sPre.rightX * (transSide * bFace);
+  const startWz = sPre.wz + sPre.rightZ * (transSide * bFace);
+  const aimWx = sT.wx + sT.rightX * (transSide * bFace);
+  const aimWz = sT.wz + sT.rightZ * (transSide * bFace);
+  const aimPsi = Math.atan2(aimWx - startWx, -(aimWz - startWz));
+  cWall.wx = startWx;
+  cWall.wz = startWz;
+  cWall.psi = aimPsi;
+  cWall.vx = Math.sin(aimPsi) * 42;
+  cWall.vz = -Math.cos(aimPsi) * 42;
+  cWall.v = 42;
+  cWall.d = transD - 4;
+  cWall._worldInit = true;
+  cWall._worldTrackId = "nurburgring";
+  const stW = { clock: 1, accum: 0 };
+  let sawEndcapOrRail = false;
+  let trappedInside = false;
+  for (let i = 0; i < 40; i++) {
+    stepFixed([cWall], { 0: { throttle: 1, steer: 0 } }, 1 / 60, stW, "nurburgring", { freeRoam: true });
+    if (cWall.lastContact && /guardrail/.test(cWall.lastContact.kind)) sawEndcapOrRail = true;
+    const pNow = projectWorldToTrack(netN, cWall.wx, cWall.wz, cWall.d);
+    if (hasGuardrail("nurburgring", pNow.d, transSide) && !inTunnel("nurburgring", pNow.d) && !onBridge("nurburgring", pNow.d)) {
+      const bf = Math.max(TRACKS.nurburgring.wallHalf, pNow.roadHalf + 4.8);
+      if (Math.abs(pNow.x) > bf - 0.55 && Math.abs(pNow.x) < bf + 0.55) trappedInside = true;
+    }
+  }
+  assert.equal(sawEndcapOrRail, true, "Approaching a guardrail end-on from an unwalled shoulder must trigger solid guardrail/endcap contact");
+  assert.equal(trappedInside, false, "Car must NEVER slip inside the physical guardrail thickness band");
+
+  // 2. Steel streetlamp_pole and corner_tire_wall are SOLID_STATIC colliders across worlds
+  const lampCol = netN.colliders.find((c) => c.kind === "streetlamp_pole");
+  const tireCol = netN.colliders.find((c) => c.kind === "corner_tire_wall");
+  const endcapCol = netN.colliders.find((c) => c.kind === "guardrail_endcap");
+  assert.ok(lampCol && lampCol.cat === COLLIDER_CAT.SOLID_STATIC, "streetlamp_pole must be SOLID_STATIC");
+  assert.ok(tireCol && tireCol.cat === COLLIDER_CAT.SOLID_STATIC, "corner_tire_wall must be SOLID_STATIC");
+  assert.ok(endcapCol && endcapCol.cat === COLLIDER_CAT.SOLID_STATIC, "guardrail_endcap must be SOLID_STATIC");
+
+  // 3. Lightweight breakaway props expose numeric colId for 3D visual topple physics in world.js
+  const lightProp = netN.colliders.find((c) => c.cat === COLLIDER_CAT.LIGHTWEIGHT_PROP);
+  const cProp = grid(0, false, { model: 0 }, "nurburgring");
+  cProp.wx = lightProp.wx;
+  cProp.wz = lightProp.wz + 5;
+  cProp.psi = 0;
+  cProp.vx = 0;
+  cProp.vz = -34;
+  cProp.v = 34;
+  cProp._worldInit = true;
+  cProp._worldTrackId = "nurburgring";
+  const stP = { clock: 1, accum: 0 };
+  let gotColId = -1;
+  for (let i = 0; i < 20; i++) {
+    stepFixed([cProp], { 0: { throttle: 1 } }, 1 / 60, stP, "nurburgring", { freeRoam: true });
+    if (cProp.lastContact && cProp.lastContact.cat === COLLIDER_CAT.LIGHTWEIGHT_PROP) {
+      gotColId = cProp.lastContact.colId;
+    }
+  }
+  assert.equal(gotColId, lightProp.id, `Hitting lightweight prop must report exact colId=${lightProp.id} for 3D knock-down animation`);
 });

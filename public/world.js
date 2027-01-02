@@ -506,14 +506,20 @@ function makeAsphaltTextures(mode = "dry") {
       const i2 = y * size + x;
       const idx = i2 * 4;
       const u = x / size;
-      const fineGrain = (rnd() - 0.5) * 28;
+      const fineGrain = (rnd() - 0.5) * 32;
       const coarse =
-        Math.sin(u * 62.83 + Math.cos(v * 50.26) * 1.4) * 5.5 +
-        Math.cos(v * 94.24 + u * 31.41) * 4.0 +
-        Math.sin((u + v) * 125.66) * 2.5;
-      heights[i2] = fineGrain * 0.24 + coarse * 0.35;
+        Math.sin(u * 62.83 + Math.cos(v * 50.26) * 1.4) * 6.2 +
+        Math.cos(v * 94.24 + u * 31.41) * 4.5 +
+        Math.sin((u + v) * 125.66) * 2.8;
+      // Longitudinal asphalt paver joint seams at lane center & quarter edges
+      const seamCenter = Math.exp(-(((u - 0.50) / 0.0045) ** 2));
+      const seamQ =
+        Math.exp(-(((u - 0.25) / 0.0032) ** 2)) +
+        Math.exp(-(((u - 0.75) / 0.0032) ** 2));
+      const seamDip = seamCenter * 5.2 + seamQ * 2.4;
+      heights[i2] = fineGrain * 0.19 + coarse * 0.44 - seamDip;
 
-      // Dual tyre-track rubber deposits along left & right racing lanes
+      // Dual tyre-track rubber deposits along left & right racing lanes (specular polished tarmac!)
       const groove =
         Math.exp(-(((u - 0.27) / 0.095) ** 2)) +
         Math.exp(-(((u - 0.73) / 0.095) ** 2));
@@ -528,12 +534,20 @@ function makeAsphaltTextures(mode = "dry") {
         ? Math.max(0, Math.min(1, (puddleNoise - 0.14) / 0.85))
         : 0;
 
-      const base = (winter ? 54 : wet ? 28 : 43) + fineGrain * 0.46 + coarse * 0.42 - groove * 12.5;
+      const quartzSpark = rnd() > 0.988 ? 8 : 0;
+      const base =
+        (winter ? 56 : wet ? 27 : 44) +
+        fineGrain * 0.32 +
+        coarse * 0.42 +
+        quartzSpark -
+        groove * 14.0 -
+        seamCenter * 10.0 -
+        seamQ * 5.0;
       const edgeFrost = winter
         ? Math.max(0, 1 - Math.min(u, 1 - u) / 0.13) * (0.76 + rnd() * 0.24)
         : 0;
 
-      let r = Math.max(14, Math.min(96, base - puddleDepth * 14));
+      let r = Math.max(14, Math.min(104, base - puddleDepth * 14));
       let g = r + (winter ? 4 : wet ? 3 : 2);
       let b = r + (winter ? 10 : wet ? 8 : 5);
       if (edgeFrost > 0.01) {
@@ -547,10 +561,10 @@ function makeAsphaltTextures(mode = "dry") {
       aImg.data[idx + 2] = b;
       aImg.data[idx + 3] = 255;
 
-      // Wet puddles drop roughness cleanly to ~46 while damp coarse tarmac stays ~174 (sleek damp pools, no zebra spots!)
+      // Balanced specular contrast: subtle tire-polished sheen without washing out lane lines in direct sun!
       const roughVal = wet
-        ? Math.max(46, Math.min(206, 174 - puddleDepth * 124 - groove * 20 + fineGrain * 0.45))
-        : Math.max(72, Math.min(242, (winter ? 204 : 216) - groove * 28 + fineGrain * 0.5));
+        ? Math.max(42, Math.min(200, 168 - puddleDepth * 124 - groove * 24 + fineGrain * 0.45))
+        : Math.max(158, Math.min(242, (winter ? 214 : 226) - groove * 50 - seamCenter * 14 + fineGrain * 0.45));
       rImg.data[idx] = rImg.data[idx + 1] = rImg.data[idx + 2] = roughVal;
       rImg.data[idx + 3] = 255;
     }
@@ -562,8 +576,8 @@ function makeAsphaltTextures(mode = "dry") {
     for (let x = 0; x < size; x++) {
       const xm = (x - 1 + size) % size;
       const xp = (x + 1) % size;
-      const dx = (heights[y * size + xm] - heights[y * size + xp]) * 0.11;
-      const dy = (heights[ym * size + x] - heights[yp * size + x]) * 0.11;
+      const dx = (heights[y * size + xm] - heights[y * size + xp]) * 0.30;
+      const dy = (heights[ym * size + x] - heights[yp * size + x]) * 0.30;
       const len = Math.hypot(dx, dy, 1);
       const idx = (y * size + x) * 4;
       nImg.data[idx] = Math.round(((dx / len) * 0.5 + 0.5) * 255);
@@ -604,14 +618,24 @@ function makeAsphaltTextures(mode = "dry") {
     aCtx.stroke();
   }
 
-  // Weathered motorsport edge lines & dashed lane markers
-  aCtx.fillStyle = "rgba(244, 244, 240, 0.90)";
-  aCtx.fillRect(20, 0, 18, size);
-  aCtx.fillRect(size - 38, 0, 18, size);
-  for (let chip = 0; chip < 34; chip++) {
-    aCtx.fillStyle = "rgba(38,42,48,0.48)";
-    aCtx.fillRect(20, rnd() * size, 18, 4 + rnd() * 12);
-    aCtx.fillRect(size - 38, rnd() * size, 18, 4 + rnd() * 12);
+  // Weathered motorsport edge lines & dashed lane markers (high-contrast thermoplastic paint!)
+  aCtx.fillStyle = "rgba(248, 248, 244, 0.95)";
+  aCtx.fillRect(18, 0, 20, size);
+  aCtx.fillRect(size - 38, 0, 20, size);
+  // Subtle dark tar curb-edge seal right beside outer lines
+  aCtx.fillStyle = "rgba(18, 20, 24, 0.42)";
+  aCtx.fillRect(8, 0, 10, size);
+  aCtx.fillRect(size - 18, 0, 10, size);
+  for (let chip = 0; chip < 28; chip++) {
+    aCtx.fillStyle = "rgba(38,42,48,0.42)";
+    aCtx.fillRect(18, rnd() * size, 20, 3 + rnd() * 10);
+    aCtx.fillRect(size - 38, rnd() * size, 20, 3 + rnd() * 10);
+  }
+  // Longitudinal rubber braking-marbles streaks inside racing lines
+  aCtx.fillStyle = "rgba(16, 18, 22, 0.18)";
+  for (let st = 0; st < 18; st++) {
+    const sx = (st % 2 === 0 ? 0.24 : 0.70) * size + (rnd() - 0.5) * 70;
+    aCtx.fillRect(sx, rnd() * size, 6 + rnd() * 14, 70 + rnd() * 160);
   }
 
   aCtx.fillStyle = winter ? "rgba(235, 244, 255, 0.78)" : "rgba(255, 198, 92, 0.76)";
@@ -1236,6 +1260,7 @@ let roadMeshRef = null;
 let plazaMeshRefs = [];
 let brakingLineMesh = null;
 let festivalFlags = [];
+let breakawayProps = new Map();
 let canopyShadowMeshes = [];
 let startLightMeshes = [];
 let paddockSpots = [];
@@ -1821,7 +1846,7 @@ function addSkidQuadWorld(wPos, dirX, dirZ) {
   const rz = dirX * 0.145;
   const fx = dirX * 0.56;
   const fz = dirZ * 0.56;
-  const y = wPos.y + 0.028;
+  const y = wPos.y + 0.046;
   const verts = [
     [wPos.x - fx - rx, y, wPos.z - fz - rz],
     [wPos.x - fx + rx, y, wPos.z - fz + rz],
@@ -2434,13 +2459,13 @@ function applyLightingAndRoadSurface(track) {
 
   if (bloomPass && !studioStageActive) {
     if (isNight) {
-      bloomPass.threshold = 1.48;
-      bloomPass.strength = 0.14;
-      bloomPass.radius = 0.26;
-    } else {
-      bloomPass.threshold = 1.78;
+      bloomPass.threshold = 1.65;
       bloomPass.strength = 0.11;
-      bloomPass.radius = 0.24;
+      bloomPass.radius = 0.22;
+    } else {
+      bloomPass.threshold = 3.25;
+      bloomPass.strength = 0.04;
+      bloomPass.radius = 0.16;
     }
   }
 
@@ -2458,9 +2483,10 @@ function applyLightingAndRoadSurface(track) {
       roadMat.map = roadTex.map;
       roadMat.roughnessMap = roadTex.roughnessMap;
       roadMat.normalMap = roadTex.normalMap;
-      roadMat.roughness = isWet ? 0.48 : isNight ? 0.68 : isWinter ? 0.88 : 0.88;
-      roadMat.metalness = isWet ? 0.18 : isNight ? 0.10 : 0.05;
-      roadMat.envMapIntensity = isWet ? 1.18 : isNight ? 0.86 : 0.54;
+      roadMat.normalScale.set(0.34, 0.34);
+      roadMat.roughness = isWet ? 0.38 : isNight ? 0.56 : isWinter ? 0.80 : 0.80;
+      roadMat.metalness = isWet ? 0.24 : isNight ? 0.14 : 0.04;
+      roadMat.envMapIntensity = isWet ? 1.42 : isNight ? 1.08 : 0.58;
       roadMat.needsUpdate = true;
     }
     for (const pm of plazaMeshRefs) {
@@ -2656,6 +2682,7 @@ export function setTrack(trackId = "nurburgring") {
   plazaMeshRefs = [];
   brakingLineMesh = null;
   festivalFlags = [];
+  breakawayProps = new Map();
   canopyShadowMeshes = [];
   startLightMeshes = [];
   paddockSpots = [];
@@ -2903,32 +2930,57 @@ export function setTrack(trackId = "nurburgring") {
     };
   }
   {
+    // 7-Vertex Crowned 3D Motorsport Road + Paved Shoulder Apron (realistic camber, specular roll-off & shoulder blend!)
     const pos = [];
     const uv = [];
+    const col = [];
     const idx = [];
+    const cols = 7;
+    const cAsph = new T.Color(0xffffff);
+    const cApron = new T.Color(
+      isWinter ? 0xd0dfee : isDesert ? 0xcda47a : isNight ? 0x5c6676 : isEifel ? 0x7b8075 : 0x84877d,
+    );
     for (let i = 0; i <= trackLength; i++) {
       const rh = roadHalfArr[i] || rHalf;
-      const pL = point(i, -rh - 0.18, 0);
-      const pR = point(i, rh + 0.18, 0);
-      pos.push(pL.x, pL.y, pL.z, pR.x, pR.y, pR.z);
+      const thL = !!inPlazaThroat(track, i, -1);
+      const thR = !!inPlazaThroat(track, i, 1);
+      const xs = [-rh - 1.35, -rh - 0.12, -rh * 0.48, 0, rh * 0.48, rh + 0.12, rh + 1.35];
+      const ys = [thL ? -0.022 : -0.048, -0.004, 0.022, 0.034, 0.022, -0.004, thR ? -0.022 : -0.048];
+      const us = [-0.08, 0.0, 0.26, 0.5, 0.74, 1.0, 1.08];
       const vCoord = i / 10;
-      uv.push(0, vCoord, 1, vCoord);
-      const a = i * 2;
-      if (i < trackLength) idx.push(a, a + 1, a + 2, a + 1, a + 3, a + 2);
+      const row = i * cols;
+      for (let j = 0; j < cols; j++) {
+        const pt = point(i, xs[j], ys[j]);
+        pos.push(pt.x, pt.y, pt.z);
+        uv.push(us[j], vCoord);
+        const cV = j === 0 || j === cols - 1 ? cApron : cAsph;
+        col.push(cV.r, cV.g, cV.b);
+      }
+      if (i < trackLength) {
+        for (let j = 0; j < cols - 1; j++) {
+          const a = row + j;
+          const b = a + 1;
+          const c = row + cols + j;
+          const d = c + 1;
+          idx.push(a, b, c, b, d, c);
+        }
+      }
     }
     const geo = new T.BufferGeometry();
     geo.setAttribute("position", new T.Float32BufferAttribute(pos, 3));
     geo.setAttribute("uv", new T.Float32BufferAttribute(uv, 2));
+    geo.setAttribute("color", new T.Float32BufferAttribute(col, 3));
     geo.setIndex(idx);
     geo.computeVertexNormals();
     const roadMat = new T.MeshStandardMaterial({
+      vertexColors: true,
       map: roadTex.map,
       roughnessMap: roadTex.roughnessMap,
       normalMap: roadTex.normalMap,
-      normalScale: new T.Vector2(0.14, 0.14),
-      roughness: isWetNow ? 0.42 : isNight ? 0.54 : isWinter ? 0.86 : 0.9,
-      metalness: isWetNow ? 0.22 : isNight ? 0.16 : 0.05,
-      envMapIntensity: isWetNow ? 1.38 : isNight ? 1.08 : 0.52,
+      normalScale: new T.Vector2(0.34, 0.34),
+      roughness: isWetNow ? 0.38 : isNight ? 0.56 : isWinter ? 0.80 : 0.80,
+      metalness: isWetNow ? 0.24 : isNight ? 0.14 : 0.04,
+      envMapIntensity: isWetNow ? 1.42 : isNight ? 1.08 : 0.58,
     });
     applyAsphaltMacroBreakup(roadMat);
     roadMeshRef = new T.Mesh(geo, roadMat);
@@ -3107,12 +3159,12 @@ export function setTrack(trackId = "nurburgring") {
     for (let i = 0; i <= trackLength; i += 2) {
       const rh = roadHalfArr[i] || rHalf;
       const wh = Math.max(wHalf, rh + 5.2);
-      const offsets = [rh + 0.14, rh + 1.8, wh + 0.5, wh + 7.5, wh + 24.0];
+      const offsets = [rh + 1.28, rh + 2.6, wh + 0.5, wh + 7.5, wh + 24.0];
       const inThroat = !!inPlazaThroat(track, i, side);
       const row = (i / 2) * nOff;
       for (let j = 0; j < nOff; j++) {
         const x = side * offsets[j];
-        const pGround = j <= 1 ? point(i, x, j === 0 ? -0.02 : -0.06) : pointOnGround(i, x, j === 2 ? -0.10 : -0.04);
+        const pGround = j <= 1 ? point(i, x, j === 0 ? -0.048 : -0.085) : pointOnGround(i, x, j === 2 ? -0.10 : -0.04);
         pos.push(pGround.x, inThroat ? pGround.y - 0.18 : pGround.y, pGround.z);
         const cMix = j === 0 ? cEdge : j <= 2 ? cShoulder : cVerge;
         col.push(cMix.r, cMix.g, cMix.b);
@@ -3165,7 +3217,7 @@ export function setTrack(trackId = "nurburgring") {
         Math.min(rHalf - 1.5, -Math.sign(bNow) * Math.min(3.3, Math.abs(bNow) * 1.4)),
       );
       const slope = Math.atan2(elevAt(i + 2) - elevAt(i - 2), 4);
-      dummyLine.position.copy(point(i, lineX, 0.036));
+      dummyLine.position.copy(point(i, lineX, 0.048));
       dummyLine.rotation.set(slope, -yaw(i), -bankAt(i), "YXZ");
       dummyLine.scale.set(1.05, 1, 1.3);
       dummyLine.updateMatrix();
@@ -3287,36 +3339,66 @@ export function setTrack(trackId = "nurburgring") {
     put(sharedBox, 0xff4938, vp.clone().add(V(0, 3.4, 0)), 0.18, 6.2, 0.18, vd.yaw, 0, true);
   }
 
-  // Playable On-Map Drift Zone Entry/Exit Feather Flags, Tarmac Chevrons & Plaza Perimeter Hardware
+  // Playable On-Map Drift Zone Entry/Exit Feather Flags (Breakaway 3D Groups!) & Tarmac Chevrons
+  const registerBreakaway = (colId, group, wx, wz, baseRotY) => {
+    const key = colId >= 0 ? colId : `p_${Math.round(wx)}_${Math.round(wz)}`;
+    breakawayProps.set(key, {
+      group,
+      basePos: group.position.clone(),
+      baseRotY,
+      wx,
+      wz,
+      active: false,
+      vx: 0,
+      vy: 0,
+      vz: 0,
+      avx: 0,
+      avz: 0,
+      rx: 0,
+      rz: 0,
+      timer: 0,
+    });
+  };
+  const poleMatShared = new T.MeshStandardMaterial({ color: 0x262e3a, roughness: 0.45, metalness: 0.55 });
+  const signPostGeo = new T.BoxGeometry(0.10, 1.4, 0.10);
+  const flagPoleGeo = new T.CylinderGeometry(0.055, 0.065, 6.4, 6);
+
+  for (const df of plan.driftZoneFlags || []) {
+    const bp = point(df.d, df.side * (df.rh + 1.55), 0);
+    const gProp = new T.Group();
+    gProp.position.copy(bp);
+    gProp.rotation.y = -df.yaw;
+    const pole = new T.Mesh(flagPoleGeo, poleMatShared);
+    pole.position.y = 3.2;
+    gProp.add(pole);
+    const dzFlag = new T.Mesh(
+      new T.PlaneGeometry(1.15, 3.2, 1, 4),
+      new T.MeshStandardMaterial({
+        color: df.isEntry ? 0xff4938 : 0xfacc15,
+        emissive: df.isEntry ? 0x66120a : 0x523b04,
+        emissiveIntensity: 0.45,
+        roughness: 0.45,
+        side: T.DoubleSide,
+      }),
+    );
+    dzFlag.position.set(0, 5.1, 0);
+    dzFlag.rotation.y = Math.PI / 2;
+    dzFlag.userData.phase = df.d * 0.19 + df.side;
+    gProp.add(dzFlag);
+    trackGroup.add(gProp);
+    festivalFlags.push(dzFlag);
+    registerBreakaway(df.colId, gProp, df.wx, df.wz, -df.yaw);
+  }
   for (const dz of net.driftZones || []) {
     for (const [dGate, isEntry] of [[dz.startD, true], [dz.endD, false]]) {
       const a = yaw(dGate);
       const rh = roadHalfArr[dGate % trackLength] || rHalf;
-      for (const s of [-1, 1]) {
-        const bp = point(dGate, s * (rh + 1.55), 0);
-        put(sharedCyl, 0x202630, bp.clone().add(V(0, 3.6, 0)), 0.12, 7.2, 0.12, a);
-        const dzFlag = new T.Mesh(
-          new T.PlaneGeometry(1.15, 3.2, 1, 4),
-          new T.MeshStandardMaterial({
-            color: isEntry ? 0xff4938 : 0xfacc15,
-            emissive: isEntry ? 0x66120a : 0x523b04,
-            emissiveIntensity: 0.45,
-            roughness: 0.45,
-            side: T.DoubleSide,
-          }),
-        );
-        dzFlag.position.copy(bp.clone().add(V(0, 5.2, 0)));
-        dzFlag.rotation.y = -a + Math.PI / 2;
-        dzFlag.userData.phase = dGate * 0.19 + s;
-        trackGroup.add(dzFlag);
-        festivalFlags.push(dzFlag);
-      }
       // Crisp entry/exit tarmac stripes
       for (let k = -4; k <= 4; k++) {
         put(
           sharedBox,
           isEntry ? 0xff4938 : 0xfacc15,
-          point(dGate, k * (rh * 0.21), 0.032),
+          point(dGate, k * (rh * 0.21), 0.044),
           1.05,
           0.015,
           1.65,
@@ -3344,78 +3426,269 @@ export function setTrack(trackId = "nurburgring") {
     put(sharedBox, isSakura ? 0xc8241b : 0xff4938, pavPos.clone().add(V(0, 5.6, 0)), pv.w + 1.7, 0.7, pv.d + 2.0, pv.yaw);
   }
 
-  // 4. FIA RUMBLE KERBS, SELECTIVE ARMCO GUARDRAILS & STAGGERED RED/WHITE TIRE WALLS
-  for (const s of [-1, 1]) {
-    for (let i = 0; i < trackLength; i += 4) {
-      const a = yaw(i);
-      const bk = -bankAt(i);
-      const sl = Math.atan2(elevAt(i + 2) - elevAt(i - 2), 4);
-      const rh = roadHalfArr[i] || rHalf;
-      const wh = Math.max(wHalf, rh + 4.8);
-      const bVal = track.bend(i);
-      const b = Math.abs(bVal);
+  // 4. CONTINUOUS SPLINE-EXTRUDED 3D SERRATED FIA KERBS, CURVED W-BEAM/CONCRETE BARRIERS & CAT'S-EYE STUDS
+  {
+    // 4A. Single Continuous Indexed 3D Bevelled & Serrated FIA Kerb Ribbon (1 draw call, zero hairpin brick gaps!)
+    const kPos = [];
+    const kUv = [];
+    const kCol = [];
+    const kIdx = [];
+    const cRed = new T.Color(isWinter ? 0x0284c7 : 0xe12d24);
+    const cWhite = new T.Color(0xf0efe9);
+    const cTmp = new T.Color();
+    let kVertBase = 0;
 
-      // Painted FIA rumble kerbs flush along variable road edge (open cleanly across Drift Plaza throats!)
-      if (!inPlazaThroat(track, i, s) && (b > 1.02 || i < 95 || i > trackLength - 65)) {
-        put(
-          sharedBox,
-          i % 8 < 4 ? (isWinter ? 0x0284c7 : 0xff4938) : 0xf4f4f2,
-          point(i, s * (rh + 0.52), 0.032),
-          1.0,
-          0.07,
-          4.08,
-          a,
-          bk,
-          false,
-          sl,
-        );
-      }
-
-      if (!hasGuardrail(track, i, s)) continue;
-      if (inTunnel(track, i) || onBridge(track, i)) continue;
-
-      if (isNaturalRoad) {
-        // Galvanized Armco W-beam steel barrier along start/finish & steep outer bends
-        put(sharedBox, 0x3b434f, point(i, s * (wh + 0.36), 0.44), 0.12, 0.9, 0.12, a, 0, false, sl);
-        put(sharedBox, isWinter ? 0xd2deea : 0xb4bcc6, point(i, s * (wh + 0.2), 0.68), 0.09, 0.18, 4.12, a, 0, false, sl);
-        put(sharedBox, isWinter ? 0xc2d0de : 0x9aa3ae, point(i, s * (wh + 0.2), 0.42), 0.09, 0.16, 4.12, a, 0, false, sl);
-        if (isEifel && i % 12 === 0) {
-          put(sharedBox, 0x47515e, point(i, s * (wh + 1.15), 1.5), 0.08, 3.0, 0.08, a);
+    const emitKerbRun = (s, runStart, runEnd) => {
+      const len = runEnd - runStart + 1;
+      if (len < 2) return;
+      for (let k = 0; k < len; k++) {
+        const i = runStart + k;
+        const dm = i % trackLength;
+        const rh = roadHalfArr[dm] || rHalf;
+        const bAbs = Math.abs(track.bend(dm));
+        const endTaper = k === 0 || k === len - 1 ? 0.12 : 1.0;
+        const serrate = k % 2 === 0 ? 0.012 : -0.006;
+        const isRed = Math.floor(i / 2) % 2 === 0;
+        const scuff = bAbs > 1.38 ? 0.80 : 0.94;
+        const offs = [rh - 0.04, rh + 0.28, rh + 0.98, rh + 1.16];
+        const ys = [0.004, (0.062 + serrate) * endTaper, (0.066 + serrate * 0.5) * endTaper, -0.044];
+        const order = s > 0 ? [0, 1, 2, 3] : [3, 2, 1, 0];
+        for (let m = 0; m < 4; m++) {
+          const oi = order[m];
+          const p = point(dm, s * offs[oi], ys[oi]);
+          kPos.push(p.x, p.y, p.z);
+          kUv.push(oi / 3, k * 0.5);
+          cTmp.copy(isRed ? cRed : cWhite);
+          if (oi <= 1) cTmp.multiplyScalar(scuff);
+          else if (oi === 3) cTmp.multiplyScalar(0.72);
+          kCol.push(cTmp.r, cTmp.g, cTmp.b);
         }
-      } else {
-        put(sharedBox, isNight ? 0x414b5b : 0x84898f, point(i, s * (wh + 0.25), 0.48), 0.54, 0.96, 4.12, a, 0, false, sl);
-        put(sharedBox, isNight ? 0x2b3340 : 0x5c6168, point(i, s * (wh + 0.2), 0.16), 0.68, 0.3, 4.12, a, 0, false, sl);
-      }
-
-      if (i % 8 === 0 && (isNight || isWinter || b > 1.32)) {
-        put(
-          sharedBox,
-          b > 1.45 ? 0xff4938 : s > 0 ? 0x55dfff : 0xf4f4f2,
-          point(i, s * (wh + 0.1), 0.78),
-          0.08,
-          0.12,
-          0.32,
-          a,
-          0,
-          true,
-        );
-      }
-
-      if (b > 1.48 && i % 8 === 0) {
-        const outSide = bVal > 0 ? -1 : 1;
-        if (s === outSide) {
-          const tCol = isEifel ? (i % 16 === 0 ? 0xff4938 : 0xf4f4f2) : i % 16 === 0 ? 0x2a2f38 : 0x181c22;
-          put(sharedCyl, tCol, point(i, s * (wh + 0.95), 0.42), 0.85, 0.84, 0.85, a);
-          if (isEifel) {
-            put(sharedCyl, 0x1c2026, point(i + 2, s * (wh + 1.55), 0.42), 0.85, 0.84, 0.85, a);
+        if (k < len - 1) {
+          const r0 = kVertBase + k * 4;
+          const r1 = r0 + 4;
+          for (let j = 0; j < 3; j++) {
+            kIdx.push(r0 + j, r0 + j + 1, r1 + j, r0 + j + 1, r1 + j + 1, r1 + j);
           }
         }
       }
+      kVertBase += len * 4;
+    };
+
+    for (const s of [-1, 1]) {
+      let inRun = false;
+      let runStart = 0;
+      for (let i = 0; i <= trackLength; i++) {
+        const dm = i % trackLength;
+        const active =
+          i < trackLength &&
+          !inPlazaThroat(track, dm, s) &&
+          (Math.abs(track.bend(dm)) > 0.94 || dm < 95 || dm > trackLength - 65);
+        if (active && !inRun) {
+          inRun = true;
+          runStart = i;
+        } else if (!active && inRun) {
+          emitKerbRun(s, runStart, i - 1);
+          inRun = false;
+        }
+      }
+    }
+    if (kPos.length) {
+      const kGeo = new T.BufferGeometry();
+      kGeo.setAttribute("position", new T.Float32BufferAttribute(kPos, 3));
+      kGeo.setAttribute("uv", new T.Float32BufferAttribute(kUv, 2));
+      kGeo.setAttribute("color", new T.Float32BufferAttribute(kCol, 3));
+      kGeo.setIndex(kIdx);
+      kGeo.computeVertexNormals();
+      const kMesh = new T.Mesh(
+        kGeo,
+        new T.MeshStandardMaterial({
+          vertexColors: true,
+          map: concreteTex,
+          roughness: 0.62,
+          metalness: 0.05,
+        }),
+      );
+      kMesh.receiveShadow = true;
+      trackGroup.add(kMesh);
+    }
+
+    // 4B. Continuous 1m-Sampled Extruded 3D W-Beam Armco Steel / Concrete Jersey Barriers (1 draw call, zero gaps!)
+    const bPos = [];
+    const bUv = [];
+    const bCol = [];
+    const bIdx = [];
+    let bVertBase = 0;
+    const armcoProf = [
+      [0.26, 0.78, 0.74],
+      [0.14, 0.70, 1.00],
+      [0.23, 0.56, 0.52],
+      [0.14, 0.42, 0.96],
+      [0.26, 0.34, 0.68],
+    ];
+    const jerseyProf = [
+      [0.02, -0.04, 0.62],
+      [0.14, 0.24, 0.86],
+      [0.22, 0.96, 1.00],
+      [0.44, 0.96, 0.94],
+      [0.58, -0.04, 0.66],
+    ];
+    const bProf = isNaturalRoad ? armcoProf : jerseyProf;
+    const pCount = bProf.length;
+    const bBaseC = new T.Color(
+      isNaturalRoad ? (isWinter ? 0xbecad8 : 0x9aa4b0) : isNight ? 0x525d6e : 0x8d939b,
+    );
+    const bVertC = new T.Color();
+
+    const emitBarrierRun = (s, runStart, runEnd) => {
+      const len = runEnd - runStart + 1;
+      if (len < 2) return;
+      for (let k = 0; k < len; k++) {
+        const i = runStart + k;
+        const dm = i % trackLength;
+        const rh = roadHalfArr[dm] || rHalf;
+        const wh = Math.max(wHalf, rh + 4.8);
+        const boltShade = k % 3 === 0 ? 0.92 : 1.0;
+        for (let m = 0; m < pCount; m++) {
+          const p = point(dm, s * (wh + bProf[m][0]), bProf[m][1]);
+          bPos.push(p.x, p.y, p.z);
+          bUv.push(k * 0.25, m / (pCount - 1));
+          bVertC.copy(bBaseC).multiplyScalar(bProf[m][2] * boltShade);
+          bCol.push(bVertC.r, bVertC.g, bVertC.b);
+        }
+        if (k < len - 1) {
+          const r0 = bVertBase + k * pCount;
+          const r1 = r0 + pCount;
+          for (let j = 0; j < pCount - 1; j++) {
+            if (s > 0) bIdx.push(r0 + j, r0 + j + 1, r1 + j, r0 + j + 1, r1 + j + 1, r1 + j);
+            else bIdx.push(r0 + j, r1 + j, r0 + j + 1, r0 + j + 1, r1 + j, r1 + j + 1);
+          }
+        }
+      }
+      bVertBase += len * pCount;
+      // Bullnose end-cap bollards at start & end of every open guardrail run (matches solid guardrail_endcap collider!)
+      for (const dEnd of [runStart % trackLength, runEnd % trackLength]) {
+        const rhE = roadHalfArr[dEnd] || rHalf;
+        const whE = Math.max(wHalf, rhE + 4.8);
+        put(
+          sharedCyl,
+          isNaturalRoad ? 0x9aa4b2 : 0xf5b800,
+          point(dEnd, s * (whE + 0.22), 0.46),
+          0.34,
+          0.92,
+          0.34,
+          yaw(dEnd),
+        );
+      }
+    };
+
+    for (const s of [-1, 1]) {
+      let inRun = false;
+      let runStart = 0;
+      for (let i = 0; i <= trackLength; i++) {
+        const dm = i % trackLength;
+        const active =
+          i < trackLength &&
+          hasGuardrail(track, dm, s) &&
+          !inTunnel(track, dm) &&
+          !onBridge(track, dm);
+        if (active && !inRun) {
+          inRun = true;
+          runStart = i;
+        } else if (!active && inRun) {
+          emitBarrierRun(s, runStart, i - 1);
+          inRun = false;
+        }
+      }
+    }
+    if (bPos.length) {
+      const bGeo = new T.BufferGeometry();
+      bGeo.setAttribute("position", new T.Float32BufferAttribute(bPos, 3));
+      bGeo.setAttribute("uv", new T.Float32BufferAttribute(bUv, 2));
+      bGeo.setAttribute("color", new T.Float32BufferAttribute(bCol, 3));
+      bGeo.setIndex(bIdx);
+      bGeo.computeVertexNormals();
+      const bMat = isNaturalRoad
+        ? new T.MeshStandardMaterial({
+            vertexColors: true,
+            roughness: 0.44,
+            metalness: 0.62,
+            side: T.DoubleSide,
+          })
+        : new T.MeshStandardMaterial({
+            vertexColors: true,
+            map: concreteTex,
+            roughness: 0.78,
+            metalness: 0.08,
+            side: T.DoubleSide,
+          });
+      const bMesh = new T.Mesh(bGeo, bMat);
+      bMesh.castShadow = true;
+      bMesh.receiveShadow = true;
+      trackGroup.add(bMesh);
+    }
+
+    // 4C. Galvanized I-Beam Guardrail Support Posts, Post Reflectors & Cat's-Eye Edge Studs
+    for (const s of [-1, 1]) {
+      for (let i = 0; i < trackLength; i += 3) {
+        const a = yaw(i);
+        const sl = Math.atan2(elevAt(i + 2) - elevAt(i - 2), 4);
+        const rh = roadHalfArr[i] || rHalf;
+        const wh = Math.max(wHalf, rh + 4.8);
+        const b = Math.abs(track.bend(i));
+
+        // Retroreflective cat's-eye road studs along curves, night & rain/winter edges
+        if (i % 9 === 0 && !inPlazaThroat(track, i, s) && (b > 0.92 || isNight || isWetNow || isWinter)) {
+          put(
+            sharedBox,
+            b > 1.4 ? 0xff9e2c : s > 0 ? 0xf8fafc : 0xffd166,
+            point(i, s * (rh - 0.14), 0.018),
+            0.14,
+            0.03,
+            0.22,
+            a,
+            -bankAt(i),
+            true,
+            sl,
+          );
+        }
+
+        if (!hasGuardrail(track, i, s) || inTunnel(track, i) || onBridge(track, i)) continue;
+        if (isNaturalRoad) {
+          put(sharedBox, 0x3b434f, point(i, s * (wh + 0.36), 0.44), 0.11, 0.90, 0.12, a, 0, false, sl);
+          if (isEifel && i % 12 === 0) {
+            put(sharedBox, 0x47515e, point(i, s * (wh + 1.15), 1.5), 0.08, 3.0, 0.08, a);
+          }
+        }
+        if (i % 6 === 0 && (isNight || isWinter || b > 1.25)) {
+          put(
+            sharedBox,
+            b > 1.45 ? 0xff4938 : s > 0 ? 0x55dfff : 0xf4f4f2,
+            point(i, s * (wh + 0.12), isNaturalRoad ? 0.80 : 0.98),
+            0.09,
+            0.12,
+            0.34,
+            a,
+            0,
+            true,
+          );
+        }
+      }
+    }
+
+    // 4D. Outer-Bend Corner Tire Walls (1:1 synced with plan.cornerTireStacks solid colliders!)
+    for (const ct of plan.cornerTireStacks || []) {
+      put(sharedCyl, ct.color, point(ct.d, ct.lat, 0.42), 0.88, 0.86, 0.88, ct.yaw);
     }
   }
 
-  // Yellow/Black Corner Chevron Signs (1:1 synced with plan.chevronSigns!)
+  // Yellow/Black Corner Chevron Signs (Breakaway 3D Groups — 1:1 synced with plan.chevronSigns!)
   for (const ch of plan.chevronSigns) {
+    const gCh = new T.Group();
+    gCh.position.copy(point(ch.d, ch.outSide * (wHalf + 0.65), 0));
+    gCh.rotation.y = -ch.yaw;
+    const chPost = new T.Mesh(signPostGeo, poleMatShared);
+    chPost.position.y = 0.72;
+    gCh.add(chPost);
     const chevronMesh = new T.Mesh(
       new T.BoxGeometry(2.2, 0.85, 0.08),
       new T.MeshStandardMaterial({
@@ -3424,13 +3697,13 @@ export function setTrack(trackId = "nurburgring") {
         metalness: 0.1,
       }),
     );
-    chevronMesh.position.copy(point(ch.d, ch.outSide * (wHalf + 0.65), 1.55));
-    chevronMesh.rotation.y = -ch.yaw;
-    trackGroup.add(chevronMesh);
-    put(sharedBox, 0x3b4452, point(ch.d, ch.outSide * (wHalf + 0.65), 0.72), 0.1, 1.4, 0.1, ch.yaw);
+    chevronMesh.position.y = 1.55;
+    gCh.add(chevronMesh);
+    trackGroup.add(gCh);
+    registerBreakaway(ch.colId, gCh, ch.wx, ch.wz, -ch.yaw);
   }
 
-  // Checkered Start/Finish Line + Grid Boxes + Start Timing Gantry
+  // Start/Finish Checkered Line & Grid Boxes raised cleanly to crowned road y (+0.044)
   const startSlope = Math.atan2(elevAt(2) - elevAt(-2), 4);
   const startBank = -bankAt(0);
   for (let i = 0; i < 28; i++) {
@@ -3438,7 +3711,7 @@ export function setTrack(trackId = "nurburgring") {
       put(
         sharedBox,
         (i + j) % 2 ? 0x12151c : 0xf4f1ea,
-        point(j * 0.5, (i - 13.5) * 0.5, 0.025),
+        point(j * 0.5, (i - 13.5) * 0.5, 0.044),
         0.5,
         0.014,
         0.5,
@@ -3455,9 +3728,9 @@ export function setTrack(trackId = "nurburgring") {
     const ga = yaw(gd);
     const gs = Math.atan2(elevAt(gd + 2) - elevAt(gd - 2), 4);
     const gb = -bankAt(gd);
-    put(sharedBox, 0xf2f0ea, point(gd + 2.4, gx, 0.022), 2.3, 0.01, 0.14, ga, gb, false, gs);
-    put(sharedBox, 0xf2f0ea, point(gd + 1.4, gx - 1.15, 0.022), 0.14, 0.01, 2.0, ga, gb, false, gs);
-    put(sharedBox, 0xf2f0ea, point(gd + 1.4, gx + 1.15, 0.022), 0.14, 0.01, 2.0, ga, gb, false, gs);
+    put(sharedBox, 0xf2f0ea, point(gd + 2.4, gx, 0.042), 2.3, 0.01, 0.14, ga, gb, false, gs);
+    put(sharedBox, 0xf2f0ea, point(gd + 1.4, gx - 1.15, 0.042), 0.14, 0.01, 2.0, ga, gb, false, gs);
+    put(sharedBox, 0xf2f0ea, point(gd + 1.4, gx + 1.15, 0.042), 0.14, 0.01, 2.0, ga, gb, false, gs);
   }
 
   const rhStart = Math.max(rHalf, roadHalfArr[0] || rHalf);
@@ -3503,26 +3776,29 @@ export function setTrack(trackId = "nurburgring") {
   }
 
   const flagCols = [0xff8c1a, 0x14d8b4, 0xe63329, 0xfacc15];
-  for (let i = -30; i <= 90; i += 15) {
-    for (const s of [-1, 1]) {
-      const d = wrap(i);
-      const a = yaw(d);
-      const base = point(d, s * (wHalf + 1.5), 0);
-      put(sharedCyl, 0x627084, base.clone().add(V(0, 3.2, 0)), 0.08, 6.4, 0.08, a);
-      const flag = new T.Mesh(
-        new T.PlaneGeometry(0.95, 2.8, 1, 4),
-        new T.MeshStandardMaterial({
-          color: flagCols[Math.abs(i / 15 + (s > 0 ? 1 : 0)) % flagCols.length],
-          roughness: 0.55,
-          side: T.DoubleSide,
-        }),
-      );
-      flag.position.copy(base.clone().add(V(0, 4.7, 0)));
-      flag.rotation.y = -a + Math.PI / 2;
-      flag.userData.phase = i * 0.23 + s;
-      trackGroup.add(flag);
-      festivalFlags.push(flag);
-    }
+  for (const sf of plan.startFlags || []) {
+    const base = point(sf.d, sf.side * (wHalf + 1.5), 0);
+    const gFlag = new T.Group();
+    gFlag.position.copy(base);
+    gFlag.rotation.y = -sf.yaw;
+    const pole = new T.Mesh(flagPoleGeo, poleMatShared);
+    pole.position.y = 3.2;
+    gFlag.add(pole);
+    const flag = new T.Mesh(
+      new T.PlaneGeometry(0.95, 2.8, 1, 4),
+      new T.MeshStandardMaterial({
+        color: flagCols[Math.abs(sf.i / 15 + (sf.side > 0 ? 1 : 0)) % flagCols.length],
+        roughness: 0.55,
+        side: T.DoubleSide,
+      }),
+    );
+    flag.position.set(0, 4.7, 0);
+    flag.rotation.y = Math.PI / 2;
+    flag.userData.phase = sf.i * 0.23 + sf.side;
+    gFlag.add(flag);
+    trackGroup.add(gFlag);
+    festivalFlags.push(flag);
+    registerBreakaway(sf.colId, gFlag, sf.wx, sf.wz, -sf.yaw);
   }
 
   // 5. ICONIC LANDMARKS (1:1 synced with plan!)
@@ -3623,16 +3899,22 @@ export function setTrack(trackId = "nurburgring") {
     put(sharedBox, 0xff4938, ctrlPos.clone().add(V(0, 15.2, 0)), 7.8, 0.48, 7.8, ct.yaw, 0, true);
   }
 
-  // Brake distance marker boards (1:1 synced with plan.brakeBoards!)
+  // Brake distance marker boards (Breakaway 3D Groups — 1:1 synced with plan.brakeBoards!)
   for (const bb of plan.brakeBoards) {
+    const gBb = new T.Group();
+    gBb.position.copy(point(bb.d, bb.outSide * (wHalf + 0.9), 0));
+    gBb.rotation.y = -bb.yaw;
+    const bbPost = new T.Mesh(signPostGeo, poleMatShared);
+    bbPost.position.y = 0.6;
+    gBb.add(bbPost);
     const boardMesh = new T.Mesh(
       new T.BoxGeometry(1.45, 0.92, 0.08),
       new T.MeshStandardMaterial({ map: brakeBoardTex[bb.dist], roughness: 0.4, metalness: 0.1 }),
     );
-    boardMesh.position.copy(point(bb.d, bb.outSide * (wHalf + 0.9), 1.45));
-    boardMesh.rotation.y = -bb.yaw;
-    trackGroup.add(boardMesh);
-    put(sharedBox, 0x3b4452, point(bb.d, bb.outSide * (wHalf + 0.9), 0.6), 0.1, 1.2, 0.1, bb.yaw);
+    boardMesh.position.y = 1.45;
+    gBb.add(boardMesh);
+    trackGroup.add(gBb);
+    registerBreakaway(bb.colId, gBb, bb.wx, bb.wz, -bb.yaw);
   }
 
   // 6. TRACKSIDE ARCHITECTURE (1:1 synced with plan.buildings!)
@@ -3975,14 +4257,17 @@ export function setTrack(trackId = "nurburgring") {
     pendingChunkQueue.push(c);
   }
 
-  // Streetlamps & Overhead Highway Sign Gantries (1:1 synced with plan!)
+  // Streetlamps & Overhead Highway Sign Gantries (1:1 synced with solid plan.streetlamps!)
   for (const sl of plan.streetlamps) {
-    put(sharedBox, 0x3d4654, point(sl.d, sl.side * (wHalf + 0.95), 4.2), 0.18, 8.4, 0.18, sl.yaw);
-    put(sharedBox, 0x3d4654, point(sl.d, sl.side * (wHalf - 0.35), 8.25), 2.5, 0.14, 0.18, sl.yaw);
+    const poleLat = sl.lat !== undefined ? sl.lat : sl.side * (wHalf + 1.45);
+    const armLat = poleLat - sl.side * 1.30;
+    const headLat = poleLat - sl.side * 2.30;
+    put(sharedBox, 0x3d4654, point(sl.d, poleLat, 4.2), 0.22, 8.4, 0.22, sl.yaw);
+    put(sharedBox, 0x3d4654, point(sl.d, armLat, 8.25), 2.5, 0.14, 0.18, sl.yaw);
     put(
       sharedBox,
       isNight ? 0xffcb78 : 0xfff6e5,
-      point(sl.d, sl.side * (wHalf - 1.35), 8.1),
+      point(sl.d, headLat, 8.1),
       0.95,
       0.12,
       0.34,
@@ -4048,6 +4333,7 @@ export function setTrack(trackId = "nurburgring") {
 
   // Freeze static track world matrices so Three.js skips redundant per-frame matrix math!
   const animatedTrackObjs = new Set([...festivalFlags, ...startLightMeshes]);
+  for (const bp of breakawayProps.values()) animatedTrackObjs.add(bp.group);
   trackGroup.traverse((obj) => {
     if (obj !== trackGroup && !animatedTrackObjs.has(obj)) {
       obj.updateMatrix();
@@ -5828,6 +6114,66 @@ export function draw(
             spawnSmoke(_tmpWheelWorld, surf, smokeInt, vxB, vzB);
           }
         }
+      }
+    }
+  }
+
+  // 3D Breakaway Knock-Down Physics for Lightweight Trackside Signs & Flags (zero visual ghosting!)
+  if (!menu && breakawayProps.size > 0) {
+    for (const c of cars) {
+      const lc = c.lastPropContact || (c.lastContact && c.lastContact.cat === COLLIDER_CAT.LIGHTWEIGHT_PROP ? c.lastContact : null);
+      if (!lc) continue;
+      let rec = lc.colId >= 0 ? breakawayProps.get(lc.colId) : null;
+      if (!rec) {
+        for (const cand of breakawayProps.values()) {
+          if (!cand.active && Math.hypot(cand.wx - lc.wx, cand.wz - lc.wz) < 2.6) {
+            rec = cand;
+            break;
+          }
+        }
+      }
+      if (rec && !rec.active) {
+        const spd = Math.hypot(c.vx || 0, c.vz || 0);
+        const dirX = spd > 1 ? (c.vx || 0) / spd : Math.sin(c.psi || 0);
+        const dirZ = spd > 1 ? (c.vz || 0) / spd : -Math.cos(c.psi || 0);
+        const launch = Math.min(26, Math.max(8, spd * 0.52));
+        rec.active = true;
+        rec.timer = 0;
+        rec.vx = dirX * launch + (Math.random() - 0.5) * 3.0;
+        rec.vy = 3.6 + Math.min(5.2, spd * 0.075);
+        rec.vz = dirZ * launch + (Math.random() - 0.5) * 3.0;
+        rec.avx = (Math.random() > 0.5 ? 1 : -1) * (4.5 + Math.random() * 4.0);
+        rec.avz = (Math.random() > 0.5 ? 1 : -1) * (4.0 + Math.random() * 3.5);
+      }
+    }
+    const pRef = cars.find((v) => !v.traffic && v.id === myId) || cars[0];
+    for (const rec of breakawayProps.values()) {
+      if (!rec.active) continue;
+      rec.timer += vfxDt;
+      if (rec.timer < 3.2) {
+        rec.vy -= 18.5 * vfxDt;
+        rec.group.position.x += rec.vx * vfxDt;
+        rec.group.position.y += rec.vy * vfxDt;
+        rec.group.position.z += rec.vz * vfxDt;
+        const floorY = rec.basePos.y + 0.14;
+        if (rec.group.position.y <= floorY) {
+          rec.group.position.y = floorY;
+          rec.vy = Math.abs(rec.vy) > 2.0 ? -rec.vy * 0.25 : 0;
+          rec.vx *= Math.max(0, 1 - vfxDt * 6.5);
+          rec.vz *= Math.max(0, 1 - vfxDt * 6.5);
+          rec.avx *= Math.max(0, 1 - vfxDt * 7.5);
+          rec.avz *= Math.max(0, 1 - vfxDt * 7.5);
+        }
+        rec.rx += rec.avx * vfxDt;
+        rec.rz += rec.avz * vfxDt;
+        rec.group.rotation.set(rec.rx, rec.baseRotY, rec.rz);
+      } else if (rec.timer > 12.0 && (!pRef || Math.hypot((pRef.wx || 0) - rec.wx, (pRef.wz || 0) - rec.wz) > 38)) {
+        rec.active = false;
+        rec.timer = 0;
+        rec.rx = 0;
+        rec.rz = 0;
+        rec.group.position.copy(rec.basePos);
+        rec.group.rotation.set(0, rec.baseRotY, 0);
       }
     }
   }

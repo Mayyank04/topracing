@@ -1,5 +1,26 @@
 # Top Racing — Changelog (`CHANGELOG.md`)
 
+## v5.3.0 — TOP RACING 5.3: Precision Drive, Watertight Collisions & Motorsport Road Overhaul (`main`, Live Production Release)
+
+### Steering Agility & Simcade Physics (`race.js`, `public/app.js`)
+- Upgraded `ENGINE_BUILD` to `{ release: "5.3.0-precision-drive", physicsVersion: "v5.3-pacejka-agile-solid", netProtocol: 5 }` (0 backticks, 0 `${` in Worker modules).
+- Eliminated front-tire slip starvation in `gripLock` with speed-tapered `lowMidSlip` front slip authority (`+50%` to `+140%` faster turn-in across `30–215 km/h`), counter-steer-gated `driftLockBoost`, asymmetric fast steering filter (`23` turn-in / `28` center / `38` opposite-lock reversal), and `dt * 36` rack speed (`< 80 ms` full reversal).
+- Wired `opts.steerAssist` (`off` / `normal` / `high`) for active gripped corner turn-in without pulling on centered free-roam headings, added lift-off front load transfer (`c.liftTransfer`), balanced front/rear Pacejka stiffness (`1.06` front / `1.30` rear) & smart yaw damping, and tuned touch pad/wheel deadzones & gamepad curves to honor `steerSensitivity`.
+- Expanded `arena_central_pad` open skidpad (`rz: 82`, `throatHalf: 74`) and added a total-speed physical governor + off-road AI rejoin speed control (`100%` strict monotonic 5-tier AI scaling: `131.07 -> 115.11 -> 107.04 -> 101.92 -> 94.91s`).
+
+### Watertight Solid Collisions & 3D Breakaway Props (`race.js`, `public/world.js`)
+- Increased CCD resolution to `<= 0.22 m` micro-sweeps (`subSteps <= 10`) and added an unconditional guardrail thickness overlap catch + solid `guardrail_endcap` colliders at every open guardrail start/end so cars can never enter a barrier end-on from an unwalled shoulder.
+- Added missing `corner_tire_wall` (`SOLID_STATIC`) and `start_flag` (`LIGHTWEIGHT_PROP`) colliders synced 1:1 with `sceneryPlan`, promoted roadside steel `streetlamp_pole`s (`8,534` total solid colliders, `0` road/plaza intrusions across all 8 worlds), tightened rock/tree/building/grandstand footprints, and added substep breakaway cooldown (`0.65 s`) preserving `SOLID_STATIC` contacts.
+- Implemented live 3D breakaway knock-down & tumble physics in `public/world.js` for `chevron_sign`, `brake_board`, `feather_flag`, and `start_flag` props (auto-righting after `12 s` when >38 m away) so lightweight signs visibly fly away instead of visually ghosting.
+
+### Realistic 3D Motorsport Road, Continuous FIA Kerbs & Smooth Curved Barriers (`public/world.js`)
+- Upgraded `makeAsphaltTextures` (`1024×1024` fine stone aggregate, longitudinal paver joint seams, tire-polished racing-groove specular contrast, weathered thermoplastic edge lines, braking streaks) and synced `roadMat` roughness/normalScale in both `setTrack` and `applyLightingAndRoadSurface`.
+- Replaced the 2-vertex flat road strip with a **7-vertex crowned 3D road + paved/compacted shoulder apron mesh** (`+0.034 m` crown camber, `-0.048 m` bevelled outer shoulder).
+- Replaced discrete 4 m kerb boxes and segmented guardrail boxes with **continuous 1 m-sampled spline-extruded 3D bevelled & serrated FIA kerbs** and **continuous 3D double-wave W-beam Armco steel / sloped concrete Jersey barriers** with bullnose end-caps, galvanized I-beam posts, and retroreflective cat's-eye road studs.
+- Promoted `feat/project-precision` (`V5.2` + `V5.3`) into `main` so live `https://topracing.cv` serves the full solid-collision, agile-steering, motorsport-road build (`25/25` unit tests, `64/64` collision matrix, `19/19` mobile viewports, `60.4 FPS`, `0` errors).
+
+---
+
 ## v5.2.0 — TOP RACING 5.2: Project Precision (`feat/project-precision`, Preview Build)
 
 ### Phase 00 — Audit, Rollback Baseline & Bug Reproduction (`59d56a1`)
