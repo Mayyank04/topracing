@@ -1,0 +1,30 @@
+# TOP RACING 4.0 — Regression & Automated Verification Report (`REGRESSION_TEST_REPORT_V4.md`)
+
+**Branch:** `feat/project-hyperreal`  
+**Production Safety Gate:** `main` (`dc0d61e`), `https://topracing.cv`, and live Cloudflare Worker `kumori-racing` untouched throughout testing.
+
+---
+
+## 1. Automated Verification Matrix
+
+| Suite | Command | Result | Key Verified Metrics |
+|---|---|---|---|
+| **Build & Offline Bundle** | `npm run build && npm run offline` | **PASS** | Vendored Three.js `0.187.0` + 10 postprocessing/shader modules; rebuilt standalone `Top-Racing.html` & `Kumori-Racing.html` with inlined WOFF2 fonts & 10 WebP mode cards. |
+| **Unit & Physics / Worker Suite** | `npm test` | **PASS (`15/15`)** | 0 backticks / 0 `${` in `race.js`, `room.js`, `worker.js`; 30/60/120 Hz `stepFixed` invariance; `W`+`ArrowUp` non-stacking; reverse gear; `slipBeta` zero false drift & RWD/AWD/FWD drift; 7-surface off-road drag + SUV advantage; 8 closed circuits; AI 3-lap completion; takedowns; human-only MP; Convoy Free-Roam 260s bypass; `/health` & CORS origin checks. |
+| **Full Browser E2E Suite** | `npm run test:e2e` | **PASS (`38/38`)** | Cold load `333 ms`; `16.67 ms` avg / `16.7 ms` P95 / `16.8 ms` P99/max on `Ultra` (`1440×900`, Apple M4 Metal WebGL2); all 5 viewports zero horizontal overflow; corrupted `localStorage` recovery; XSS-safe driver name persistence; Garage Preview/Apply/Delta; 12 Career events; 16 Achievements; Solo Photo Mode; all 10 game modes; 7 maps + Cockpit + Drift + Results; HTTP `/matchmake` & WS room join; `0` console errors; `0` network failures. |
+| **Multiplayer Netcode Benchmark** | `npm run test:net` | **PASS (All 8 checks)** | `50 ms` RTT median `0.007 m` / P95 `0.713 m`; `100 ms` median `0.102 m` / P95 `1.055 m`; `150 ms` median `0.115 m` / P95 `1.117 m`; `200 ms` median `0.280 m` / P95 `1.157 m`; `150 ms + 5% loss + ±30 ms jitter` median `0.943 m` / P95 `2.997 m`; 3×4 concurrent rooms (12 sockets); mid-race token reconnect; mixed desktop/mobile matchmaking. |
+| **Four Real-Chrome Live MP Test** | `node scripts/mp-four-browser-test.mjs` | **PASS (`4/4` browsers)** | 4 simultaneous independent Chrome Metal WebGL2 instances synced in one room (`4/4` human drivers, `0` AI bots) across BOTH Circuit Race (`345–398 km/h`, synchronized within `50 ms`) and Convoy Free-Roam (`292–344 km/h`, `ROAM`), `0` errors across all 4 Chrome browsers (`mp-4browser-lobby.png`, `mp-4browser-grid.png`). |
+| **Genuine 30-Min WebGL2 Soak** | `node scripts/soak-30min.mjs` | **PASS (`1,801.1 s`)** | `96,459` continuous single-context frames across all 8 tracks, 9 weathers, 10 vehicles (`19` in-session cycles, zero reloads); `59.6–60.0 FPS` (`P95 16.7 ms`, `P99 16.8 ms`) warm (Min 19–30); zero steady-state GPU leak after car-rig disposal fix (`geoMin15: 319 → geoMin30: 321`, `texMin15: 90 → texMin30: 90`); `0` context losses; `0` errors. |
+| **Mobile Multi-Touch & Gamepad** | `node scripts/mobile-controller-live-test.mjs` | **PASS (All modes)** | Real CDP `Input.dispatchTouchEvent` simultaneous multi-touch across all 4 touch modes (`pad` knob `78.7%`, `wheel` `rotate(110deg)` + 3-finger live drift, `buttons` + boost + cam cycle with zero overlap, `tilt` gyro `DeviceOrientationEvent`) in `390×844` Portrait & `844×390` Landscape; W3C Gamepad API live Xbox Wireless (`XBOX PAD`, `360 km/h`, manual `1→5`, `26` rumbles) + DualSense hot-swap (`DUALSENSE`, `338 km/h`, `42` cumulative rumbles) + D-pad menu focus + mid-race disconnect auto-pause; `0` errors. |
+| **Telemetry Stereo Audio & Video** | `node scripts/render-telemetry-audio.mjs` | **PASS (3 MP4s)** | Synthesized 44.1 kHz stereo AAC audio & muxed `v4-engine-audio-showcase.mp4` (6 distinct powertrains), `v4-showcase.mp4` (Sakura Summit + Apex Drift Arena), and side-by-side `v4-before-after-comparison.mp4` (`baseline-live.mp4` vs V4); visually and audibly reviewed via `read_file`. |
+| **WebAudio PCM Engine Check** | Headless Chrome WebAudio harness | **PASS** | Instantiated all 8 PCM engine architectures across models `0..9`, verified stereo `ConvolverNode` tunnel reverb transition, 5-station radio `getCurrentTrackInfo()` & `-9 dB` voice ducking, `0` exceptions. |
+| **Frontend Static Audits** | `impeccable detect --json` + `copy-lint.mjs` | **PASS (`0` errors / `0 FAIL`)** | `copy-lint.mjs`: `0 FAIL` (2 benign warnings for lap selector `1/2/3/5` and `Apex Circuit` name). `impeccable detect`: `0` errors. |
+| **Standalone Offline HTML Check** | Headless Chrome `file:///.../Top-Racing.html` | **PASS** | Verified standalone `Top-Racing.html` renders WebGL2 canvas, loads all `10/10` inlined WebP mode cards, hides multiplayer tab cleanly, `0` runtime exceptions. |
+
+---
+
+## 2. Three-Pass Final Quality Gate Summary
+
+1. **Pass 1 — Technical Integrity:** Confirmed zero console/page/WebGL/network errors across all suites, zero backticks / `${` in Worker modules, 15-element compact tick tuple backward compatibility preserved, and all 28 deliverables generated.
+2. **Pass 2 — Visual & Artistic Inspection:** Visually inspected every proof sheet & video via `read_file`: 8-angle flagship `Apex GT3 RS` studio sheet (`flagship-gt3-8angles.png`), refreshed 10-car contact sheet (`v4-vehicle-contact-sheet.png`, zero sawtooth borders or arch poke-through), 4-panel Sakura Summit cohesion sheet (`sakura-cohesion-vistas.png`), 4-panel Studio Showroom Garage proof (`garage-customization-proof.png`, skin-tight shader liveries), 4-browser live multiplayer lobby & race grids (`mp-4browser-lobby.png`, `mp-4browser-grid.png`), live mobile multi-touch & Xbox/DualSense proof sheets (`mobile-multitouch-proof.png`, `controller-live-proof.png`), 30-minute soak final frame (`soak-30min-final.png`), and stereo audio + video reviews of `v4-engine-audio-showcase.mp4` and `v4-before-after-comparison.mp4`.
+3. **Pass 3 — Cold New-Player Verification:** Tested fresh `localStorage.clear()` state and corrupted JSON recovery in `bench-e2e.mjs` and `record-gameplay.mjs`, confirming clean first-run dashboard arrival, legible photographic mode cards, instant Free Roam / Circuit Race entry, and clean mobile navigation.

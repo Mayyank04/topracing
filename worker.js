@@ -1,4 +1,5 @@
 import { Room } from "./room.js";
+import { ENGINE_BUILD } from "./race.js";
 
 const CODE_ALPHABET = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
 const HEALTH_TRACKS = [
@@ -9,6 +10,7 @@ const HEALTH_TRACKS = [
   "frozen",
   "derwent",
   "desert",
+  "drift_arena",
 ];
 
 function genRoomCode() {
@@ -81,6 +83,9 @@ export default {
         JSON.stringify({
           ok: true,
           service: "top-racing",
+          version: ENGINE_BUILD.release,
+          physicsVersion: ENGINE_BUILD.physicsVersion,
+          netProtocol: ENGINE_BUILD.netProtocol,
           tracks: HEALTH_TRACKS,
           gridSize: 6,
           defaultMaxPlayers: 4,

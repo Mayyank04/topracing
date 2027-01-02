@@ -54,6 +54,7 @@ export class Room {
     this.lastSeq = {};
     this.lastAck = {};
     this.phase = "lobby";
+    this.roomMode = "race";
     this.trackId = "nurburgring";
     this.weather = "clear";
     this.level = 2;
@@ -110,22 +111,23 @@ export class Room {
       playerNames: this.playerNames,
       playerNums: this.playerNums,
       trackId: this.trackId,
+      roomMode: this.roomMode,
       weather: this.weather,
       level: this.level,
       cars: this.cars,
-      time: r2(this.time),
+      time: r3(this.time),
     });
   }
 
   tickState() {
     this.send({
       p: "t",
-      t: r2(this.time),
+      t: r3(this.time),
       ack: this.lastAck,
       c: this.cars.map((v) => [
         v.id,
-        r2(v.d),
-        r2(v.x),
+        r3(v.d),
+        r3(v.x),
         r2(v.v),
         r2(v.dx),
         r3(v.steerAngle),
@@ -143,8 +145,14 @@ export class Room {
         v.lap || 1,
         r2(v.bestLap),
         r2(v.time),
-        r2(v.driftAngle || 0),
+        r3(v.driftAngle || 0),
         v.nextCp || 0,
+        r2(v.wx),
+        r2(v.wz),
+        r3(v.psi || 0),
+        r2(v.vx || 0),
+        r2(v.vz || 0),
+        r3(v.yawRate || 0),
       ]),
     });
   }
@@ -421,6 +429,18 @@ export class Room {
       return;
     }
 
+    if ((msg === "mode:race" || msg === "mode:freeroam") && isHost && this.phase !== "race") {
+      this.roomMode = msg === "mode:freeroam" ? "freeroam" : "race";
+      this.state();
+      return;
+    }
+
+    if (msg === "end" && isHost && this.phase === "race" && this.roomMode === "freeroam") {
+      this.stop();
+      this.state();
+      return;
+    }
+
     // Human-only launch (ZERO AI bots in multiplayer!)
     if (msg === "start" && this.phase !== "race" && isHost && this.users.size >= 1) {
       const humanIds = [...this.users.values()].sort((a, b) => a - b);
@@ -430,8 +450,8 @@ export class Room {
       this.cars = gridCars;
       this.phase = "race";
       this.expireLobby();
-      this.time = -3;
-      this.physState = { clock: -3, accum: 0 };
+      this.time = this.roomMode === "freeroam" ? 0.05 : -3;
+      this.physState = { clock: this.time, accum: 0 };
       this.inputs = {};
       this.lastSeq = {};
       this.lastAck = {};
@@ -481,6 +501,7 @@ export class Room {
     const delta = Math.min(0.25, Math.max(0.001, (now - this.last) / 1000));
     this.last = now;
 
+    const isFreeRoam = this.roomMode === "freeroam";
     if (this.time < 0) {
       const pre = Math.min(delta, -this.time);
       this.time += pre;
@@ -492,6 +513,7 @@ export class Room {
           laps: TRACKS[this.trackId].laps,
           weather: this.weather,
           boostAllowed: true,
+          freeRoam: isFreeRoam,
         });
         this.time = this.physState.clock;
       }
@@ -502,11 +524,12 @@ export class Room {
         laps: TRACKS[this.trackId].laps,
         weather: this.weather,
         boostAllowed: true,
+        freeRoam: isFreeRoam,
       });
       this.time = this.physState.clock;
     }
 
-    if (!this.cars.length || this.cars.every((c) => c.time) || this.time > 260) {
+    if (!this.cars.length || (!isFreeRoam && (this.cars.every((c) => c.time) || this.time > 260))) {
       this.stop();
       this.state();
       return;

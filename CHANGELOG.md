@@ -1,54 +1,103 @@
-# Top Racing — Project Horizon Evolution Changelog
+# Top Racing — Changelog (`CHANGELOG.md`)
 
-## v2.0.0 — Project Horizon Evolution (Phases 00–10)
+## v5.0.0 — TOP RACING 5.0: Project Apex Dynamics (`feat/apex-dynamics`, Preview Build)
 
-### Phase 00 — Audit, Benchmark Harness & Baseline (`585a869`)
-- Tagged verified rollback point `v1.0-baseline` (`0fd3505`) and opened branch `feat/horizon-evolution`.
-- Created zero-dependency headless Chrome CDP benchmark & E2E runner (`scripts/bench-e2e.mjs`).
-- Authored baseline audit suite: `AUDIT.md`, `ROADMAP.md`, `PERFORMANCE_BASELINE.md`, `ASSET_INVENTORY.md`, `REFERENCE_ANALYSIS.md`, `LICENSES.md`, `PROGRESS.md`.
+### Phase 00 — Reopened Baseline Audit & Build Diagnostics (`bfc27b4`)
+- Tagged verified V4 rollback anchor `v4.0-hyperreal-preview` (`9de43b0`) while keeping production `main` (`dc0d61e`) and `https://topracing.cv` strictly untouched.
+- Added unified `ENGINE_BUILD` (`5.0.0-apex-dynamics`, `v5-pacejka-world`, `netProtocol: 5`, `v5-blender-pbr-10`) across `race.js`, `worker.js` (`/health`), `local.js`, and Settings diagnostics (`#build-diag-meta`).
+- Authored 7 Phase 00 root-cause reports: `APEX_DYNAMICS_AUDIT.md`, `PHYSICS_ROOT_CAUSE_REPORT.md`, `ROAD_GEOMETRY_AUDIT.md`, `VEHICLE_QUALITY_AUDIT.md`, `REFERENCE_ANALYSIS_V5.md`, `TOOL_UTILIZATION_V5.md`, and `PERFORMANCE_BASELINE_V5.md`.
 
-### Phase 01 — Project Velocity: Simcade Physics & Drift (`2c34abd`)
-- Added `FIXED_DT = 1/120` fixed-timestep physics accumulator (`stepFixed`) with render interpolation for frame-rate-independent driving across 30/60/120 Hz displays.
-- Upgraded vehicle dynamics across all 10 vehicles with mass, inertia, centre of gravity, 4-corner independent suspension (`susp[0..3]`), torque curves, 7-speed DCT + Reverse gear (`-1`), ABS, TCS, RWD/AWD/FWD differentials, and optional `boostAllowed` rule toggle.
-- Rebuilt velocity-coupled drift system (slip angle `beta = yawOffset - velAngle`, progressive rear grip loss, countersteer recovery, optional Drift Assist, drift score & chaining).
-- Eliminated `W` + `ArrowUp` double-acceleration stacking and removed forced off-track auto-reset punishment across 7 physical surfaces (`asphalt`, `wet`, `grass`, `gravel`, `dirt`, `sand`, `snow`) while preserving 4 sequential competitive sector checkpoints.
+### Phases 01–03 — True World-Space 4-Wheel Combined-Slip Pacejka Dynamics & 2D Closed Spline Networks (`05e3b1c`)
+- Replaced legacy 1D track-coordinate strafing in `race.js` with full world-space 4-wheel combined-slip Pacejka rigid-body dynamics `(wx, wz, wy, psi, vx, vz, yawRate)` featuring positive understeer gradient (`K_us > 0`), dynamic longitudinal/lateral weight transfer, Ackermann speed-sensitive steering, Friction-Circle LSD donut couple, per-wheel slip & spin arrays (`wheelSlip[0..3]`, `wheelSpin[0..3]`), and off-road freedom across 7 surfaces without auto-reset.
+- Compiled true closed 2D Catmull-Rom S-bend road networks (`compileTrackNetwork`) for all 8 worlds (`0.000 m` closure, `> 100 m` non-adjacent clearance, variable `20–35 m` widths, playable `driftZones`, and connected Open Asphalt Drift Plazas including `136 × 108 m` `arena_central_pad` and `80 × 60 m` `hakone_summit_pad`).
+- Added 3 Handling Profiles (`Assisted`, `Simcade`, `Advanced`), hidden-by-default Developer Physics Telemetry (`#dev-telemetry`, `Alt+T` / `` ` ``), Solo Practice live vehicle swap (`[B]`) & instant restart (`[Shift+R]`), and Drift Zone HUD/PB persistence.
+- Verified `16/16` unit/physics tests (stable 230 km/h gripped slalom, RWD/AWD/FWD drift & recovery, unrestricted `389.6°` donut on skidpad, all 8 tracks 6/6 AI 3-lap completion with `Legend` beating `Clubman`).
 
-### Phase 02 — Project World: 7 Original Environments & Streaming (`bce91a7`)
-- Expanded worlds to 7 original environments: `Apex Circuit`, `Sakura Summit`, `Neon District`, `Pacific Run`, `Alpine Rush`, `Emerald Valley`, and new red-rock canyon `Desert Mirage`.
-- Added 3D bridges, illuminated acoustic tunnels (`inTunnel`), rock formations, checkpoint arches, scenic viewpoints, multi-detail worn/cracked/wet asphalt textures, `groundHeightAt()` off-road terrain elevation coupling, and 8-sector predictive chunk streaming (`WORLD_CHUNKS = 8`).
+### Phase 04 — Unified 2D World Geometry, Flush Drift Plazas & World-Space Rendering (`8875fd9`)
+- Unified `public/world.js` and `public/app.js` minimaps directly to `compileTrackNetwork(track)`, added `+14 m` shelf flattening around plazas, lane-free cached aggregate plaza tarmac (`window.__TR_PLAZA_TEX__`) with vermilion/white circular bullseye rings, open plaza throats, Drift Zone feather flags/chevrons, and true world-space `(wx, wz, psi)` car & camera rendering.
+- Visually audited all 8 worlds in Chrome Metal WebGL2 (`sakura-summit-4vistas.png`, `apex-drift-skidpad.png`, `other-6-worlds.png`, `0` errors).
 
-### Phase 03 — Project Reality: 10 Original Vehicles, PBR Materials & 9 Weathers (`838be00`)
-- Replaced all OEM-resembling names with 10 original vehicles (`0–4` lazy Forge GLBs + `5–9` sculpted multi-material archetypes with transparent glass and visible interiors).
-- Added woven carbon fibre PBR textures, 5 livery patterns, 4 spoilers + aero kit, white reverse lights, dynamic rain wetness & off-road dirt sheen, 2-tier distance wheel LODs (`> 44 m`), and 9 weather/time-of-day presets (`clear`, `golden`, `sunrise`, `sunset`, `overcast`, `rain`, `fog`, `night`, `snow`).
+### Phase 05 — Local Blender 5.2.3 LTS Vehicle Rebuilds & Fail-Closed Loader (`2da87d3`)
+- Rebuilt vehicles `5–9` (`Ironclad 427`, `Mistral Rally RS`, `Nomad Trail X`, `Monza 68 Classic`, `Aether Concept X`) locally in **Blender 5.2.3 LTS** (`\$0.00`) with Catmull-Clark `SUBSURF L2`, `crease_edge`, `WEIGHTED_NORMAL`, cut window openings, transparent `CabinGlass`, matte-carbon A/B/C pillars, visible 3D bucket seats & roll cages, hollowed exhaust tips, and `1024×1024` metallic flake textures (`11,304–13,268` tris, `11` meshes each).
+- Deleted all `182` lines of unused `buildArchetypeBody` `BoxGeometry` fallback code from `public/world.js`, removed protruding headlight whisker boxes on cars `1–4`, wired fail-closed `#asset-status` error surfacing, visually inspected 8-angle studio sheets for **all 10 vehicles (`0..9`)**, and authored `VEHICLE_ACCEPTANCE_MATRIX.md`.
 
-### Phase 04 — Project Pulse: 9 Cameras, VFX, 7-Bus Audio & 5-Station Radio (`40f2707`)
-- Implemented 9 cameras (`chase`, `close`, `far`, `hood`, `bumper`, `cockpit` with dedicated 3D cabin/digital dash/540° GT3 steering wheel/wet wiper, `cinematic`, `replay`, and `garage` orbit).
-- Built 7-bus WebAudio RTPC audio engine (`master`, `engine`, `music`, `env`, `ui`, `effects`, `voice`) with 10 vehicle harmonic/EV inverter profiles, off-road surface scrub, rain & garage ambience, real-time tunnel acoustics slapback reverb, and 5 radio stations (`Electronic`, `Synthwave`, `Racing Pulse`, generative `Cinematic`, generative `Chill`).
-- Added 6 graphics quality presets (`battery`, `low`, `medium`, `high`, `ultra`, `auto`), shader pre-compilation, translucent 3D Ghost Car, and Solo Photo Mode camera/PNG export.
+### Phases 06–07 — 6 Named Graphics Presets, Exact Terrain Sampling, Grounded Chase Camera & Slip-Gated VFX (`86e4ecc`)
+- Implemented the exact 6 documented Graphics Presets (`Perf`, `Low`, `Medium`, `High`, `Ultra`, `Cinematic`, plus `Auto`) with `2048px` `PCFSoftShadowMap`, `±30 m` frustum dappled canopy shadows, and per-wheel tyre contact AO decals.
+- Implemented exact barycentric terrain triangle sampling (`sampleTerrainMeshHeight` over `192 × 192` `activeTerrainGrid`) eliminating off-road terrain sinking (`0.000 m` error).
+- Tuned grounded Forza/GT7 chase camera (`baseDist 4.78`, `baseH 1.42`, `baseFov 50`, max `+5°` speed FOV, zero synthetic smooth-tarmac shake), per-wheel independent spin (`wheelAngles[0..3]` from `c.wheelSpin[wi]`), strict Ackermann front steering, and slip-gated smoke/skid marks (`wSlip[wi] > 0.17`).
 
-### Phase 05 — Project Identity: Motorsport Editorial UI & 3D Garage (`3baba75`)
-- Redesigned landing page, pit-wall dock, and racing HUD with Obsidian (`#101114`), Titanium (`#A7ABB3`), Porcelain (`#F4F4F2`), Racing Vermilion (`#FF4938`), and Electric Cyan (`#55DFFF`) palette and self-hosted `Barlow Condensed`, `Space Grotesk`, and `JetBrains Mono` typography (`DESIGN.md`).
-- Upgraded 3D Garage with live Preview / Apply / Revert, live PI & performance stat deltas, 3 saved Build Presets (Slots A/B/C), and functional Engine/Turbo/Weight/Aero/Tyre/Stance/Wheel/Booster customization.
-- Added full Accessibility & Settings modal (remappable keybinds, text scale, reduced motion, camera shake, gamepad deadzone, color-independent indicators, 4 mobile touch modes + offset).
+### Phases 08–09 — Live Web Audio Capture Stream, Garage Fitment Proof, 10 On-Road Mode Cards & UI Polish (`b7d3937`)
+- Added `MediaStreamDestination` capture (`window.__TOPRACING_AUDIO__.unlock()` / `getCaptureStream()`) in `public/audio.js` & `public/app.js`.
+- Re-photographed all 10 `800×500` `.webp` mode cards on V5 worlds waiting for full GLB load, verified interactive Garage fitment across rebuilt Blender cars, ran `copy-lint.mjs` (`0 FAIL`) & `impeccable detect`, and verified desktop (`1440×900`), tablet (`768×1024`), and mobile (`390×844`) layouts (`0` horizontal overflow, `0` clipped controls).
 
-### Phase 06 — Project Rival: Human-Only Cloudflare Multiplayer (`d1ce467`)
-- Removed AI bot slots from multiplayer (`botsInMultiplayer: false`), added 4P default / 4–6P host seat toggle, lobby Ready system, `POST /matchmake` via `__MATCHMAKER__` Durable Object, `48 msg/s` per-socket rate limiting, sequence-numbered timestamped inputs with duplicate drop, `120 Hz` server `stepFixed` physics, forward `inputHistory` client reconciliation replay, `70 ms` remote jitter buffer, and `45 s` mid-race `reconnectToken` seat hold.
-- Added `scripts/net-bench.mjs` (`npm run test:net`) verifying `50–200 ms` RTT, `5%` packet loss, `±30 ms` jitter, 3 concurrent rooms (12 sockets), mid-race reconnect, and mixed desktop/mobile streams.
+### Phase 10 — World-Space Multiplayer Sync & 4-Browser Real Chrome Verification (`40b2105`)
+- Extended `room.js` compact tick from `15` to `21` fields with quantized world-space `(wx, wz, psi, vx, vz, yawRate)` while preserving `0` backticks / `0` `${` and `0` AI bots.
+- Upgraded `public/app.js` and `scripts/net-bench.mjs` to world-space `120 Hz` server reconciliation (`200 ms` RTT P95 = **`1.264 m`**) and cubic Hermite remote interpolation.
+- Verified **4 simultaneous independent Chrome Metal WebGL2 browsers** in Circuit Race and Convoy Free-Roam (`0` AI bots, `0` errors).
 
-### Phase 07–09 — 10 Modes, Progression, Vendor Pruning & E2E Benchmark (`9ac7d8e`, `ae40cdd`)
-- Verified all 10 playable game modes (`Free Roam`, `Time Trial`, `Circuit Race`, `Sprint Race`, `Drift Challenge`, `Checkpoint`, `Rally Stage`, `Multiplayer`, `Ghost Race`, `Custom Race`), 12-event Career Championship Ladder, 16 achievements, Ghost recording/interpolation, Solo Photo Mode (locked during online multiplayer), and corrupted `localStorage` recovery.
-- Pruned 10 unused Three.js postprocessing/shader vendor modules and 2 unused font files from `build.js`, `offline.js`, and `public/`, rebuilt `Top-Racing.html` & `Kumori-Racing.html`, and fixed a Photo Mode `draw()` ordering bug caught by automated E2E testing.
-
-### Phase 10 — 3-Pass Visual QA, Security Audit & Release
-- Completed 3-pass screenshot inspection across all 5 viewports (`1440×900`, `1280×800`, `768×1024`, `390×844`, `360×800`) and 19 views: fixed `GRID & RULES` truncation, Profile achievement pill height, Career 3rd-row fit, mobile menu CTA/topbar stacking, mobile/tablet HUD vs touch-control separation, and first-person Cockpit steering wheel sightline + exterior shell hide.
-- Verified 0 leaked secrets, 0 `innerHTML` calls in `public/`, strict origin allowlisting, and full live production checks on `https://topracing.cv` and `https://kumori-racing.kumori-racing.workers.dev`.
+### Phases 11–12 — Genuine 30-Min Single-Context Soak, Real `1.0×` Live-Audio Videos & Preview Release
+- Completed genuine **`1,800.8 s` (30-minute)** single-context WebGL2 soak across all 8 worlds, 9 weathers, and 10 vehicles (`103,646` frames, **`60.0 FPS`** steady state Min 16–30, `texDelta: 0`, `heapDelta: -3.0 MB`, `0` errors).
+- Verified mobile multi-touch across all 4 touch modes + Xbox Wireless & Sony DualSense W3C Gamepad profiles (`0` errors) and full E2E suite (`170 ms` cold load, `60.0 FPS` locked, `0` errors).
+- Captured genuine `1.0×` input-driven gameplay (`v5-driving-and-drift-gameplay.mp4`, live captured Web Audio `-16.8 dB` RMS / `-0.9 dB` peak) and V4-vs-V5 side-by-side comparison (`v5-before-after-comparison.mp4`), authored `MAP_ACCEPTANCE_MATRIX.md`, `PERFORMANCE_REPORT_V5.md`, `REGRESSION_REPORT_V5.md`, and pushed isolated preview branch `feat/apex-dynamics` ONLY (production `main` & `https://topracing.cv` untouched).
 
 ---
 
-## Known Limitations (Honest Disclosure)
+## v4.0.0 — TOP RACING 4.0: Project Hyperreal (`feat/project-hyperreal`, Preview Build)
 
-1. **Audio Engine (WebAudio RTPC vs. FMOD):** No browser-licensed FMOD HTML5/WASM runtime binary is installed in this environment; equivalent 7-bus RTPC engine/surface/tunnel/radio behavior is implemented natively via the Web Audio API (`public/audio.js`) with zero external runtime fees.
-2. **Cross-Platform Controller Support (W3C Gamepad API vs. Native Console Builds):** Xbox, PlayStation, and standard USB/Bluetooth controllers are supported natively in desktop/mobile browsers via the standard W3C Gamepad API (analog triggers, curved steering deadzone, D-pad menu navigation, haptics where supported by the browser). No native Xbox/PlayStation console executables are produced.
-3. **Vehicles 5–9 Geometry:** Vehicles `0–4` load lazily from original Forge MCP GLB meshes; vehicles `5–9` (`Ironclad 427`, `Mistral Rally RS`, `Nomad Trail X`, `Monza 68 Classic`, `Aether Concept X`) are procedural multi-material Three.js sculpted archetypes to keep total download size under Cloudflare's asset limits without consuming additional external generation credits.
-4. **External YouTube Reference Links:** The 5 YouTube reference links provided in earlier prompts could not be directly watched/streamed in this environment and are documented honestly in `REFERENCE_ANALYSIS.md`.
-5. **Single-Environment Benchmark Hardware:** Frame times (`16.70 ms` P50/P95, `16.80 ms` P99, `110 ms` cold load) were measured on Apple M4 Metal WebGL2; lower-end mobile GPUs should use `Auto`, `Low`, or `Battery` presets (enabled automatically via the adaptive DPR governor).
+### Phase 00 — Reality Check & Baseline Audit (`ef54e1e`)
+- Tagged verified rollback baseline `v2.0-horizon-baseline` (`dc0d61e`) on untouched `main`.
+- Built `scripts/record-gameplay.mjs` (Headless Chrome Metal WebGL2 + `ffmpeg` H.264 MP4 recorder) and audited live `https://topracing.cv`, capturing 15 baseline PNGs, `baseline-live.mp4`, and 6 YouTube reference analyses.
+- Authored 8 baseline reports: `HYPERREAL_AUDIT.md`, `VISUAL_GAP_ANALYSIS.md`, `REFERENCE_VIDEO_ANALYSIS.md`, `TOOL_CAPABILITY_MATRIX.md`, `ASSET_QUALITY_REPORT.md`, `DRIVING_QUALITY_REPORT.md`, `PERFORMANCE_BASELINE_V4.md`, and `HYPERREAL_ROADMAP.md`.
+
+### Phase 01 — Artistic-Direction Reset (`1505666`)
+- Evaluated 3 distinct automotive visual directions (*Atelier Chronograph*, *Shuto Telemetry Nocturne*, *Paddock Concours Editorial*) across 7 surfaces and standardized *Atelier Chronograph* in `DESIGN_SYSTEM_V4.md` and `DESIGN.md`.
+
+### Phase 02 — Project Automotive DNA (`79e3b19`)
+- Built `scripts/build-automotive-dna.py` and `scripts/render-contact-sheet.mjs`, reducing total GLB payload by **90.3%** (`54.11 MB` across 7 files → **`5.25 MB` across 12 files**) while expanding custom GLBs from 5 to **all 10 playable vehicles**.
+- Excised fused black wheel blocks on vehicles `0–4` while preserving painted fender lips via pre-excision UV filtering, added 3D matte-black inner wheel wells, ran crease-preserving Taubin smoothing, and split meshes into 5 PBR materials (`BodyPaint`, `CabinGlass`, `CarbonTrim`, `HeadlampLens`, `TaillampLens`).
+- Generated shape-preserving `PchipInterpolator` spline-lofted multi-material `.glb` models for vehicles `5–9` (`Ironclad 427`, `Mistral Rally RS`, `Nomad Trail X`, `Monza 68 Classic`, `Aether Concept X`) with curved glass, visible 3D interiors, and swept 3D fender-arch lips.
+- Added contoured `LatheGeometry` rubber tyres, spinning brake discs, upright calipers, and visible wishbone suspension arms in `public/world.js`.
+
+### Phase 03 — Project Living World (`2931d0b`)
+- Disabled default braking-line chevrons on asphalt; upgraded road maps to `1024×1024` dual-scale aggregate + racing-line rubber + cracks + patches + wet puddles + `asphaltSakura` fallen petals.
+- Replaced all cone-triangle trees & lollipop spheres with 3D branching broadleaf, conifer, and multi-frond bush geometries with outward hemisphere normals, core AO vertex colors, and `512×512` species twig textures.
+- Stitched continuous watertight cross-sectional embankment skirts seamlessly to `groundHeightAt(d, x)` out to `±38 m` (eliminating floating road strips).
+- Rebuilt flagship **Sakura Summit (`hakone`)** with 5-tier vermilion Pagoda, horizon-framed Mt. Fuji, teahouse, carved stone Toro lanterns, utility poles, and valley river; upgraded all 6 other worlds with Pacific lighthouse, Alpine 3D snow berms, and Emerald dry-stone walls.
+
+### Phase 04 — Project Driving Soul (`73aab68`)
+- Repaired velocity-coupled drifting in `race.js` by tracking rear slip angle `slipBeta` directly (`0` false drift on gripped steering; controllable `14°–41°` slides with countersteer hold and spinout guard).
+- Added realistic deep off-road viscous rolling drag across 7 surfaces without forced auto-reset (`Nomad Trail X` SUV outperforms GT3 on deep grass).
+- Added **Apex Drift Arena** (`drift_arena`, `29 m` wide clipping hairpins & skidpad) to `race.js`, `worker.js`, and UI; wired `renderAlpha` sub-frame interpolation and `blur`/`visibilitychange` input clearing.
+
+### Phases 05–06 — Hyperreal Rendering, Studio Showroom, Camera Director & 4-Wheel VFX (`6a8b3f5`)
+- Vendored & import-mapped Three.js postprocessing (`EffectComposer`, `RenderPass`, `UnrealBloomPass`, `OutputPass`) in `build.js` and `offline.js` for selective high-threshold HDR bloom (`threshold: 1.08`).
+- Built dedicated dark architectural **Showroom Studio Stage** (`setStudioStageMode`) with 3 overhead linear softbox light banks, honed clearcoat concrete floor reflections, and champagne turntable ring.
+- Fixed off-road chase camera loss by anchoring directly to interpolated `playerPos`, added velocity-lead drift yaw spring, terrain height collision clamp, `280 ms` camera-switch blend, cockpit G-force shift, and skippable race intros (`#skip-intro` / `Space` / `Enter`).
+- Upgraded smoke, dust, snow, wet spray, and aligned skid marks to emit strictly from actual 4-wheel world-space contact patches (`addSkidQuadWorld`), refined circular Gaussian smoke sprite masking, fixed Tokyo Tower skyline clearance, and aligned GT3 ruby taillights flush.
+
+### Phase 07 — Project Acoustic Reality (`574c9ca`)
+- Replaced continuous raw oscillator engine drones with **8 multi-band synthesized PCM `AudioBuffer` loop architectures** (`flat6_gt3`, `tt_v8`, `tt_i6`, `rotary_jdm`, `sc_v8_muscle`, `rally_als`, `v12_classic`, `hyper_ev`) crossfaded cleanly across 4 RPM bands with throttle-load richness, ignition-cut shifts, turbo blow-off flutter, and zero exhaust pops on EVs.
+- Added stereo synthetic-impulse `ConvolverNode` tunnel reverb (`car.inTunnel`), per-biome ambient beds, dual-stage tyre scrub/squeal, gravel stone pings, kerb thumps, suspension thuds, and upgraded 5-station radio with named track titles, `240 ms` crossfade, and `-9 dB` voice ducking.
+
+### Phase 08 — Project Automotive Experience (`17a14a7`)
+- Created `scripts/render-mode-cards.mjs` and captured **10 authentic `800×500` in-engine `.webp` mode cards** (`public/assets/cards/*.webp`, `265 KB` total, also inlined in standalone `Top-Racing.html`).
+- Redesigned dashboard, photographic mode card showcase (`2px` GPU lift + `1.03×` image zoom), and peripheral **Chronograph SVG curved tachometer HUD**.
+- Fixed mobile portrait (`390×844`, zero clipped topbar buttons and all 6 dock tabs visible) and mobile landscape (`844×390`, dedicated `@media (max-height: 500px)` `44vh` dock and overlap-free landscape race HUD with `>= 44×44 px` touch pedals). Passed `copy-lint.mjs` (`0 FAIL`) and `impeccable detect` (`0` errors).
+
+### Phase 09 — Project World Connect (`6f5f190`)
+- Upgraded `room.js` (preserving 0 backticks / 0 `${` and the 15-element compact tick tuple) with `r3` millimeter/millisecond tick precision and human-only **Convoy Free-Roam** lobby mode (`mode:freeroam` / `mode:race` / `end`, skipping 260s race-end timeout).
+- Upgraded `public/app.js` and `scripts/net-bench.mjs` to EWMA one-way `120 Hz` `stepFixed` reconciliation with exponential `_netOffD`/`_netOffX` visual decay (`50 ms` median `0.014 m`, `200 ms` P95 `-61.9%`, `150 ms + 5% loss` P95 `-35.2%`) and adaptive EWMA cubic Hermite spline remote interpolation.
+- Built & ran `scripts/mp-dual-browser-test.mjs` verifying 2 simultaneous real Chrome instances racing & convoying together with `0` AI bots and `0` errors.
+
+### Phase 10 — Endurance, Memory & Controller Verification (`cde27b3`)
+- Fixed `buildEnvironment()` PMREM/softbox disposal leak (`geometries: 145 → 147 → 144`, `textures: 51 → 51` steady-state across 15 restarts) and optimized `UnrealBloomPass` to half-resolution mip chain (`58.8–59.9 FPS`, `P95 16.8 ms` over `3,600` continuous frames; `59.7–60.0 FPS` under `4×` CPU-throttled mobile emulation).
+- Authored `PERFORMANCE_REPORT_V4.md` and `CONTROLLER_REPORT.md` (full W3C Gamepad API verification).
+
+### Phase 11 — 3-Pass QA Gate, Scorecard & Preview Release
+- Passed `npm test` (`15/15`), `npm run test:e2e` (`38/38`, `110 ms` cold load, `16.67 ms` avg / `16.8 ms` P99), `npm run test:net`, standalone offline `Top-Racing.html` boot check, final gameplay video capture (`v4-showcase.mp4`, `v4-drift.mp4`), and authored `QUALITY_SCORECARD_V4.md` (`8.65/10` honest 20-category average), `REGRESSION_TEST_REPORT_V4.md`, `VISUAL_COMPARISON_V4.md`, updated `LICENSES.md`, `CHANGELOG.md`, `DEPLOYMENT.md`, and `PROGRESS.md`.
+- Published **Preview Build ONLY** on branch `feat/project-hyperreal` while keeping `main` (`dc0d61e`), `https://topracing.cv`, and Cloudflare Worker `kumori-racing` untouched pending human artistic approval.
+
+---
+
+## v2.0.0 — Project Horizon Evolution (`dc0d61e`, Rollback Tag `v2.0-horizon-baseline`)
+- Initial 10-phase browser upgrade establishing `120 Hz` `stepFixed` simulation, 7 original environments, 10 vehicle classes, 9 weather conditions, 9 dynamic cameras, 10 game modes, 12-event Career ladder, 16 achievements, Solo Photo Mode, and human-only Cloudflare Durable Objects multiplayer (`ROOM` + `__MATCHMAKER__`).

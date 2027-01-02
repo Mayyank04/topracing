@@ -7,12 +7,14 @@ import {
   CHECKPOINTS_PER_LAP,
   FIXED_DT,
   GRID_SIZE,
+  HANDLING_PROFILES,
   LEVELS,
   TRACKS,
   TYRES,
   VEHICLES,
   WEATHERS,
   WHEEL_STYLES,
+  compileTrackNetwork,
   computeCarStats,
   decodeCarConfig,
   encodeCarConfig,
@@ -21,14 +23,18 @@ import {
   grid,
   hasGuardrail,
   inTunnel,
+  isInPlaza,
   onBridge,
   order,
+  placeCarOnTrack,
+  roadHalfAt,
   sanitizeDriverName,
   sanitizeDriverNumber,
   spawnTrafficCars,
   step,
   stepFixed,
   surfaceAt,
+  wrapAngle,
 } from "./race.js";
 import worker, { isAllowedOrigin } from "./worker.js";
 
@@ -79,10 +85,11 @@ test("frame-rate invariance: 30 Hz, 60 Hz, and 120 Hz outer loops via stepFixed 
 
 test("W and ArrowUp aliases never double-accelerate and single-key W reaches supercar speed; boost toggle works", () => {
   const runBits = (bits, boostAllowed = true) => {
-    const car = grid(0, false, { model: 0, booster: 0 });
-    car.d = 0;
-    car.x = 0;
+    const car = grid(0, false, { model: 0, booster: 0 }, "nurburgring");
+    placeCarOnTrack(car, "nurburgring", 0, 0, 0);
     for (let i = 0; i < 60 * 9; i++) {
+      // Keep car aligned on pure asphalt centerline to test longitudinal W acceleration without cornering off Turn 1
+      placeCarOnTrack(car, "nurburgring", car.d, 0, 0);
       step([car], { 0: bits }, 1 / 60, i / 60, "nurburgring", { freeRoam: true, boostAllowed });
     }
     return car;
@@ -124,11 +131,27 @@ test("reverse gear engages smoothly when holding S/Down from rest and returns to
   assert.ok(c.gear >= 1 && c.v > 10, `Car should accelerate forward cleanly, got gear=${c.gear}, v=${c.v.toFixed(1)}`);
 });
 
-test("velocity-coupled drift initiates cleanly, couples lateral slip, responds to countersteer & differentiates RWD/AWD/FWD", () => {
+test("velocity-coupled drift: zero false drift on normal gripped steering; clean handbrake entry, countersteer hold & RWD/AWD/FWD profiles", () => {
+  // 1. Normal gripped lane-change slalom on dry asphalt (NO handbrake) MUST NEVER trigger false drift points!
+  const gripCar = { ...grid(0, false, { model: 0 }), d: 160, x: 0, v: 64 };
+  let falseDriftTriggered = false;
+  for (let i = 0; i < 120; i++) {
+    const steer = i < 60 ? 0.65 : -0.65;
+    step([gripCar], { 0: { throttle: 1, brake: 0, steer, handbrake: false } }, 1 / 60, i / 60, "drift_arena", {
+      freeRoam: true,
+      tcs: "on",
+    });
+    if (gripCar.drifting) falseDriftTriggered = true;
+  }
+  assert.equal(falseDriftTriggered, false, "Normal gripped slalom turning must NEVER trigger false drifting");
+  assert.equal(gripCar.driftScore || 0, 0, `Normal gripped turning must award 0 drift score, got ${gripCar.driftScore}`);
+  assert.ok(Math.abs(gripCar.driftAngle || 0) < 0.06, `Normal gripped slipBeta must stay <0.06 rad, got ${gripCar.driftAngle}`);
+
+  // 2. Genuine handbrake drift + countersteer hold + clean recovery across RWD, AWD, FWD on Apex Drift Arena
   const runDrift = (modelIdx) => {
     const c = { ...grid(0, false, { model: modelIdx }), d: 160, x: -2, v: 58, fuel: 30 };
     for (let i = 0; i < 55; i++) {
-      step([c], { 0: { throttle: 1, brake: 0, steer: 0.9, handbrake: i < 24 } }, 1 / 60, i / 60, "nurburgring", {
+      step([c], { 0: { throttle: 1, brake: 0, steer: 0.9, handbrake: i < 24 } }, 1 / 60, i / 60, "drift_arena", {
         freeRoam: true,
         tcs: "off",
       });
@@ -136,39 +159,46 @@ test("velocity-coupled drift initiates cleanly, couples lateral slip, responds t
     const peakSlip = Math.abs(c.driftAngle);
     const lateralVel = Math.abs(c.dx);
     const driftScore = c.driftScore;
-    // Countersteer recovery
-    for (let i = 55; i < 155; i++) {
-      step([c], { 0: { throttle: 0.7, brake: 0, steer: 0, handbrake: false } }, 1 / 60, i / 60, "nurburgring", {
+    // Countersteer balance phase
+    for (let i = 55; i < 80; i++) {
+      step([c], { 0: { throttle: 0.85, brake: 0, steer: -0.45, handbrake: false } }, 1 / 60, i / 60, "drift_arena", {
         freeRoam: true,
       });
     }
-    return { peakSlip, lateralVel, driftScore, recoveredSlip: Math.abs(c.driftAngle), fuel: c.fuel };
+    const heldSlip = Math.abs(c.driftAngle);
+    // Clean steering-center recovery
+    for (let i = 80; i < 180; i++) {
+      step([c], { 0: { throttle: 0.7, brake: 0, steer: 0, handbrake: false } }, 1 / 60, i / 60, "drift_arena", {
+        freeRoam: true,
+      });
+    }
+    return { peakSlip, heldSlip, lateralVel, driftScore, recoveredSlip: Math.abs(c.driftAngle), fuel: c.fuel };
   };
 
   const rwd = runDrift(0); // Apex GT3 RS (RWD)
   const awd = runDrift(2); // Raijin AWD-R (AWD)
   const fwd = runDrift(9); // Aether Concept X (FWD)
 
-  assert.ok(rwd.peakSlip > 0.22, `RWD drift slip angle must exceed 0.22 rad, got ${rwd.peakSlip.toFixed(2)}`);
+  assert.ok(rwd.peakSlip > 0.24 && rwd.peakSlip < 0.85, `RWD drift slip angle must be controllable (0.24-0.85 rad), got ${rwd.peakSlip.toFixed(2)}`);
   assert.ok(rwd.lateralVel > 4.0, `Drift must couple to real lateral velocity dx, got ${rwd.lateralVel.toFixed(2)}`);
   assert.ok(rwd.driftScore > 50, `Drifting must accumulate driftScore, got ${rwd.driftScore.toFixed(1)}`);
-  assert.ok(rwd.recoveredSlip < 0.14, `Drift must recover cleanly, got ${rwd.recoveredSlip.toFixed(2)}`);
-  assert.ok(awd.peakSlip > 0.16, `AWD must also support controlled handbrake slides, got ${awd.peakSlip.toFixed(2)}`);
-  assert.ok(rwd.peakSlip > fwd.peakSlip * 0.9, "RWD should rotate at least as eagerly as FWD");
+  assert.ok(rwd.recoveredSlip < 0.08, `Drift must recover cleanly (<0.08 rad), got ${rwd.recoveredSlip.toFixed(2)}`);
+  assert.ok(awd.peakSlip > 0.18, `AWD must support controlled power slides, got ${awd.peakSlip.toFixed(2)}`);
+  assert.ok(rwd.peakSlip > fwd.peakSlip, `RWD (${rwd.peakSlip.toFixed(2)}) should rotate deeper than FWD (${fwd.peakSlip.toFixed(2)})`);
 });
 
 test("off-road freedom across 7 surfaces without forced auto-reset + 4-corner suspension + manual R recovery", () => {
   assert.equal(surfaceAt("nurburgring", 300, 0, "clear"), "asphalt");
   assert.equal(surfaceAt("nurburgring", 300, 0, "rain"), "wet");
-  assert.equal(surfaceAt("nurburgring", 300, 9.0, "clear"), "gravel");
+  assert.equal(surfaceAt("nurburgring", 300, roadHalfAt("nurburgring", 300) + 1.5, "clear"), "gravel");
   assert.equal(surfaceAt("nurburgring", 300, 28.0, "clear"), "grass");
   assert.equal(surfaceAt("hakone", 300, 28.0, "clear"), "dirt");
-  assert.equal(surfaceAt("desert", 300, 28.0, "clear"), "sand");
+  assert.equal(surfaceAt("desert", 700, 28.0, "clear"), "sand");
   assert.equal(surfaceAt("frozen", 300, 28.0, "snow"), "snow");
 
   // Off-road driving at x = +35m must NEVER auto-reset, and sand adds realistic rolling drag vs asphalt
-  const roadCar = { ...grid(0, false, { model: 0 }), d: 300, x: 0, v: 55 };
-  const sandCar = { ...grid(1, false, { model: 0 }), d: 300, x: 35, v: 55 };
+  const roadCar = { ...grid(0, false, { model: 0 }), d: 700, x: 0, v: 55 };
+  const sandCar = { ...grid(1, false, { model: 0 }), d: 700, x: 35, v: 55 };
   for (let i = 0; i < 60; i++) {
     step([roadCar, sandCar], { 0: 1, 1: 1 }, 1 / 60, 2 + i / 60, "desert", { freeRoam: true });
   }
@@ -177,6 +207,17 @@ test("off-road freedom across 7 surfaces without forced auto-reset + 4-corner su
   assert.equal(sandCar.surface, "sand");
   assert.ok(sandCar.v < roadCar.v - 1.5, `Sand (${sandCar.v.toFixed(1)}) should have higher drag than asphalt (${roadCar.v.toFixed(1)})`);
   assert.equal(sandCar.susp.length, 4, "4 independent suspension corners must exist");
+
+  // Realistic deep-grass speed differentiation: GT3 caps realistically below 72 m/s (<260 km/h) vs Nomad SUV faster off-road
+  const grassGt3 = { ...grid(0, false, { model: 0 }), d: 300, x: 28, v: 55 };
+  const grassSuv = { ...grid(1, false, { model: 7 }), d: 300, x: 34, v: 55 };
+  for (let i = 0; i < 60 * 6; i++) {
+    grassGt3.x = 28;
+    grassSuv.x = 34;
+    step([grassGt3, grassSuv], { 0: 1, 1: 1 }, 1 / 60, 2 + i / 60, "nurburgring", { freeRoam: true });
+  }
+  assert.ok(grassGt3.v < 72, `Track GT3 on deep grass must slow below 72 m/s, got ${grassGt3.v.toFixed(1)}`);
+  assert.ok(grassSuv.v > grassGt3.v + 3, `Nomad Trail X SUV (${grassSuv.v.toFixed(1)}) must outperform GT3 (${grassGt3.v.toFixed(1)}) on grass`);
 
   // Manual R recovers back to road centerline
   step([sandCar], { 1: { reset: true } }, 1 / 60, 4.0, "desert", { freeRoam: true });
@@ -241,33 +282,36 @@ test("16-field garage config codec, 10 vehicles, 4 tyres, 9 weathers, driver san
   assert.equal(order(combined).length, 2);
 });
 
-test("all 7 original circuits close cleanly (<5cm gap, >100m clearance) with smooth 3D elevation, bridges & tunnels", () => {
-  assert.equal(Object.keys(TRACKS).length, 7);
-  assert.equal(inTunnel("tokyo", 900), true);
-  assert.equal(inTunnel("frozen", 1200), true);
-  assert.equal(inTunnel("desert", 1650), true);
-  assert.equal(onBridge("nurburgring", 1540), true);
-  assert.equal(hasGuardrail("nurburgring", 1540, 1), true);
+test("all 8 circuits (7 worlds + Apex Drift Complex) close cleanly (<5cm gap, >100m clearance) with S-bends, plazas, bridges & tunnels", () => {
+  assert.equal(Object.keys(TRACKS).length, 8);
+  assert.equal(inTunnel("tokyo", TRACKS.tokyo.tunnels[0][0] + 15), true);
+  assert.equal(inTunnel("frozen", TRACKS.frozen.tunnels[0][0] + 15), true);
+  assert.equal(inTunnel("desert", TRACKS.desert.tunnels[0][0] + 15), true);
+  assert.equal(onBridge("nurburgring", TRACKS.nurburgring.bridges[0][0] + 15), true);
+  assert.equal(hasGuardrail("nurburgring", TRACKS.nurburgring.bridges[0][0] + 15, 1), true);
 
   for (const [id, t] of Object.entries(TRACKS)) {
-    const L = t.length;
-    const path = [[0, 0]];
-    const angle = [0];
-    for (let i = 0; i < L; i++) {
-      const a = angle[i] + (t.bend(i) * 2 * Math.PI) / L;
-      path.push([path[i][0] + Math.sin(a), path[i][1] - Math.cos(a)]);
-      angle.push(a);
-    }
-    const gap = Math.hypot(path[L][0], path[L][1]);
-    assert.ok(gap < 0.05, `${id} loop should close within 5cm, got ${gap}`);
+    const net = compileTrackNetwork(t);
+    const L = net.length;
+    const gap = Math.hypot(net.ptsX[L] - net.ptsX[0], net.ptsZ[L] - net.ptsZ[0]);
+    assert.ok(gap < 0.05, `${id} 2D spline loop should close within 5cm, got ${gap}`);
 
-    const elevGap = Math.abs(t.elev(0) - t.elev(L));
+    const elevGap = Math.abs(net.elevs[0] - net.elevs[L]);
     assert.ok(elevGap < 0.05, `${id} elevation must loop smoothly, got gap ${elevGap}`);
+
+    let hasLeft = false;
+    let hasRight = false;
+    for (let i = 0; i < L; i++) {
+      if (net.curvs[i] < -0.004) hasLeft = true;
+      if (net.curvs[i] > 0.004) hasRight = true;
+    }
+    assert.ok(hasLeft && hasRight, `${id} must have genuine left AND right turns (S-bends, not a one-way oval)`);
+    assert.ok(net.plazas.length >= 1, `${id} must include at least one connected open asphalt drift plaza`);
 
     let minSep = Infinity;
     for (let i = 0; i < L; i += 5) {
       for (let j = i + 120; j < L - (i < 120 ? 120 - i : 0); j += 5) {
-        const d = Math.hypot(path[i][0] - path[j][0], path[i][1] - path[j][1]);
+        const d = Math.hypot(net.ptsX[i] - net.ptsX[j], net.ptsZ[i] - net.ptsZ[j]);
         if (d < minSep) minSep = d;
       }
     }
@@ -290,13 +334,13 @@ test("AI opponents complete 3 laps cleanly across all 7 circuits and Legend beat
 
   const runLevel = (lvl) => {
     const cars = [grid(0, true, 0)];
-    for (let i = 1; i <= 60 * 145; i++) {
+    for (let i = 1; i <= 60 * 175; i++) {
       step(cars, {}, 1 / 60, i / 60, "nurburgring", { level: lvl });
       if (cars[0].time) return cars[0].time;
     }
     return 999;
   };
-  assert.ok(runLevel(4) < runLevel(1) - 8, "Legend AI should beat Clubman AI by >8s");
+  assert.ok(runLevel(4) < runLevel(1) - 15, "Legend AI should beat Clubman AI by >15s");
   assert.equal(LEVELS.length, 4);
 });
 
@@ -362,12 +406,13 @@ test("multiplayer room enforces 0 AI bots, seats 4/6, Ready, seq dedup, 48 msg/s
     r.receive(s0, "i:9,950,0.10,1.00,0.90,0");
     assert.equal(r.inputs[0].throttle, 0.85, "Duplicate/out-of-order sequence packet must be ignored");
 
-    // Compact 15-element tick includes ack map and nextCp
+    // Compact 21-element V5 tick includes ack map, nextCp, and world-space (wx, wz, psi, vx, vz, yawRate)
     r.tickState();
     assert.equal(s0.last.p, "t");
     assert.equal(s0.last.ack[0], 10);
     assert.equal(s0.last.c.length, 2);
-    assert.equal(s0.last.c[0].length, 15);
+    assert.equal(s0.last.c[0].length, 21);
+    assert.ok(Number.isFinite(s0.last.c[0][15]) && Number.isFinite(s0.last.c[0][16]) && Number.isFinite(s0.last.c[0][17]));
 
     // Per-socket rate limiting (48 msg/s) drops flood cleanly
     for (let k = 11; k <= 75; k++) {
@@ -388,7 +433,7 @@ test("multiplayer room enforces 0 AI bots, seats 4/6, Ready, seq dedup, 48 msg/s
   }
 });
 
-test("worker handles /health (7 tracks), /matchmake CORS, and topracing.cv WS origin checks", async () => {
+test("worker handles /health (8 tracks), /matchmake CORS, and topracing.cv WS origin checks", async () => {
   const health = await worker.fetch(
     new Request("https://kumori-racing.kumori-racing.workers.dev/health", {
       headers: { Origin: "https://www.topracing.cv" },
@@ -398,7 +443,7 @@ test("worker handles /health (7 tracks), /matchmake CORS, and topracing.cv WS or
   assert.equal(health.status, 200);
   const body = await health.json();
   assert.equal(body.ok, true);
-  assert.equal(body.tracks.length, 7);
+  assert.equal(body.tracks.length, 8);
   assert.equal(body.botsInMultiplayer, false);
 
   const mm = await worker.fetch(
@@ -461,4 +506,128 @@ test("Phase 07 modes: Sprint point-to-point finish, Free Roam endless off-road, 
   assert.equal(careerMatches.length, 12, "Career ladder must define 12 progressive events");
   assert.ok(appSrc.includes("Photo Mode is disabled in online multiplayer"), "Photo Mode must stay locked in online multiplayer");
   assert.ok(appSrc.includes("sampleGhostAt("), "Ghost Race must use interpolated Ghost sampling");
+});
+
+test("Phase 09 Convoy Free-Roam multiplayer room skips 260s timeout and keeps 0 AI bots", () => {
+  const r = new Room({ code: "CNV01" });
+  const s0 = mockSocket();
+  const s1 = mockSocket();
+  assert.equal(r.join(s0, true), undefined);
+  assert.equal(r.join(s1, false), undefined);
+  r.receive(s0, "mode:freeroam");
+  assert.equal(r.roomMode, "freeroam");
+  assert.equal(s0.last.roomMode, "freeroam");
+  r.receive(s0, "start");
+  try {
+    assert.equal(r.phase, "race");
+    assert.equal(r.cars.length, 2);
+    assert.equal(r.cars.every((c) => !c.bot), true);
+    assert.ok(r.time > 0, "Convoy Free-Roam starts immediately without 3s countdown");
+    // Advance past 260s race timeout — convoy room must keep running!
+    r.time = 290;
+    r.physState.clock = 290;
+    r.last = Date.now() - 50;
+    r.tick();
+    assert.equal(r.phase, "race", "Convoy Free-Roam must not force-end at 260s");
+    // Host can cleanly end convoy session
+    r.receive(s0, "end");
+    assert.equal(r.phase, "results");
+  } finally {
+    r.destroy();
+  }
+});
+
+test("V5 World-Space Pacejka: free steering persistence, unrestricted 360 donut on skidpad, 3 profiles & class differentiation", () => {
+  assert.equal(HANDLING_PROFILES.length, 3);
+  const netA = compileTrackNetwork("drift_arena");
+  const pad = netA.plazas[0];
+  assert.ok(pad && pad.rx >= 60, "Apex Drift Complex must include a wide open asphalt drift skidpad");
+  assert.ok(isInPlaza("drift_arena", pad.cx, pad.cz), "Plaza center must be recognized as open asphalt");
+
+  // 1. Free steering persistence: turning & centering wheel holds the new world heading (ZERO road snap-back!)
+  const freeCar = grid(0, false, { model: 0 }, "drift_arena");
+  freeCar.wx = pad.cx;
+  freeCar.wz = pad.cz;
+  freeCar.psi = 0;
+  freeCar.vx = 0;
+  freeCar.vz = -18;
+  freeCar.v = 18;
+  freeCar._worldInit = true;
+  freeCar._worldTrackId = "drift_arena";
+  for (let i = 0; i < 45; i++) {
+    step([freeCar], { 0: { throttle: 0.35, steer: 0.85 } }, 1 / 60, i / 60, "drift_arena", { freeRoam: true });
+  }
+  const psiTurned = freeCar.psi;
+  assert.ok(psiTurned > 0.12, `Car must freely turn in world space, got ${(psiTurned * 57.3).toFixed(1)}deg`);
+  for (let i = 45; i < 135; i++) {
+    step([freeCar], { 0: { throttle: 0.35, steer: 0 } }, 1 / 60, i / 60, "drift_arena", { freeRoam: true });
+  }
+  assert.ok(
+    Math.abs(wrapAngle(freeCar.psi - psiTurned)) < 0.08,
+    `Centering steering must maintain world heading without road snap-back (turned=${psiTurned.toFixed(2)}, after=${freeCar.psi.toFixed(2)})`,
+  );
+
+  // 2. Unrestricted 360-degree donut right inside Apex Central Drift Skidpad
+  const donut = grid(0, false, { model: 5 }, "drift_arena"); // Ironclad 427 RWD V8
+  donut.wx = pad.cx;
+  donut.wz = pad.cz;
+  donut.psi = 0;
+  donut.vx = 0;
+  donut.vz = -14;
+  donut.v = 14;
+  donut._worldInit = true;
+  donut._worldTrackId = "drift_arena";
+  let cumPsi = 0;
+  let lastPsi = donut.psi;
+  for (let i = 0; i < 60 * 5; i++) {
+    step([donut], { 0: { throttle: 0.85, steer: 1.0, handbrake: i < 20 } }, 1 / 60, i / 60, "drift_arena", {
+      freeRoam: true,
+      tcs: "off",
+      handlingProfile: "advanced",
+    });
+    cumPsi += wrapAngle(donut.psi - lastPsi);
+    lastPsi = donut.psi;
+  }
+  assert.ok(cumPsi > Math.PI * 2, `Donut on open skidpad must exceed 360 degrees (>6.28 rad), got ${(cumPsi * 57.3).toFixed(1)}deg`);
+  assert.equal(donut.inPlaza, "arena_central_pad", "Donut must stay right inside the open asphalt skidpad");
+  assert.equal(donut.surface, "asphalt");
+
+  // 3. All 3 Handling Profiles produce measurably distinct self-aligning / slip behavior
+  const profRes = {};
+  for (const prof of ["assisted", "simcade", "advanced"]) {
+    const pc = grid(0, false, { model: 0 }, "drift_arena");
+    pc.v = 52;
+    placeCarOnTrack(pc, "drift_arena", 160, 0, 0);
+    for (let i = 0; i < 55; i++) {
+      step([pc], { 0: { throttle: 1, steer: 0.9, handbrake: i < 24 } }, 1 / 60, i / 60, "drift_arena", {
+        freeRoam: true,
+        handlingProfile: prof,
+        tcs: "off",
+      });
+    }
+    for (let i = 55; i < 115; i++) {
+      step([pc], { 0: { throttle: 0.75, steer: 0 } }, 1 / 60, i / 60, "drift_arena", {
+        freeRoam: true,
+        handlingProfile: prof,
+        tcs: "off",
+      });
+    }
+    profRes[prof] = Math.abs(pc.driftAngle);
+  }
+  assert.ok(
+    profRes.advanced > profRes.assisted + 0.15,
+    `Advanced (${profRes.advanced.toFixed(2)}) must require more manual catch than Assisted (${profRes.assisted.toFixed(2)})`,
+  );
+
+  // 4. Vehicle class differentiation: Hyper-EV beats SUV in 0-4s asphalt launch; RWD Muscle rotates deeper than FWD Concept
+  const launch = (m) => {
+    const c = grid(0, false, { model: m }, "nurburgring");
+    placeCarOnTrack(c, "nurburgring", 0, 0, 0);
+    for (let i = 0; i < 60 * 3; i++) {
+      placeCarOnTrack(c, "nurburgring", c.d, 0, 0);
+      step([c], { 0: { throttle: 1 } }, 1 / 60, i / 60, "nurburgring", { freeRoam: true });
+    }
+    return c.v;
+  };
+  assert.ok(launch(4) > launch(7) + 8, "Voltara Hyper-EV must accelerate markedly faster than Nomad Trail X SUV on asphalt");
 });

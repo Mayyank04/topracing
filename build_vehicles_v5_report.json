@@ -1,0 +1,231 @@
+{
+  "blender": "5.2.3 LTS",
+  "vehicles": [
+    {
+      "meshes": 1,
+      "triangles": 9774,
+      "materials": [
+        "BodyPaint",
+        "CabinGlass",
+        "CarbonTrim",
+        "HeadlampLens",
+        "WheelWell"
+      ],
+      "bbox_m": {
+        "width": 1.906,
+        "length": 4.5,
+        "height": 1.391
+      },
+      "id": "gt3",
+      "name": "Apex GT3 RS",
+      "file": "gt3.glb",
+      "size_kb": 692.1,
+      "pipeline": "Blender 5.2.3 LTS Verified (1024px PBR Master + Fitted WheelWells)"
+    },
+    {
+      "meshes": 1,
+      "triangles": 10362,
+      "materials": [
+        "BodyPaint",
+        "CabinGlass",
+        "CarbonTrim",
+        "HeadlampLens",
+        "TaillampLens",
+        "WheelWell"
+      ],
+      "bbox_m": {
+        "width": 2.04,
+        "length": 4.48,
+        "height": 1.06
+      },
+      "id": "supercar",
+      "name": "Vendetta V8 GT",
+      "file": "supercar.glb",
+      "size_kb": 679.8,
+      "pipeline": "Blender 5.2.3 LTS Verified (1024px PBR Master + Fitted WheelWells)"
+    },
+    {
+      "meshes": 1,
+      "triangles": 8740,
+      "materials": [
+        "BodyPaint",
+        "CabinGlass",
+        "CarbonTrim",
+        "HeadlampLens",
+        "TaillampLens",
+        "WheelWell"
+      ],
+      "bbox_m": {
+        "width": 1.858,
+        "length": 4.46,
+        "height": 1.261
+      },
+      "id": "gtr",
+      "name": "Raijin AWD-R",
+      "file": "gtr.glb",
+      "size_kb": 622.4,
+      "pipeline": "Blender 5.2.3 LTS Verified (1024px PBR Master + Fitted WheelWells)"
+    },
+    {
+      "meshes": 1,
+      "triangles": 10512,
+      "materials": [
+        "BodyPaint",
+        "CabinGlass",
+        "CarbonTrim",
+        "TaillampLens",
+        "WheelWell"
+      ],
+      "bbox_m": {
+        "width": 1.953,
+        "length": 4.38,
+        "height": 1.134
+      },
+      "id": "jdm",
+      "name": "Kitsune Coupe",
+      "file": "jdm.glb",
+      "size_kb": 731.8,
+      "pipeline": "Blender 5.2.3 LTS Verified (1024px PBR Master + Fitted WheelWells)"
+    },
+    {
+      "meshes": 1,
+      "triangles": 9156,
+      "materials": [
+        "BodyPaint",
+        "CabinGlass",
+        "CarbonTrim",
+        "WheelWell"
+      ],
+      "bbox_m": {
+        "width": 1.988,
+        "length": 4.54,
+        "height": 1.104
+      },
+      "id": "hypercar",
+      "name": "Voltara Hyper-EV",
+      "file": "hypercar.glb",
+      "size_kb": 599.9,
+      "pipeline": "Blender 5.2.3 LTS Verified (1024px PBR Master + Fitted WheelWells)"
+    },
+    {
+      "meshes": 11,
+      "triangles": 12540,
+      "materials": [
+        "BodyPaint",
+        "CabinGlass",
+        "CarbonTrim",
+        "ChromeMetal",
+        "HeadlampLens",
+        "Interior",
+        "TaillampLens",
+        "WheelWell"
+      ],
+      "bbox_m": {
+        "width": 2.317,
+        "length": 4.737,
+        "height": 1.395
+      },
+      "id": "muscle",
+      "name": "Ironclad 427",
+      "file": "muscle.glb",
+      "size_kb": 450.5,
+      "pipeline": "Blender 5.2.3 LTS Hard-Surface Catmull-Clark SubSurf L2 + WeightedNormal + 1024px PBR"
+    },
+    {
+      "meshes": 11,
+      "triangles": 12532,
+      "materials": [
+        "BodyPaint",
+        "CabinGlass",
+        "CarbonTrim",
+        "ChromeMetal",
+        "HeadlampLens",
+        "Interior",
+        "TaillampLens",
+        "WheelWell"
+      ],
+      "bbox_m": {
+        "width": 2.237,
+        "length": 4.33,
+        "height": 1.561
+      },
+      "id": "rally",
+      "name": "Mistral Rally RS",
+      "file": "rally.glb",
+      "size_kb": 457.4,
+      "pipeline": "Blender 5.2.3 LTS Hard-Surface Catmull-Clark SubSurf L2 + WeightedNormal + 1024px PBR"
+    },
+    {
+      "meshes": 11,
+      "triangles": 11304,
+      "materials": [
+        "BodyPaint",
+        "CabinGlass",
+        "CarbonTrim",
+        "ChromeMetal",
+        "HeadlampLens",
+        "Interior",
+        "TaillampLens",
+        "WheelWell"
+      ],
+      "bbox_m": {
+        "width": 2.397,
+        "length": 4.789,
+        "height": 1.837
+      },
+      "id": "suv",
+      "name": "Nomad Trail X",
+      "file": "suv.glb",
+      "size_kb": 420.7,
+      "pipeline": "Blender 5.2.3 LTS Hard-Surface Catmull-Clark SubSurf L2 + WeightedNormal + 1024px PBR"
+    },
+    {
+      "meshes": 11,
+      "triangles": 13268,
+      "materials": [
+        "BodyPaint",
+        "CabinGlass",
+        "CarbonTrim",
+        "ChromeMetal",
+        "HeadlampLens",
+        "Interior",
+        "TaillampLens",
+        "WheelWell"
+      ],
+      "bbox_m": {
+        "width": 2.197,
+        "length": 4.535,
+        "height": 1.362
+      },
+      "id": "classic",
+      "name": "Monza 68 Classic",
+      "file": "classic.glb",
+      "size_kb": 482.0,
+      "pipeline": "Blender 5.2.3 LTS Hard-Surface Catmull-Clark SubSurf L2 + WeightedNormal + 1024px PBR"
+    },
+    {
+      "meshes": 11,
+      "triangles": 12172,
+      "materials": [
+        "BodyPaint",
+        "CabinGlass",
+        "CarbonTrim",
+        "ChromeMetal",
+        "HeadlampLens",
+        "Interior",
+        "TaillampLens",
+        "WheelWell"
+      ],
+      "bbox_m": {
+        "width": 2.357,
+        "length": 4.652,
+        "height": 1.434
+      },
+      "id": "concept",
+      "name": "Aether Concept X",
+      "file": "concept.glb",
+      "size_kb": 434.4,
+      "pipeline": "Blender 5.2.3 LTS Hard-Surface Catmull-Clark SubSurf L2 + WeightedNormal + 1024px PBR"
+    }
+  ]
+}

@@ -2,8 +2,10 @@ import {
   BOOSTERS,
   CALIPER_COLORS,
   CHECKPOINTS_PER_LAP,
+  ENGINE_BUILD,
   FINISHES,
   GRID_SIZE,
+  HANDLING_PROFILES,
   LIVERIES,
   LIVERY_PATTERNS,
   RIM_COLORS,
@@ -16,8 +18,10 @@ import {
   WHEEL_STYLES,
   WINGS,
   computeCarStats,
+  driftZoneAt,
   encodeCarConfig,
   getBooster,
+  getHandlingProfile,
   getLevel,
   getLivery,
   getTrack,
@@ -29,11 +33,13 @@ import {
   normalizeCarConfig,
   normalizeWeather,
   order,
+  placeCarOnTrack,
   sanitizeDriverName,
   sanitizeDriverNumber,
   spawnTrafficCars,
   step,
   stepFixed,
+  wrapAngle,
 } from "./race.js";
 import { RADIO_STATIONS, createAudioEngine } from "./audio.js";
 
@@ -50,6 +56,7 @@ let capturePhotoPng,
   setGraphicsQuality,
   setPhotoMode,
   setShowroomOrbit,
+  setStudioStageMode,
   setWeather,
   triggerBoosterPreview;
 
@@ -66,6 +73,7 @@ try {
     setGraphicsQuality,
     setPhotoMode,
     setShowroomOrbit,
+    setStudioStageMode,
     setWeather,
     triggerBoosterPreview,
   } = await import("./world.js"));
@@ -75,6 +83,7 @@ try {
 }
 
 const audio = createAudioEngine();
+window.__TOPRACING_AUDIO__ = audio;
 
 // =========================================================================
 // SAFE PERSISTENCE & SCHEMA VALIDATION (Resilient against corrupted saves)
@@ -242,13 +251,15 @@ const gameOpts = readJson("topracing_opts_v4", readJson("topracing_opts_v3", {
   autoNitro: false,
   cineSlowMo: true,
   graphics: "ultra",
+  handlingProfile: "simcade",
+  devTelemetry: false,
   tcs: "on",
   abs: "on",
   driftAssist: "on",
   steerAssist: "normal",
   trans: "auto",
   units: "kmh",
-  brakingLine: true,
+  brakingLine: false,
   textSize: 100,
   touchMode: "pad",
   touchOffset: 12,
@@ -261,6 +272,10 @@ const gameOpts = readJson("topracing_opts_v4", readJson("topracing_opts_v3", {
   hudMinimap: true,
 }));
 gameOpts.weather = normalizeWeather(gameOpts.weather);
+if (gameOpts.graphics === "battery") gameOpts.graphics = "performance";
+if (!["performance", "low", "medium", "high", "ultra", "cinematic", "auto"].includes(gameOpts.graphics)) {
+  gameOpts.graphics = "ultra";
+}
 gameOpts.textSize = [92, 100, 114].includes(Number(gameOpts.textSize)) ? Number(gameOpts.textSize) : 100;
 gameOpts.cameraShake = clampNum(gameOpts.cameraShake, 0, 100, 75);
 gameOpts.deadzone = clampNum(gameOpts.deadzone, 2, 25, 7);
@@ -321,9 +336,15 @@ let trafficEnabled = !!gameOpts.traffic;
 let boostRuleEnabled = gameOpts.boostAllowed !== false;
 
 let roomTrack = selectedTrack;
+let roomMode = "race";
 let roomWeather = selectedWeather;
 let roomLevel = selectedLevel;
 let roomMaxPlayers = 4;
+let remoteJitterMs = 68;
+let ewmaOneWayMs = 35;
+let lastTickWallAt = 0;
+let lastAckSentAt = 0;
+let lastSentCtrl = { throttle: 0, brake: 0, steer: 0, boost: false, handbrake: false };
 let roomReady = {};
 let seatLiveries = {};
 let seatConfigs = {};
@@ -383,6 +404,7 @@ let replayIdx = 0;
 let replayLastRecAt = 0;
 
 let lastCountdownNum = 4;
+let skipIntro = false;
 let announcedGo = false;
 let announcedFinalLap = false;
 let announcedOvertake = false;
@@ -411,6 +433,9 @@ function setText(id, val) {
   if (el) el.textContent = s;
 }
 let lastMinimapDrawAt = 0;
+let lastDevTelDrawAt = 0;
+let lastPhysMs = 0;
+let lastFrameMs = 16.6;
 const menuHeroCar = { ...grid(0, false, previewCfg), d: 3, x: 0.2, v: 0 };
 
 let skillPoints = 0;
@@ -537,6 +562,16 @@ function drawStaticCircuitCanvas(canvas, trackId) {
   const toX = (nx) => ox + nx * side;
   const toY = (ny) => oy + ny * side;
 
+  // Draw connected Open Asphalt Drift Plazas on circuit preview
+  for (const pl of map.plazas || []) {
+    ctx.save();
+    ctx.translate(toX(pl.nx), toY(pl.ny));
+    ctx.rotate(pl.yaw);
+    ctx.fillStyle = "rgba(85, 223, 255, 0.35)";
+    ctx.fillRect(-pl.rx * side, -pl.rz * side, pl.rx * 2 * side, pl.rz * 2 * side);
+    ctx.restore();
+  }
+
   ctx.beginPath();
   map.poly.forEach(([nx, ny], i) => {
     if (i === 0) ctx.moveTo(toX(nx), toY(ny));
@@ -572,7 +607,10 @@ function drawRotatingMinimap(canvas, trackId, activeCars, myId, ghostPt = null) 
   const player = activeCars.find((c) => !c.traffic && c.id === myId) || activeCars[0];
   if (!player) return;
 
-  const pProj = map.project(player.d, player.x);
+  const pProj =
+    player._worldInit && Number.isFinite(player.wx)
+      ? map.projectWorld(player.wx, player.wz, player.psi || 0)
+      : map.project(player.d, player.x);
   const scale = w * 1.42;
   const anchorX = w * 0.5;
   const anchorY = h * 0.62;
@@ -585,6 +623,19 @@ function drawRotatingMinimap(canvas, trackId, activeCars, myId, ghostPt = null) 
   ctx.translate(anchorX, anchorY);
   ctx.rotate(-pProj.heading);
   ctx.translate(-pProj.nx * scale, -pProj.ny * scale);
+
+  // Connected Open Asphalt Drift Plazas on rotating radar!
+  for (const pl of map.plazas || []) {
+    ctx.save();
+    ctx.translate(pl.nx * scale, pl.ny * scale);
+    ctx.rotate(pl.yaw);
+    ctx.fillStyle = "#313a4a";
+    ctx.fillRect(-pl.rx * scale, -pl.rz * scale, pl.rx * 2 * scale, pl.rz * 2 * scale);
+    ctx.strokeStyle = "#55dfff";
+    ctx.lineWidth = 1.2;
+    ctx.strokeRect(-pl.rx * scale, -pl.rz * scale, pl.rx * 2 * scale, pl.rz * 2 * scale);
+    ctx.restore();
+  }
 
   ctx.beginPath();
   map.poly.forEach(([nx, ny], i) => {
@@ -628,7 +679,10 @@ function drawRotatingMinimap(canvas, trackId, activeCars, myId, ghostPt = null) 
 
   for (const c of activeCars) {
     if (c.id === myId) continue;
-    const cp = map.project(c.d, c.x);
+    const cp =
+      c._worldInit && Number.isFinite(c.wx)
+        ? map.projectWorld(c.wx, c.wz, c.psi || 0)
+        : map.project(c.d, c.x);
     ctx.beginPath();
     ctx.arc(cp.nx * scale, cp.ny * scale, c.traffic ? 2.8 : 4.4, 0, Math.PI * 2);
     ctx.fillStyle = c.traffic ? "#767d89" : getLivery(c.cfg?.paint ?? c.livery ?? c.id).hex;
@@ -942,6 +996,8 @@ function syncOptionsUi() {
   $("opt-braking-line").checked = !!gameOpts.brakingLine;
   $("opt-auto-nitro").checked = !!gameOpts.autoNitro;
   $("opt-slowmo").checked = gameOpts.cineSlowMo !== false;
+  if ($("opt-telemetry")) $("opt-telemetry").checked = !!gameOpts.devTelemetry;
+  if ($("dev-telemetry")) $("dev-telemetry").hidden = !gameOpts.devTelemetry;
   $("opt-reduced-motion").checked = !!gameOpts.reducedMotion;
   $("opt-streaks").checked = gameOpts.speedStreaks !== false;
   $("opt-colorblind").checked = !!gameOpts.colorIndependent;
@@ -955,6 +1011,15 @@ function syncOptionsUi() {
   $("opt-touch-offset").value = String(gameOpts.touchOffset);
   $("opt-touch-offset-val").textContent = `${gameOpts.touchOffset}px`;
 
+  const hProf = getHandlingProfile(gameOpts.handlingProfile || "simcade");
+  gameOpts.handlingProfile = hProf.id;
+  document.querySelectorAll("[data-handling]").forEach((b) =>
+    b.setAttribute("aria-pressed", String(b.dataset.handling === hProf.id)),
+  );
+  if ($("handling-rule-toggle")) {
+    $("handling-rule-toggle").textContent = hProf.name;
+    $("handling-rule-toggle").setAttribute("aria-pressed", String(hProf.id !== "assisted"));
+  }
   document.querySelectorAll("[data-gfx]").forEach((b) => b.setAttribute("aria-pressed", String(b.dataset.gfx === gameOpts.graphics)));
   document.querySelectorAll("[data-tcs]").forEach((b) => b.setAttribute("aria-pressed", String(b.dataset.tcs === gameOpts.tcs)));
   document.querySelectorAll("[data-abs]").forEach((b) => b.setAttribute("aria-pressed", String(b.dataset.abs === gameOpts.abs)));
@@ -1110,6 +1175,7 @@ function setHubTab(tabId) {
   if (tabId === "career") renderCareerLadder();
   if (tabId === "profile") renderProfileTab();
   if (tabId === "maps") drawStaticCircuitCanvas($("map-preview"), selectedTrack);
+  setStudioStageMode(mode === "menu" && tabId === "garage");
   updateMenuSpecs();
   updateGarageCamera();
 }
@@ -1159,8 +1225,24 @@ document.querySelectorAll("[data-mode]").forEach((b) => {
     writeJson("topracing_opts_v4", gameOpts);
     audio.playUiClick();
     updateMenuSpecs();
+    b.scrollIntoView({ behavior: gameOpts.reducedMotion ? "auto" : "smooth", block: "nearest", inline: "nearest" });
   };
 });
+
+// Horizontal wheel scrolling for the photographic mode showcase strip
+const modeStripEl = $("mode-picker");
+if (modeStripEl) {
+  modeStripEl.addEventListener(
+    "wheel",
+    (e) => {
+      if (Math.abs(e.deltaY) > Math.abs(e.deltaX)) {
+        modeStripEl.scrollLeft += e.deltaY;
+        e.preventDefault();
+      }
+    },
+    { passive: false },
+  );
+}
 
 $("quick-freeroam").onclick = () => {
   activeGameMode = "freeroam";
@@ -1204,6 +1286,32 @@ $("boost-rule-toggle").onclick = () => {
   audio.playUiClick();
   updateMenuSpecs();
 };
+
+function applyHandlingProfile(profId) {
+  const p = getHandlingProfile(profId);
+  gameOpts.handlingProfile = p.id;
+  gameOpts.tcs = p.tcsDefault;
+  gameOpts.driftAssist = p.id === "advanced" ? "off" : "on";
+  writeJson("topracing_opts_v4", gameOpts);
+  syncOptionsUi();
+}
+
+if ($("handling-rule-toggle")) {
+  $("handling-rule-toggle").onclick = () => {
+    const idx = HANDLING_PROFILES.findIndex((p) => p.id === (gameOpts.handlingProfile || "simcade"));
+    const next = HANDLING_PROFILES[(idx + 1) % HANDLING_PROFILES.length];
+    applyHandlingProfile(next.id);
+    audio.playUiClick();
+    $("status").textContent = `Handling: ${next.name} — ${next.desc}`;
+  };
+}
+
+document.querySelectorAll("[data-handling]").forEach((b) => {
+  b.onclick = () => {
+    applyHandlingProfile(b.dataset.handling);
+    audio.playUiClick();
+  };
+});
 
 document.querySelectorAll("[data-track]").forEach((b) => {
   b.onclick = () => {
@@ -1431,6 +1539,20 @@ window.addEventListener(
 // SETTINGS & ACCESSIBILITY HANDLERS
 // =========================================================================
 
+function updateBuildDiagnostics(serverHealth = null) {
+  const el = $("build-diag-meta");
+  if (!el) return;
+  const hostTag = location.protocol === "file:" ? "Offline Standalone" : location.hostname;
+  const srvTag = serverHealth
+    ? serverHealth.netProtocol === ENGINE_BUILD.netProtocol
+      ? `Server: v${serverHealth.version || "?"} (Compat OK · ${serverHealth.tracks?.length || 8} worlds)`
+      : `Server: ${serverHealth.version || "legacy v2.0"} (Protocol mismatch — preview isolated)`
+    : location.protocol === "file:"
+      ? "Server: Offline Local"
+      : "Server: Checking...";
+  el.textContent = `Build ${ENGINE_BUILD.release} · Physics ${ENGINE_BUILD.physicsVersion} · Assets ${ENGINE_BUILD.assetManifest} · Host ${hostTag} · ${srvTag}`;
+}
+
 function setOptionsOpen(open) {
   optionsOpen = !!open;
   listeningBindAction = null;
@@ -1438,6 +1560,17 @@ function setOptionsOpen(open) {
   if (optionsOpen) {
     syncAudioUi();
     syncOptionsUi();
+    updateBuildDiagnostics(null);
+    if (location.protocol !== "file:") {
+      const healthUrl =
+        location.hostname === "127.0.0.1" || location.hostname === "localhost"
+          ? "/health"
+          : `${API_BASE}/health`;
+      fetch(healthUrl)
+        .then((r) => (r.ok ? r.json() : null))
+        .then((h) => { if (h) updateBuildDiagnostics(h); })
+        .catch(() => updateBuildDiagnostics({ version: "unreachable", netProtocol: 0 }));
+    }
   }
 }
 
@@ -1472,6 +1605,10 @@ document.querySelectorAll("[data-station]").forEach((b) => {
     audio.setPrefs({ musicStation: b.dataset.station });
     audio.playUiClick();
     syncAudioUi();
+    const info = audio.getCurrentTrackInfo();
+    if (info) {
+      $("status").textContent = info.playing ? `Radio: ${info.stationName} · ${info.trackTitle}` : "Radio Off";
+    }
   };
 });
 $("opt-voice").onchange = (e) => {
@@ -1517,6 +1654,7 @@ const bindOptCheck = (id, key) => {
 bindOptCheck("opt-braking-line", "brakingLine");
 bindOptCheck("opt-auto-nitro", "autoNitro");
 bindOptCheck("opt-slowmo", "cineSlowMo");
+if ($("opt-telemetry")) bindOptCheck("opt-telemetry", "devTelemetry");
 bindOptCheck("opt-reduced-motion", "reducedMotion");
 bindOptCheck("opt-streaks", "speedStreaks");
 bindOptCheck("opt-colorblind", "colorIndependent");
@@ -1569,6 +1707,7 @@ function showView(nextMode) {
   $("panel").hidden = nextMode !== "lobby" && nextMode !== "results";
   $("shade").hidden = nextMode === "race";
   $("topbar").hidden = nextMode === "race";
+  setStudioStageMode(nextMode === "menu" && activeTab === "garage");
 }
 
 function goHome(note = "") {
@@ -1715,7 +1854,7 @@ function renderPanel(isResults) {
   $("panel-title").textContent = isResults ? "CLASSIFICATION" : `ROOM ${roomCode}`;
   $("panel-sub").textContent = isResults
     ? `${track.name} · ${WEATHER_LABELS[activeWeather] || "Clear"} · ${MODE_LABELS[activeGameMode]}`
-    : `${track.name} · ${ids.length} of ${roomMaxPlayers} human drivers · Zero AI bots`;
+    : `${track.name} · ${roomMode === "freeroam" ? "Convoy Free Roam" : "Circuit Race"} · ${ids.length} of ${roomMaxPlayers} human drivers · Zero AI bots`;
 
   $("copy").hidden = !online;
   $("copy").textContent = "Copy Invite Link";
@@ -1755,6 +1894,10 @@ function renderPanel(isResults) {
       btn.setAttribute("aria-pressed", String(Number(btn.dataset.lobbySeats) === roomMaxPlayers));
       btn.disabled = !isHost;
     });
+    document.querySelectorAll("[data-lobby-mode]").forEach((btn) => {
+      btn.setAttribute("aria-pressed", String(btn.dataset.lobbyMode === roomMode));
+      btn.disabled = !isHost;
+    });
   }
 
   const canStart = !online || (isHost && ids.length >= 1);
@@ -1765,7 +1908,9 @@ function renderPanel(isResults) {
       ? "Waiting for Host"
       : isResults
         ? "Rematch"
-        : "Launch Race";
+        : roomMode === "freeroam"
+          ? "Launch Convoy"
+          : "Launch Race";
 
   $("list").replaceChildren();
   const rows = isResults
@@ -1845,6 +1990,7 @@ function renderPanel(isResults) {
 
 function resetRaceTriggers() {
   lastCountdownNum = 4;
+  skipIntro = false;
   announcedGo = false;
   announcedFinalLap = false;
   announcedOvertake = false;
@@ -1879,7 +2025,17 @@ function resetRaceTriggers() {
   $("skill-feed").hidden = true;
   $("event-toast").hidden = true;
   $("mode-objective").hidden = true;
+  if ($("skip-intro")) $("skip-intro").hidden = true;
   $("cine-bars").classList.remove("active");
+}
+
+function skipRaceIntro() {
+  skipIntro = true;
+  if ($("skip-intro")) $("skip-intro").hidden = true;
+  if (!online && clock < -0.35) {
+    clock = -0.35;
+    physicsState.clock = -0.35;
+  }
 }
 
 function startSolo() {
@@ -1940,8 +2096,41 @@ function startSolo() {
 
   clock = activeGameMode === "freeroam" ? 0.1 : -3;
   physicsState = { clock, accum: 0 };
+  const practiceOn = !online && (activeGameMode === "freeroam" || activeGameMode === "drift");
+  if ($("hud-practice-restart")) $("hud-practice-restart").hidden = !practiceOn;
+  if ($("hud-car-swap")) $("hud-car-swap").hidden = !practiceOn;
   showView("race");
   if (activeGameMode !== "freeroam") audio.playVoice("grid");
+}
+
+function swapPracticeVehicleLive() {
+  if (online || mode !== "race" || (activeGameMode !== "freeroam" && activeGameMode !== "drift")) return;
+  const meCar = cars.find((v) => !v.traffic && v.id === me);
+  if (!meCar) return;
+  const nextModel = ((meCar.cfg?.model || 0) + 1) % VEHICLES.length;
+  const nextCfg = normalizeCarConfig({
+    ...savedGarageCfg,
+    model: nextModel,
+    paint: signaturePaintByModel[nextModel] ?? savedGarageCfg.paint,
+  });
+  meCar.cfg = nextCfg;
+  meCar.livery = nextCfg.paint;
+  savedGarageCfg = normalizeCarConfig(nextCfg);
+  previewCfg = normalizeCarConfig(nextCfg);
+  const veh = getVehicle(nextModel);
+  audio.playGarageCustomize();
+  showEventToast("VEHICLE SWAPPED", `${veh.name} · ${veh.shortSpec}`, 1.8);
+}
+
+if ($("hud-practice-restart")) {
+  $("hud-practice-restart").onclick = () => {
+    if (online || mode !== "race") return;
+    audio.playUiClick();
+    startSolo();
+  };
+}
+if ($("hud-car-swap")) {
+  $("hud-car-swap").onclick = () => swapPracticeVehicleLive();
 }
 
 // =========================================================================
@@ -1950,12 +2139,17 @@ function startSolo() {
 
 function applyCompactTick(data) {
   const srvTime = data.t;
-  if (Math.abs(srvTime - clock) > 0.35 || srvTime <= 0) {
-    clock = srvTime;
-  } else {
-    clock += (srvTime - clock) * 0.25;
-  }
   const nowMs = performance.now();
+  // Adaptive EWMA jitter tracker (clamped 55..110 ms) for smooth Hermite remote playback
+  if (lastTickWallAt > 0) {
+    const gap = Math.abs((nowMs - lastTickWallAt) - 50);
+    remoteJitterMs = Math.max(55, Math.min(110, remoteJitterMs * 0.85 + (55 + gap * 1.45) * 0.15));
+  }
+  lastTickWallAt = nowMs;
+
+  if (srvTime <= 0 || Math.abs(srvTime - clock) > 0.55) {
+    clock = srvTime;
+  }
   const acks = data.ack || {};
 
   for (const row of data.c || []) {
@@ -1975,7 +2169,14 @@ function applyCompactTick(data) {
       finTime,
       driftAngle = 0,
       nextCp = 0,
+      wx,
+      wz,
+      psi = 0,
+      vx = 0,
+      vz = 0,
+      yawRate = 0,
     ] = row;
+    const hasWorld = Number.isFinite(wx) && Number.isFinite(wz);
     const boost = !!(flags & 1);
     const braking = !!(flags & 2);
     const drafting = !!(flags & 4);
@@ -1992,16 +2193,36 @@ function applyCompactTick(data) {
     }
 
     if (id === me && clock > 0) {
-      // Server reconciliation: filter acked inputs and replay unacked inputHistory forward
+      // Phase 10 World-Space Sub-Meter Server Reconciliation:
+      // Replay unacked inputs from authoritative server world-space state (wx, wz, psi, vx, vz, yawRate)
+      // using exact 120 Hz stepFixed substeps, snap physics cleanly, and decay visual delta smoothly!
       const ackSeq = Number(acks[id] || 0);
       if (ackSeq > 0) {
+        const acked = inputHistory.find((item) => item.seq === ackSeq);
+        if (acked) lastAckSentAt = acked.ts;
         inputHistory = inputHistory.filter((item) => item.seq > ackSeq);
       }
+      const oldVisualD = car.d + (car._netOffD || 0);
+      const oldVisualX = car.x + (car._netOffX || 0);
+      const oldVisualWx = (Number.isFinite(car.wx) ? car.wx : wx || 0) + (car._netOffWx || 0);
+      const oldVisualWz = (Number.isFinite(car.wz) ? car.wz : wz || 0) + (car._netOffWz || 0);
+      const oldVisualPsi = (Number.isFinite(car.psi) ? car.psi : psi || 0) + (car._netOffPsi || 0);
+
       let targetD = d;
       let targetX = x;
       let targetV = v;
       let targetDx = dx;
-      if (inputHistory.length > 0 && !finTime) {
+      let targetWx = wx;
+      let targetWz = wz;
+      let targetPsi = psi;
+      let targetVx = vx;
+      let targetVz = vz;
+      let targetYawRate = yawRate;
+      let targetGear = gear;
+      let targetRpm = rpm;
+      let targetSlipBeta = driftAngle;
+
+      if (!finTime) {
         const predSnap = {
           ...car,
           d,
@@ -2013,48 +2234,130 @@ function applyCompactTick(data) {
           fuel,
           yawOffset: driftAngle,
           driftAngle,
+          slipBeta: driftAngle,
           nextCp,
+          wheelLoad: car.wheelLoad ? [...car.wheelLoad] : [3200, 3200, 3200, 3200],
+          wheelSlip: car.wheelSlip ? [...car.wheelSlip] : [0, 0, 0, 0],
+          wheelSpin: car.wheelSpin ? [...car.wheelSpin] : [0, 0, 0, 0],
+          susp: car.susp ? [...car.susp] : [0, 0, 0, 0],
+          suspVel: car.suspVel ? [...car.suspVel] : [0, 0, 0, 0],
+          ...(hasWorld
+            ? {
+                _worldInit: true,
+                _worldTrackId: roomTrack,
+                wx,
+                wz,
+                psi,
+                vx,
+                vz,
+                yawRate,
+              }
+            : {}),
         };
-        let simClk = srvTime;
-        for (let k = 0; k < inputHistory.length; k++) {
-          const cur = inputHistory[k];
-          const nextTs = k + 1 < inputHistory.length ? inputHistory[k + 1].ts : nowMs;
-          const dtSlice = Math.max(0.005, Math.min(0.05, (nextTs - cur.ts) / 1000));
-          simClk += dtSlice;
-          step([predSnap], { [me]: cur.ctrl }, dtSlice, simClk, roomTrack, {
-            level: roomLevel,
-            laps: getTrack(roomTrack).laps,
-            tcs: gameOpts.tcs,
-            abs: gameOpts.abs,
-            driftAssist: gameOpts.driftAssist,
-            steerAssist: gameOpts.steerAssist,
-            manualGear: gameOpts.trans === "manual",
-            boostAllowed: true,
-            weather: roomWeather,
-          });
+        const predState = { clock: srvTime, accum: 0 };
+        const stepOpts = {
+          level: roomLevel,
+          laps: getTrack(roomTrack).laps,
+          handlingProfile: gameOpts.handlingProfile || "simcade",
+          tcs: gameOpts.tcs,
+          abs: gameOpts.abs,
+          driftAssist: gameOpts.driftAssist,
+          steerAssist: gameOpts.steerAssist,
+          manualGear: gameOpts.trans === "manual",
+          boostAllowed: true,
+          freeRoam: roomMode === "freeroam",
+          weather: roomWeather,
+        };
+        if (lastAckSentAt > 0) {
+          const sampleOneWay = Math.max(8, Math.min(200, (nowMs - lastAckSentAt) * 0.5));
+          ewmaOneWayMs = ewmaOneWayMs * 0.85 + sampleOneWay * 0.15;
+        }
+        const replaySec = Math.max(0, Math.min(0.22, ewmaOneWayMs / 1000));
+        if (replaySec > 0.002) {
+          const unacked = inputHistory.length > 0 ? inputHistory : [{ ts: nowMs, ctrl: lastSentCtrl }];
+          const windowStart = nowMs - replaySec * 1000;
+          let accSec = 0;
+          for (let k = 0; k < unacked.length && accSec < replaySec; k++) {
+            const cur = unacked[k];
+            const t0 = Math.max(windowStart, cur.ts);
+            const t1 = k + 1 < unacked.length ? Math.min(nowMs, unacked[k + 1].ts) : nowMs;
+            const dtSlice = Math.max(0, Math.min(replaySec - accSec, (t1 - t0) / 1000));
+            if (dtSlice > 0.0005) {
+              stepFixed([predSnap], { [me]: cur.ctrl }, dtSlice, predState, roomTrack, stepOpts);
+              accSec += dtSlice;
+            }
+          }
+          if (replaySec - accSec > 0.001) {
+            stepFixed([predSnap], { [me]: unacked[0].ctrl }, replaySec - accSec, predState, roomTrack, stepOpts);
+          }
         }
         targetD = predSnap.d;
         targetX = predSnap.x;
         targetV = predSnap.v;
         targetDx = predSnap.dx;
+        if (hasWorld && predSnap._worldInit) {
+          targetWx = predSnap.wx;
+          targetWz = predSnap.wz;
+          targetPsi = predSnap.psi;
+          targetVx = predSnap.vx;
+          targetVz = predSnap.vz;
+          targetYawRate = predSnap.yawRate;
+        }
+        targetGear = predSnap.gear;
+        targetRpm = predSnap.rpm;
+        targetSlipBeta = predSnap.slipBeta ?? predSnap.driftAngle ?? driftAngle;
+        clock = predState.clock;
+        physicsState.clock = predState.clock;
+        physicsState.accum = predState.accum;
       }
-      const errD = targetD - car.d;
-      const errX = targetX - car.x;
-      if (Math.abs(errD) > 14 || Math.abs(errX) > 4.5) {
-        car.d = targetD;
-        car.x = targetX;
-        car.v = targetV;
-        car.dx = targetDx;
-      } else {
-        car.d += errD * 0.25;
-        car.x += errX * 0.25;
-        car.v += (targetV - car.v) * 0.26;
-      }
+
+      const deltaD = oldVisualD - targetD;
+      const deltaX = oldVisualX - targetX;
+      car.d = targetD;
+      car.x = targetX;
+      car.v = targetV;
+      car.dx = targetDx;
+      car.gear = targetGear;
+      car.rpm = targetRpm;
+      car.slipBeta = targetSlipBeta;
       car.fuel = fuel;
       car.lap = lap;
       car.nextCp = nextCp;
       car.bestLap = bestLap;
       car.time = finTime;
+
+      if (hasWorld && Number.isFinite(targetWx) && Number.isFinite(targetWz)) {
+        const deltaWx = oldVisualWx - targetWx;
+        const deltaWz = oldVisualWz - targetWz;
+        const deltaPsi = wrapAngle(oldVisualPsi - targetPsi);
+        car.wx = targetWx;
+        car.wz = targetWz;
+        car.psi = targetPsi;
+        car.vx = targetVx;
+        car.vz = targetVz;
+        car.yawRate = targetYawRate;
+        car._worldInit = true;
+        car._worldTrackId = roomTrack;
+        if (Math.hypot(deltaWx, deltaWz) > 12) {
+          car._netOffWx = 0;
+          car._netOffWz = 0;
+          car._netOffPsi = 0;
+        } else {
+          car._netOffWx = Math.max(-5.5, Math.min(5.5, deltaWx));
+          car._netOffWz = Math.max(-5.5, Math.min(5.5, deltaWz));
+          car._netOffPsi = Math.max(-0.35, Math.min(0.35, deltaPsi));
+        }
+      }
+
+      // Absorb minor reconciliation differences into exponential visual smoothing (zero physics rubber-banding!)
+      if (Math.abs(deltaD) > 12 || Math.abs(deltaX) > 4.5) {
+        car._netOffD = 0;
+        car._netOffX = 0;
+      } else {
+        car._netOffD = Math.max(-5.5, Math.min(5.5, deltaD));
+        car._netOffX = Math.max(-2.2, Math.min(2.2, deltaX));
+      }
+
       if (finTime > 0 && spectateId === null) {
         const stillRacing = cars.find((o) => o.id !== me && !o.time);
         if (stillRacing) spectateId = stillRacing.id;
@@ -2069,10 +2372,18 @@ function applyCompactTick(data) {
       }
       buf.push({
         at: nowMs,
+        srvT: srvTime,
         d,
         x,
         v,
         dx,
+        hasWorld,
+        wx,
+        wz,
+        psi,
+        vx,
+        vz,
+        yawRate,
         steerAngle,
         driftAngle,
         drifting,
@@ -2091,13 +2402,25 @@ function applyCompactTick(data) {
         bestLap,
         time: finTime,
       });
-      if (buf.length > 8) buf.shift();
+      if (buf.length > 10) buf.shift();
     }
   }
 }
 
 function interpolateRemotes(nowMs, frameDt) {
-  const renderTime = nowMs - 70; // 70 ms jitter buffer for butter-smooth remote motion!
+  // Exponentially decay local reconciliation visual offset (tau = 110 ms)
+  const decay = Math.exp(-frameDt / 0.11);
+  const myCar = cars.find((c) => c.id === me);
+  if (myCar) {
+    if (myCar._netOffD) myCar._netOffD = Math.abs(myCar._netOffD) < 0.002 ? 0 : myCar._netOffD * decay;
+    if (myCar._netOffX) myCar._netOffX = Math.abs(myCar._netOffX) < 0.002 ? 0 : myCar._netOffX * decay;
+    if (myCar._netOffWx) myCar._netOffWx = Math.abs(myCar._netOffWx) < 0.002 ? 0 : myCar._netOffWx * decay;
+    if (myCar._netOffWz) myCar._netOffWz = Math.abs(myCar._netOffWz) < 0.002 ? 0 : myCar._netOffWz * decay;
+    if (myCar._netOffPsi) myCar._netOffPsi = Math.abs(myCar._netOffPsi) < 0.0005 ? 0 : myCar._netOffPsi * decay;
+  }
+
+  // Adaptive EWMA jitter-buffered (55..110 ms) world-space cubic Hermite spline remote playback!
+  const renderTime = nowMs - remoteJitterMs;
   for (const c of cars) {
     if (c.id === me) continue;
     const buf = remoteBuffers.get(c.id);
@@ -2114,15 +2437,62 @@ function interpolateRemotes(nowMs, frameDt) {
         }
       }
     }
-    const span = Math.max(1, b.at - a.at);
-    const t = a === b ? 1 : Math.max(0, Math.min(1.25, (renderTime - a.at) / span));
-    const extrapSec = renderTime > b.at ? Math.min(0.12, (renderTime - b.at) / 1000) : 0;
-    const tgtD = (a.d + (b.d - a.d) * Math.min(1, t)) + (b.time ? 0 : b.v * extrapSec);
-    const tgtX = (a.x + (b.x - a.x) * Math.min(1, t)) + (b.time ? 0 : b.dx * extrapSec);
-    const k = 1 - Math.exp(-frameDt * 18);
+    const spanMs = Math.max(10, b.at - a.at);
+    const dtSec = Math.min(0.25, spanMs / 1000);
+    let tgtD, tgtX, tgtWx, tgtWz, tgtPsi;
+    const useWorld = !!(a.hasWorld && b.hasWorld);
+    if (a === b || renderTime > b.at) {
+      const extrapSec = renderTime > b.at ? Math.min(0.095, (renderTime - b.at) / 1000) : 0;
+      tgtD = b.d + (b.time ? 0 : b.v * extrapSec);
+      tgtX = b.x + (b.time ? 0 : b.dx * extrapSec);
+      if (useWorld) {
+        tgtWx = b.wx + (b.time ? 0 : b.vx * extrapSec);
+        tgtWz = b.wz + (b.time ? 0 : b.vz * extrapSec);
+        tgtPsi = wrapAngle(b.psi + (b.time ? 0 : b.yawRate * extrapSec));
+      }
+    } else {
+      const u = Math.max(0, Math.min(1, (renderTime - a.at) / spanMs));
+      const u2 = u * u;
+      const u3 = u2 * u;
+      const h00 = 2 * u3 - 3 * u2 + 1;
+      const h10 = u3 - 2 * u2 + u;
+      const h01 = -2 * u3 + 3 * u2;
+      const h11 = u3 - u2;
+      tgtD = h00 * a.d + h10 * dtSec * a.v + h01 * b.d + h11 * dtSec * b.v;
+      tgtX = h00 * a.x + h10 * dtSec * a.dx + h01 * b.x + h11 * dtSec * b.dx;
+      if (useWorld) {
+        tgtWx = h00 * a.wx + h10 * dtSec * a.vx + h01 * b.wx + h11 * dtSec * b.vx;
+        tgtWz = h00 * a.wz + h10 * dtSec * a.vz + h01 * b.wz + h11 * dtSec * b.vz;
+        tgtPsi = wrapAngle(a.psi + wrapAngle(b.psi - a.psi) * u);
+      }
+    }
+    const k = 1 - Math.exp(-frameDt * 22);
 
+    c.prevD = c.d;
+    c.prevX = c.x;
+    c.prevYaw = c.yawOffset || 0;
+    c.renderAlpha = 1;
     c.d += (tgtD - c.d) * k;
     c.x += (tgtX - c.x) * k;
+    if (useWorld) {
+      c.prevWx = Number.isFinite(c.wx) ? c.wx : tgtWx;
+      c.prevWz = Number.isFinite(c.wz) ? c.wz : tgtWz;
+      c.prevPsi = Number.isFinite(c.psi) ? c.psi : tgtPsi;
+      if (!c._worldInit || Math.hypot(tgtWx - c.prevWx, tgtWz - c.prevWz) > 20) {
+        c.wx = tgtWx;
+        c.wz = tgtWz;
+        c.psi = tgtPsi;
+      } else {
+        c.wx = c.prevWx + (tgtWx - c.prevWx) * k;
+        c.wz = c.prevWz + (tgtWz - c.prevWz) * k;
+        c.psi = wrapAngle(c.prevPsi + wrapAngle(tgtPsi - c.prevPsi) * k);
+      }
+      c.vx = b.vx;
+      c.vz = b.vz;
+      c.yawRate = b.yawRate;
+      c._worldInit = true;
+      c._worldTrackId = roomTrack;
+    }
     c.v += (b.v - c.v) * k;
     c.dx = b.dx;
     c.steerAngle += (b.steerAngle - (c.steerAngle || 0)) * k;
@@ -2224,6 +2594,7 @@ function connectRoom(isCreate, codeOverride = "", isPublic = false, tryReconnect
     playerNums = data.playerNums || {};
     roomReady = data.ready || {};
     roomTrack = data.trackId || "nurburgring";
+    roomMode = data.roomMode === "freeroam" ? "freeroam" : "race";
     roomWeather = normalizeWeather(data.weather || "clear");
     roomLevel = Number(data.level) || 2;
     roomMaxPlayers = Number(data.maxPlayers) || 4;
@@ -2232,15 +2603,18 @@ function connectRoom(isCreate, codeOverride = "", isPublic = false, tryReconnect
     cars = data.cars || [];
     remoteBuffers.clear();
     inputHistory = [];
+    lastAckSentAt = 0;
+    lastTickWallAt = 0;
     spectateId = null;
     setWeather(roomWeather);
 
     if (data.phase === "race") {
+      activeGameMode = roomMode === "freeroam" ? "freeroam" : "circuit";
       if (mode !== "race") {
         clearSkidMarks();
         resetRaceTriggers();
         showView("race");
-        audio.playVoice("grid");
+        if (roomMode !== "freeroam") audio.playVoice("grid");
       }
     } else {
       renderPanel(data.phase === "results");
@@ -2297,6 +2671,12 @@ document.querySelectorAll("[data-lobby-weather]").forEach((b) => {
 document.querySelectorAll("[data-lobby-seats]").forEach((b) => {
   b.onclick = () => {
     if (ws?.readyState === 1) ws.send(`seats:${b.dataset.lobbySeats}`);
+  };
+});
+
+document.querySelectorAll("[data-lobby-mode]").forEach((b) => {
+  b.onclick = () => {
+    if (ws?.readyState === 1) ws.send(`mode:${b.dataset.lobbyMode}`);
   };
 });
 
@@ -2364,14 +2744,27 @@ function cycleCamera() {
 
 $("cam-btn").onclick = cycleCamera;
 $("touch-cam").onclick = cycleCamera;
+if ($("skip-intro")) {
+  $("skip-intro").onclick = () => {
+    audio.playUiClick();
+    skipRaceIntro();
+  };
+}
 $("touch-pause").onclick = () => setOptionsOpen(!optionsOpen);
 $("sound").onclick = $("hud-sound").onclick = () => {
   audio.toggleSfx();
   syncAudioUi();
 };
 $("music").onclick = $("hud-music").onclick = () => {
-  audio.cycleMusic();
+  const res = audio.cycleMusic();
   syncAudioUi();
+  if (res?.track) {
+    if (mode === "race") {
+      showEventToast(res.track.stationName.toUpperCase() + " FM", res.track.trackTitle, 2.0);
+    } else {
+      $("status").textContent = res.track.playing ? `Radio: ${res.track.stationName} · ${res.track.trackTitle}` : "Radio Off";
+    }
+  }
 };
 
 // =========================================================================
@@ -2432,9 +2825,33 @@ onkeydown = (e) => {
   }
   if (photoModeOpen) return;
 
+  if (mode === "race" && clock < 0 && !skipIntro && !e.repeat && (e.code === "Space" || e.code === "Enter")) {
+    e.preventDefault();
+    skipRaceIntro();
+    return;
+  }
+
   if ((e.code === keybinds.camera || e.code === "KeyV") && mode === "race" && !e.repeat) {
     cycleCamera();
     return;
+  }
+  if (((e.altKey && e.code === "KeyT") || e.code === "Backquote") && !e.repeat) {
+    e.preventDefault();
+    gameOpts.devTelemetry = !gameOpts.devTelemetry;
+    writeJson("topracing_opts_v4", gameOpts);
+    syncOptionsUi();
+    return;
+  }
+  if (mode === "race" && !online && !e.repeat && (activeGameMode === "freeroam" || activeGameMode === "drift")) {
+    if (e.code === "KeyB") {
+      swapPracticeVehicleLive();
+      return;
+    }
+    if (e.shiftKey && e.code === "KeyR") {
+      e.preventDefault();
+      startSolo();
+      return;
+    }
   }
   if (e.code === keybinds.reflex && mode === "race") {
     e.preventDefault();
@@ -2463,14 +2880,18 @@ onkeyup = (e) => {
   if (heldCodes.delete(e.code)) rebuildKeys();
 };
 
-onblur = () => {
+function clearAllInputs() {
   heldCodes.clear();
   reflexKeyHeld = false;
   touchSloMoHeld = false;
   touchBits = 0;
   touchAnalogSteer = 0;
   rebuildKeys();
-};
+}
+onblur = clearAllInputs;
+document.addEventListener("visibilitychange", () => {
+  if (document.hidden) clearAllInputs();
+});
 
 // Mobile Analog Pad & Virtual Steering Wheel
 const steerPad = $("touch-steer-pad");
@@ -2639,8 +3060,9 @@ function sendNetworkInput(ctrl) {
   inputSeq += 1;
   lastSentKey = stateSig;
   lastInputSentAt = now;
+  lastSentCtrl = { ...ctrl };
   const ts = Math.round(now);
-  inputHistory.push({ seq: inputSeq, ts, ctrl: { ...ctrl } });
+  inputHistory.push({ seq: inputSeq, ts, clk: clock, ctrl: { ...ctrl } });
   if (inputHistory.length > 64) inputHistory.shift();
   ws.send(`i:${inputSeq},${ts},${stateSig}`);
 }
@@ -2747,6 +3169,80 @@ if (location.hostname === "127.0.0.1" || location.hostname === "localhost") {
     previewCfg = normalizeCarConfig({ ...previewCfg, model: m, paint: signaturePaintByModel[m] ?? 0 });
     savedGarageCfg = normalizeCarConfig(previewCfg);
   }
+  // Localhost-only QA hook for automated visual inspection & real input-driven test harness
+  window.__TOPRACING_QA__ = {
+    place(d, x = 0, headingOffset = 0, v = 0) {
+      const c = cars.find((v2) => !v2.traffic && v2.id === me) || cars[0];
+      if (!c) return false;
+      c.v = v;
+      placeCarOnTrack(c, online ? roomTrack : selectedTrack, d, x, headingOffset);
+      c.prevWx = c.wx;
+      c.prevWz = c.wz;
+      c.prevPsi = c.psi;
+      return { wx: c.wx, wz: c.wz, d: c.d, x: c.x, inPlaza: c.inPlaza };
+    },
+    placeInPlaza(idx = 0, v = 0) {
+      const tr = getTrack(online ? roomTrack : selectedTrack);
+      const pl = (tr.plazas || [])[idx];
+      const c = cars.find((v2) => !v2.traffic && v2.id === me) || cars[0];
+      if (!pl || !c) return false;
+      c.wx = pl.cx;
+      c.wz = pl.cz;
+      c.wy = pl.elev;
+      c.psi = pl.yaw;
+      c.vx = Math.sin(pl.yaw) * v;
+      c.vz = -Math.cos(pl.yaw) * v;
+      c.v = v;
+      c.vLong = v;
+      c.vLat = 0;
+      c.dx = 0;
+      c.yawRate = 0;
+      c.prevWx = c.wx;
+      c.prevWz = c.wz;
+      c.prevPsi = c.psi;
+      c._worldInit = true;
+      c._worldTrackId = tr.id;
+      return { plaza: pl.id, cx: pl.cx, cz: pl.cz, rx: pl.rx, rz: pl.rz };
+    },
+    getState() {
+      const c = cars.find((v2) => !v2.traffic && v2.id === me) || cars[0];
+      return c
+        ? {
+            mode,
+            track: selectedTrack,
+            wx: c.wx,
+            wz: c.wz,
+            psi: c.psi,
+            v: c.v,
+            d: c.d,
+            x: c.x,
+            beta: c.driftAngle,
+            drifting: c.drifting,
+            driftScore: c.driftScore,
+            surface: c.surface,
+            inPlaza: c.inPlaza,
+            activeDriftZone: c.activeDriftZone,
+            model: c.cfg?.model,
+            handling: gameOpts.handlingProfile,
+          }
+        : null;
+    },
+    swapCar(modelIdx) {
+      const c = cars.find((v2) => !v2.traffic && v2.id === me) || cars[0];
+      if (!c) return false;
+      const m = Number(modelIdx) % VEHICLES.length;
+      c.cfg = normalizeCarConfig({ ...savedGarageCfg, model: m, paint: signaturePaintByModel[m] ?? 0 });
+      c.livery = c.cfg.paint;
+      return true;
+    },
+    setTelemetry(on) {
+      gameOpts.devTelemetry = !!on;
+      syncOptionsUi();
+    },
+    setHandling(prof) {
+      applyHandlingProfile(prof);
+    },
+  };
   updateMenuSpecs();
 
   if (qa === "maps") setHubTab("maps");
@@ -3038,9 +3534,11 @@ function tickFrame(now) {
     if (!online) {
       const scaledDt = frameDt * (clock < 0 ? 1.0 : timeScale);
       physicsState.clock = clock;
+      const physT0 = performance.now();
       stepFixed(cars, { 0: playerCtrl }, scaledDt, physicsState, activeTrackId, {
         level: activeLevel,
         laps: totalLaps,
+        handlingProfile: gameOpts.handlingProfile || "simcade",
         tcs: gameOpts.tcs,
         abs: gameOpts.abs,
         driftAssist: gameOpts.driftAssist,
@@ -3052,6 +3550,7 @@ function tickFrame(now) {
         sprint: activeGameMode === "sprint",
         weather: activeWeather,
       });
+      lastPhysMs = performance.now() - physT0;
       clock = physicsState.clock;
 
       if (myCarNow && clock > 0) {
@@ -3125,6 +3624,7 @@ function tickFrame(now) {
         stepFixed([myCarNow], { [me]: playerCtrl }, frameDt, physicsState, activeTrackId, {
           level: activeLevel,
           laps: totalLaps,
+          handlingProfile: gameOpts.handlingProfile || "simcade",
           tcs: gameOpts.tcs,
           abs: gameOpts.abs,
           driftAssist: gameOpts.driftAssist,
@@ -3132,6 +3632,7 @@ function tickFrame(now) {
           manualGear: gameOpts.trans === "manual",
           autoNitro: !!gameOpts.autoNitro,
           boostAllowed: true,
+          freeRoam: roomMode === "freeroam",
           weather: activeWeather,
         });
         clock = physicsState.clock;
@@ -3239,9 +3740,21 @@ function tickFrame(now) {
     setText("lap-timer", fmtTime(Math.max(0, (playerCar.time || clock) - (playerCar.lapStart || 0))));
     setText("best-lap", playerCar.bestLap ? fmtTime(playerCar.bestLap) : "--:--.--");
 
-    // Mode objective / Rally pace note banner
+    // Mode objective / On-Map Drift Zone / Rally pace note banner
     const objEl = $("mode-objective");
-    if (activeGameMode === "rally" && clock > 0) {
+    const activeDz = clock > 0 ? driftZoneAt(activeTrackId, playerCar.d) : null;
+    if (activeDz && (activeGameMode === "freeroam" || activeGameMode === "drift")) {
+      const dzPts = Math.round(playerCar.driftZoneScore || 0);
+      const pbKey = `dz_${activeDz.id}`;
+      if (dzPts > (career.bestDrift[pbKey] || 0)) {
+        career.bestDrift[pbKey] = dzPts;
+      }
+      objEl.hidden = false;
+      setText(
+        "mode-objective",
+        `${activeDz.name.toUpperCase()} · ${dzPts.toLocaleString()} / ${activeDz.goldPts.toLocaleString()} PTS (PB ${(career.bestDrift[pbKey] || 0).toLocaleString()})`,
+      );
+    } else if (activeGameMode === "rally" && clock > 0) {
       objEl.hidden = false;
       setText("mode-objective", getRallyPaceNote(track, playerCar.d));
     } else if (activeGameMode === "drift" && clock > 0) {
@@ -3253,6 +3766,36 @@ function tickFrame(now) {
       setText("mode-objective", `GATES CLEARED: ${playerCar.cpCount || 0} · TIME: ${checkpointTimer.toFixed(1)}s`);
     } else {
       objEl.hidden = true;
+    }
+
+    // Optional Developer Physics Telemetry Overlay (hidden by default; Alt+T / ` / Settings)
+    lastFrameMs = lastFrameMs * 0.9 + frameDt * 1000 * 0.1;
+    if (gameOpts.devTelemetry && now - lastDevTelDrawAt >= 66) {
+      lastDevTelDrawAt = now;
+      const telEl = $("dev-telemetry");
+      if (telEl) {
+        const deg = (r) => ((r || 0) * 57.2958).toFixed(1).padStart(6);
+        const fz = playerCar.wheelLoad || [0, 0, 0, 0];
+        const sp = playerCar.susp || [0, 0, 0, 0];
+        const spdKmh = (Math.hypot(playerCar.vx || 0, playerCar.vz || 0) * 3.6).toFixed(1);
+        const hName = getHandlingProfile(gameOpts.handlingProfile || "simcade").name.toUpperCase();
+        const assists = [
+          playerCar.absActive ? "ABS" : "abs",
+          playerCar.tcsActive ? "TCS" : "tcs",
+          playerCar.satActive ? "SAT" : "sat",
+        ].join(" ");
+        telEl.hidden = false;
+        telEl.textContent =
+          `PACEJKA V5 TELEMETRY  [${hName}]\n` +
+          `SPD ${spdKmh.padStart(5)} km/h | G${playerCar.gear === -1 ? "R" : playerCar.gear} RPM ${Math.round((playerCar.rpm || 0) * 8500).toString().padStart(4)}\n` +
+          `IN  T:${(playerCtrl.throttle * 100).toFixed(0).padStart(3)}% B:${(playerCtrl.brake * 100).toFixed(0).padStart(3)}% S:${(playerCtrl.steer * 100).toFixed(0).padStart(4)}% HB:${playerCtrl.handbrake ? 1 : 0}\n` +
+          `POS (${(playerCar.wx || 0).toFixed(1)}, ${(playerCar.wz || 0).toFixed(1)}) PSI ${deg(playerCar.psi)}°\n` +
+          `SLP β:${deg(playerCar.driftAngle)}°  αF:${deg(playerCar.alphaF)}° αR:${deg(playerCar.alphaR)}°\n` +
+          `YAW ${deg(playerCar.yawRate)}°/s | SURF ${(playerCar.surface || "asphalt").toUpperCase()}${playerCar.inPlaza ? " [PAD]" : ""}\n` +
+          `Fz  FL:${Math.round(fz[0])} FR:${Math.round(fz[1])} RL:${Math.round(fz[2])} RR:${Math.round(fz[3])}\n` +
+          `SUS ${(sp[0] * 1000).toFixed(0)}/${(sp[1] * 1000).toFixed(0)}/${(sp[2] * 1000).toFixed(0)}/${(sp[3] * 1000).toFixed(0)} mm | ${assists}\n` +
+          `SIM ${lastPhysMs.toFixed(2)} ms (120Hz) | FRM ${lastFrameMs.toFixed(1)} ms`;
+      }
     }
 
     const speedVal =
@@ -3303,7 +3846,14 @@ function tickFrame(now) {
       setText("ghost-delta-tag", `GHOST ${deltaSec <= 0 ? "" : "+"}${deltaSec.toFixed(2)}s`);
     }
 
-    const litCount = Math.round((playerCar.rpm || 0.16) * 16);
+    const rpmNorm = Math.max(0.08, Math.min(1, playerCar.rpm || 0.16));
+    const rpmArcEl = $("rpm-arc-fill");
+    if (rpmArcEl) {
+      rpmArcEl.style.strokeDashoffset = String(Math.round(212 * (1 - rpmNorm)));
+      const arcCls = rpmNorm >= 0.88 ? "chrono-arc-fill redline" : rpmNorm >= 0.68 ? "chrono-arc-fill amber" : "chrono-arc-fill";
+      if (rpmArcEl.getAttribute("class") !== arcCls) rpmArcEl.setAttribute("class", arcCls);
+    }
+    const litCount = Math.round(rpmNorm * 16);
     for (let i = 0; i < 16; i++) {
       const cls =
         i < litCount
@@ -3321,6 +3871,9 @@ function tickFrame(now) {
     else if (clock < 0.85 && activeGameMode !== "freeroam") text = "GO";
     else if (playerCar.time) text = "FINISH";
     setText("count", text);
+    if ($("skip-intro")) {
+      $("skip-intro").hidden = !(clock < -0.25 && !skipIntro && activeGameMode !== "freeroam");
+    }
 
     if (gameOpts.hudMinimap && now - lastMinimapDrawAt >= 32) {
       lastMinimapDrawAt = now;
@@ -3339,6 +3892,7 @@ function tickFrame(now) {
     takedownCam: tdCamStrength,
     takedownDir: takedownDirActive,
     clock,
+    skipIntro,
     revving: playerCtrl.throttle > 0.2,
     cameraShake: (gameOpts.cameraShake ?? 75) / 100,
     reducedMotion: !!gameOpts.reducedMotion,
@@ -3347,7 +3901,7 @@ function tickFrame(now) {
     ghostSample: ghostSampleNow,
   };
 
-  audio.update(playerCar, inRace && clock > 0 && !optionsOpen && !photoModeOpen, cars, track.length, activeWeather, timeScale);
+  audio.update(playerCar, inRace && clock > 0 && !optionsOpen && !photoModeOpen, cars, track.length, activeWeather, timeScale, activeTrackId);
   draw(inRace ? cars : [menuHeroCar], viewCarId, !inRace, now / 1000, activeTrackId, cameraMode, cineState);
   requestAnimationFrame(tickFrame);
 }

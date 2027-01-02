@@ -3,6 +3,7 @@ import http from "node:http";
 import { readFile } from "node:fs/promises";
 import { WebSocketServer } from "ws";
 import { Room } from "./room.js";
+import { ENGINE_BUILD, TRACK_LIST } from "./race.js";
 
 const MIME = {
   ".html": "text/html; charset=utf-8",
@@ -42,7 +43,10 @@ const server = http.createServer(async (req, res) => {
       JSON.stringify({
         ok: true,
         service: "top-racing",
-        tracks: ["nurburgring", "hakone", "tokyo", "bayside", "frozen", "derwent", "desert"],
+        version: ENGINE_BUILD.release,
+        physicsVersion: ENGINE_BUILD.physicsVersion,
+        netProtocol: ENGINE_BUILD.netProtocol,
+        tracks: TRACK_LIST.map((t) => t.id),
         gridSize: 6,
         defaultMaxPlayers: 4,
         botsInMultiplayer: false,
