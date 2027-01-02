@@ -1,30 +1,32 @@
 <!doctype html>
-<html lang="en">
+<html lang="en" data-type="software">
   <head>
     <meta charset="utf-8" />
     <meta
       name="viewport"
       content="width=device-width,initial-scale=1,viewport-fit=cover"
     />
+    <meta name="page-type" content="software" />
+    <meta name="site-kind" content="gaming" />
     <meta name="apple-mobile-web-app-capable" content="yes" />
     <meta name="mobile-web-app-capable" content="yes" />
-    <title>Top Racing — Motorsport Paddock</title>
+    <title>Top Racing — Horizon Motorsport</title>
     <meta
       name="description"
-      content="Browser 3D motorsport across Nürburgring Brünnchen, Hakone Sakura Pass, Tokyo C1 Loop, Frozen Horizon, Derwent Highlands, and Okinawa Bayside with 5 cars, 3D wheels and boosters, wet after-rain tracks, Xbox and PlayStation gamepad support, and lag-free Cloudflare multiplayer."
+      content="Browser 3D simcade motorsport across 7 original circuits, 10 vehicle classes, 9 weather conditions, 9 dynamic cameras including 540-degree cockpit, 10 game modes, and authoritative Cloudflare multiplayer."
     />
-    <meta name="theme-color" content="#0b0e13" />
+    <meta name="theme-color" content="#101114" />
     <link rel="manifest" href="/manifest.webmanifest" />
     <link rel="stylesheet" href="/style.css" />
     <link
       rel="icon"
-      href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='6' fill='%230b0e13'/%3E%3Cpath d='M5 23L12.5 8h5.5l-4.5 9.5H27L24.5 23H5z' fill='%23ff8c1a'/%3E%3C/svg%3E"
+      href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='4' fill='%23101114'/%3E%3Cpath d='M5 23L12.5 8h5.5l-4.5 9.5H27L24.5 23H5z' fill='%23ff4938'/%3E%3C/svg%3E"
     />
   </head>
   <body>
     <div id="shade" aria-hidden="true"></div>
 
-    <!-- TOP MOTORSPORT TELEMETRY BAR WITH INLINE DRIVER NAME & NUMBER -->
+    <!-- TOP MOTORSPORT TELEMETRY BAR -->
     <header id="topbar">
       <div class="brand-cluster">
         <div class="brand">
@@ -36,8 +38,8 @@
             fill="none"
             aria-hidden="true"
           >
-            <path d="M2.5 18.5L9.2 5.5H14L10.2 13.4H21.5L19.1 18.5H2.5Z" fill="#ff8c1a" />
-            <path d="M15.6 5.5H21.5L19.7 9.2H13.8L15.6 5.5Z" fill="#f4f1ea" />
+            <path d="M2.5 18.5L9.2 5.5H14L10.2 13.4H21.5L19.1 18.5H2.5Z" fill="#ff4938" />
+            <path d="M15.6 5.5H21.5L19.7 9.2H13.8L15.6 5.5Z" fill="#f4f4f2" />
           </svg>
           <span class="brand-name">TOP RACING</span>
         </div>
@@ -52,106 +54,143 @@
             value="04"
             title="Edit race number (01-99)"
           />
-          <label class="sr-only" for="driver-name">Driver callsign</label>
+          <label class="sr-only" for="driver-name">Driver display name</label>
           <input
             id="driver-name"
             type="text"
             maxlength="16"
-            placeholder="Your driver name"
+            placeholder="Driver name"
             autocomplete="nickname"
             spellcheck="false"
-            title="Type your driver name"
+            title="Enter display name (up to 16 chars)"
           />
         </div>
 
         <span id="career-pill" class="career-pill">
           <span id="wristband-dot" class="wristband-dot" aria-hidden="true"></span>
-          <span id="career-text">ROOKIE · LVL 1</span>
+          <span id="career-text">TOURIST · LVL 1 · 2,500 CR</span>
         </span>
       </div>
 
       <div class="top-actions">
-        <span id="pad-pill" class="pad-pill" hidden>XBOX PAD</span>
+        <span id="pad-pill" class="pad-pill" hidden>GAMEPAD</span>
+        <button id="quick-freeroam" type="button" class="btn-utility btn-cyan-edge">
+          Free Roam
+        </button>
+        <button id="open-photo" type="button" class="btn-utility">
+          Photo
+        </button>
         <button id="music" type="button" class="btn-utility" aria-pressed="true">
-          Bass FM
+          Electronic
         </button>
         <button id="sound" type="button" class="btn-utility" aria-pressed="true">
           Sound On
         </button>
         <button id="open-options" type="button" class="btn-utility">
-          Options
+          Settings
         </button>
       </div>
     </header>
 
-    <!-- OPEN STAGE HERO CAR & CIRCUIT HEADLINE (No Box / No Card Clutter) -->
+    <!-- OPEN STAGE HERO READOUT (Borderless Editorial Typography over Live 3D Stage) -->
     <section id="stage-hero" aria-live="polite">
-      <h1 id="hero-car-title">Eifel GT3 RS</h1>
+      <h1 id="hero-car-title">Apex GT3 RS</h1>
       <p id="hero-car-meta" class="hero-meta">
-        Nürburgring Brünnchen · Flat-6 RWD · 353 km/h · Twin-N2O
+        Apex Circuit · Flat-6 RWD · S1 845 · Center-Lock GT3
       </p>
     </section>
 
-    <div id="orbit-hint" class="orbit-hint" aria-hidden="true">Drag 3D stage to inspect</div>
+    <div id="orbit-hint" class="orbit-hint" aria-hidden="true">Drag stage to orbit · Scroll to inspect</div>
 
-    <!-- BOTTOM ARCHITECTURAL PADDOCK DOCK (Equal Edges, Full-Bleed Open Stage Above) -->
+    <!-- BOTTOM ARCHITECTURAL PIT-WALL DOCK -->
     <main id="menu">
       <div class="dock-header">
-        <nav class="dock-tabs" role="tablist" aria-label="Paddock sections">
+        <nav class="dock-tabs" role="tablist" aria-label="Main navigation">
           <button type="button" role="tab" id="tab-race" data-tab="race" aria-selected="true">
-            Drive
+            Play
           </button>
-          <button type="button" role="tab" id="tab-maps" data-tab="maps" aria-selected="false">
-            Circuits
+          <button type="button" role="tab" id="tab-career" data-tab="career" aria-selected="false">
+            Career
           </button>
           <button type="button" role="tab" id="tab-garage" data-tab="garage" aria-selected="false">
             Garage
           </button>
+          <button type="button" role="tab" id="tab-maps" data-tab="maps" aria-selected="false">
+            Maps
+          </button>
           <button type="button" role="tab" id="tab-multi" data-tab="multi" aria-selected="false">
-            Online
+            Multiplayer
+          </button>
+          <button type="button" role="tab" id="tab-profile" data-tab="profile" aria-selected="false">
+            Profile
           </button>
         </nav>
 
         <div class="dock-meta-strip">
-          <span id="dock-summary" class="mono-meta">Open Drive · Dry Sun · 3 Laps</span>
+          <span id="dock-summary" class="mono-meta">Circuit Race · Clear · 3 Laps</span>
           <p id="status" class="status-line" role="status" aria-live="polite"></p>
         </div>
 
         <button id="solo" type="button" class="btn-primary dock-cta">
-          <span>Drive Now</span>
+          <span>Start Race</span>
           <svg width="16" height="16" viewBox="0 0 16 16" fill="none" aria-hidden="true">
-            <path d="M3 8h10M9 4l4 4-4 4" stroke="currentColor" stroke-width="1.75" stroke-linecap="square" />
+            <path d="M3 8h10M9 4l4 4-4 4" stroke="currentColor" stroke-width="1.8" stroke-linecap="square" />
           </svg>
         </button>
       </div>
 
-      <!-- TAB 1: DRIVE LEDGER (Horizontal Pit-Wall Columns) -->
+      <!-- TAB 1: PLAY — ALL 10 GAME MODES + WEATHER + RULES -->
       <section id="view-race" class="dock-body" role="tabpanel" aria-labelledby="tab-race">
+        <div class="mode-strip" id="mode-picker" role="group" aria-label="Choose game mode">
+          <button type="button" class="mode-chip" data-mode="freeroam" aria-pressed="false">Free Roam</button>
+          <button type="button" class="mode-chip" data-mode="circuit" aria-pressed="true">Circuit Race</button>
+          <button type="button" class="mode-chip" data-mode="timetrial" aria-pressed="false">Time Trial</button>
+          <button type="button" class="mode-chip" data-mode="ghost" aria-pressed="false">Ghost Race</button>
+          <button type="button" class="mode-chip" data-mode="sprint" aria-pressed="false">Sprint Race</button>
+          <button type="button" class="mode-chip" data-mode="drift" aria-pressed="false">Drift Challenge</button>
+          <button type="button" class="mode-chip" data-mode="checkpoint" aria-pressed="false">Checkpoint</button>
+          <button type="button" class="mode-chip" data-mode="rally" aria-pressed="false">Rally Stage</button>
+          <button type="button" class="mode-chip" data-mode="multiplayer" aria-pressed="false">Multiplayer</button>
+          <button type="button" class="mode-chip" data-mode="custom" aria-pressed="false">Custom Race</button>
+        </div>
+
         <div class="ledger-grid ledger-4">
           <div class="ledger-col">
             <div class="ledger-head">
-              <span class="field-label">Grid &amp; Rivals</span>
-              <span id="rivals-meta" class="mono-meta">Solo Road</span>
+              <span class="field-label">Grid &amp; Rules</span>
+              <span id="rivals-meta" class="mono-meta">3 AI Rivals</span>
             </div>
-            <div class="segmented segmented-4" id="rivals-picker" role="group" aria-label="Choose opponent count">
-              <button type="button" data-rivals="0" aria-pressed="true">0 AI</button>
-              <button type="button" data-rivals="3" aria-pressed="false">3 AI</button>
-              <button type="button" data-rivals="5" aria-pressed="false">5 AI</button>
-              <button type="button" data-rivals="tt" aria-pressed="false">Time</button>
+            <div class="inline-pair">
+              <div class="segmented segmented-4" id="rivals-picker" role="group" aria-label="Opponent count">
+                <button type="button" data-rivals="0" aria-pressed="false">Solo</button>
+                <button type="button" data-rivals="3" aria-pressed="true">3 AI</button>
+                <button type="button" data-rivals="5" aria-pressed="false">5 AI</button>
+                <button type="button" data-rivals="tt" aria-pressed="false">Pure</button>
+              </div>
+              <button type="button" id="boost-rule-toggle" class="toggle-chip" aria-pressed="true">
+                Boost: On
+              </button>
             </div>
           </div>
 
           <div class="ledger-col">
             <div class="ledger-head">
-              <span class="field-label">Weather &amp; Traffic</span>
-              <span id="weather-meta" class="mono-meta">Dry Grip</span>
+              <span class="field-label">Weather &amp; Time</span>
+              <span id="weather-meta" class="mono-meta">Clear Day</span>
             </div>
             <div class="inline-pair">
-              <div class="segmented segmented-3" id="weather-picker" role="group" aria-label="Choose track weather">
-                <button type="button" data-weather="clear" aria-pressed="true">Dry</button>
-                <button type="button" data-weather="wet" aria-pressed="false">Rain</button>
-                <button type="button" data-weather="overcast" aria-pressed="false">Cloud</button>
-              </div>
+              <label class="sr-only" for="weather-select">Weather and time of day</label>
+              <select id="weather-select" class="select-field">
+                <option value="clear">Clear Day</option>
+                <option value="golden">Golden Hour</option>
+                <option value="sunrise">Sunrise Dawn</option>
+                <option value="sunset">Amber Sunset</option>
+                <option value="overcast">Overcast</option>
+                <option value="rain">Rain &amp; Puddles</option>
+                <option value="fog">Mountain Fog</option>
+                <option value="night">Night Lights</option>
+                <option value="snow">Alpine Snow</option>
+              </select>
               <button type="button" id="traffic-toggle" class="toggle-chip" aria-pressed="false">
                 Traffic: Off
               </button>
@@ -160,211 +199,92 @@
 
           <div class="ledger-col">
             <div class="ledger-head">
-              <span class="field-label">AI Pace</span>
+              <span class="field-label">AI Difficulty</span>
               <span id="level-xp-meta" class="mono-meta">Pro · 1.25x</span>
             </div>
-            <div class="segmented segmented-4" id="level-picker" role="group" aria-label="Choose AI difficulty">
+            <div class="segmented segmented-4" id="level-picker" role="group" aria-label="AI difficulty">
               <button type="button" data-level="1" aria-pressed="false">Club</button>
               <button type="button" data-level="2" aria-pressed="true">Pro</button>
               <button type="button" data-level="3" aria-pressed="false">Expert</button>
-              <button type="button" data-level="4" aria-pressed="false">Max</button>
+              <button type="button" data-level="4" aria-pressed="false">Legend</button>
             </div>
           </div>
 
           <div class="ledger-col ledger-col-map">
             <div class="ledger-head">
-              <span class="field-label">Laps</span>
+              <span class="field-label">Distance</span>
               <span id="laps-meta" class="mono-meta">7.1 km</span>
             </div>
             <div class="map-lap-row">
-              <div class="segmented segmented-3" id="laps-picker" role="group" aria-label="Choose lap count">
-                <button type="button" data-laps="2" aria-pressed="false">2 Laps</button>
-                <button type="button" data-laps="3" aria-pressed="true">3 Laps</button>
-                <button type="button" data-laps="5" aria-pressed="false">5 Laps</button>
+              <div class="segmented segmented-4" id="laps-picker" role="group" aria-label="Lap count">
+                <button type="button" data-laps="1" aria-pressed="false">1</button>
+                <button type="button" data-laps="2" aria-pressed="false">2</button>
+                <button type="button" data-laps="3" aria-pressed="true">3</button>
+                <button type="button" data-laps="5" aria-pressed="false">5</button>
               </div>
-              <canvas id="race-mini-map" width="64" height="44" aria-label="Circuit silhouette"></canvas>
+              <canvas id="race-mini-map" width="68" height="44" aria-label="Circuit silhouette"></canvas>
             </div>
           </div>
         </div>
       </section>
 
-      <!-- TAB 2: 6 WORLD CIRCUITS FILMSTRIP + TELEMETRY -->
-      <section id="view-maps" class="dock-body" role="tabpanel" aria-labelledby="tab-maps" hidden>
-        <div class="circuits-layout">
-          <div class="circuit-diagram-col">
-            <canvas id="map-preview" width="144" height="92" aria-label="Selected circuit layout"></canvas>
-            <div class="circuit-diagram-meta">
-              <span id="map-season-label" class="map-badge">Eifel Forest · Banked</span>
-              <span id="map-best-lap" class="mono-meta">Best: --:--.--</span>
-            </div>
-          </div>
-
-          <div class="circuit-strip" id="track-picker" role="group" aria-label="Choose racing circuit">
-            <button type="button" class="circuit-btn" data-track="nurburgring" aria-pressed="true">
-              <span class="circuit-name">Nürburgring Brünnchen</span>
-              <span class="circuit-sub">Eifel · 2.35 km · +38m climb · 9° bank</span>
-            </button>
-            <button type="button" class="circuit-btn" data-track="hakone" aria-pressed="false">
-              <span class="circuit-name">Hakone Sakura Pass</span>
-              <span class="circuit-sub">Japan Spring · 2.15 km · Mt. Fuji &amp; Torii</span>
-            </button>
-            <button type="button" class="circuit-btn" data-track="tokyo" aria-pressed="false">
-              <span class="circuit-name">Tokyo C1 Loop</span>
-              <span class="circuit-sub">Shuto Night · 1.85 km · Tokyo Tower</span>
-            </button>
-            <button type="button" class="circuit-btn" data-track="frozen" aria-pressed="false">
-              <span class="circuit-name">Frozen Horizon</span>
-              <span class="circuit-sub">Alpine Winter · 2.05 km · Falling Snow</span>
-            </button>
-            <button type="button" class="circuit-btn" data-track="derwent" aria-pressed="false">
-              <span class="circuit-name">Derwent Highlands</span>
-              <span class="circuit-sub">Britain Autumn · 2.20 km · Fast Fells</span>
-            </button>
-            <button type="button" class="circuit-btn" data-track="bayside" aria-pressed="false">
-              <span class="circuit-name">Okinawa Bayside</span>
-              <span class="circuit-sub">Golden Sunset · 2.10 km · Coastal Bay</span>
-            </button>
-          </div>
+      <!-- TAB 2: CAREER TOUR LADDER (12 PROGRESSIVE EVENTS) -->
+      <section id="view-career" class="dock-body" role="tabpanel" aria-labelledby="tab-career" hidden>
+        <div class="career-header-row">
+          <span class="field-label">Horizon Championship Ladder</span>
+          <span id="career-progress-meta" class="mono-meta">0 / 12 Events Completed</span>
         </div>
+        <div id="career-event-strip" class="career-strip" role="list"></div>
       </section>
 
-      <!-- TAB 3: SPECIFIC 3D GARAGE (5 CARS, 5 3D WHEELS, 4 BOOSTERS, PAINT & AERO) -->
+      <!-- TAB 3: INTERACTIVE 3D GARAGE (PREVIEW / APPLY / PRESETS + PERFORMANCE UPGRADES) -->
       <section id="view-garage" class="dock-body" role="tabpanel" aria-labelledby="tab-garage" hidden>
         <div class="garage-subbar">
-          <div class="garage-subtabs" role="tablist" aria-label="Garage categories">
-            <button type="button" role="tab" data-gsub="cars" aria-selected="true">Cars (5)</button>
-            <button type="button" role="tab" data-gsub="wheels" aria-selected="false">Wheels &amp; Brakes</button>
-            <button type="button" role="tab" data-gsub="boosters" aria-selected="false">Boosters &amp; Aero</button>
-            <button type="button" role="tab" data-gsub="paint" aria-selected="false">Paint &amp; Stance</button>
+          <div class="garage-subtabs" role="tablist" aria-label="Garage sections">
+            <button type="button" role="tab" data-gsub="cars" aria-selected="true">Vehicles (10)</button>
+            <button type="button" role="tab" data-gsub="paint" aria-selected="false">Paint &amp; Livery</button>
+            <button type="button" role="tab" data-gsub="wheels" aria-selected="false">Wheels &amp; Tyres</button>
+            <button type="button" role="tab" data-gsub="upgrades" aria-selected="false">Upgrades &amp; Aero</button>
+            <button type="button" role="tab" data-gsub="presets" aria-selected="false">Presets</button>
           </div>
-          <div class="inline-stats" aria-label="Vehicle performance ratings">
-            <span class="stat-chip">SPD <strong id="stat-speed-val">84</strong></span>
-            <span class="stat-chip">GRP <strong id="stat-grip-val">86</strong></span>
-            <span class="stat-chip">LCH <strong id="stat-accel-val">82</strong></span>
+
+          <div class="garage-telemetry-bar">
+            <div class="inline-stats" aria-label="Vehicle performance comparison">
+              <span class="stat-chip pi-chip"><strong id="stat-pi-val">S1 845</strong></span>
+              <span class="stat-chip">SPD <strong id="stat-speed-val">84</strong><em id="delta-speed" class="stat-delta"></em></span>
+              <span class="stat-chip">ACC <strong id="stat-accel-val">82</strong><em id="delta-accel" class="stat-delta"></em></span>
+              <span class="stat-chip">GRP <strong id="stat-grip-val">86</strong><em id="delta-grip" class="stat-delta"></em></span>
+              <span class="stat-chip">OFF <strong id="stat-off-val">54</strong><em id="delta-off" class="stat-delta"></em></span>
+            </div>
+            <div class="preview-actions" id="garage-preview-actions">
+              <button type="button" id="garage-revert" class="btn-utility btn-compact" disabled>Revert</button>
+              <button type="button" id="garage-apply" class="btn-primary btn-compact" disabled>Apply Setup</button>
+            </div>
           </div>
         </div>
 
-        <!-- GARAGE SUB 1: 5 PLAYABLE 3D VEHICLES -->
+        <!-- GARAGE SUB 1: 10 VEHICLES -->
         <div id="gsub-cars" class="garage-panel">
-          <div class="car-strip" id="model-picker" role="group" aria-label="Choose vehicle model">
-            <button type="button" class="car-btn" data-model="0" aria-pressed="true">
-              <span class="car-btn-name">Eifel GT3 RS</span>
-              <span class="car-btn-spec">Flat-6 RWD · 353 km/h</span>
-            </button>
-            <button type="button" class="car-btn" data-model="1" aria-pressed="false">
-              <span class="car-btn-name">765LT Longtail</span>
-              <span class="car-btn-spec">V8 RWD · 349 km/h</span>
-            </button>
-            <button type="button" class="car-btn" data-model="2" aria-pressed="false">
-              <span class="car-btn-name">Horizon GT-R</span>
-              <span class="car-btn-spec">V6 AWD · 346 km/h</span>
-            </button>
-            <button type="button" class="car-btn" data-model="3" aria-pressed="false">
-              <span class="car-btn-name">Spirit RX-7</span>
-              <span class="car-btn-spec">Rotary RWD · 344 km/h</span>
-            </button>
-            <button type="button" class="car-btn" data-model="4" aria-pressed="false">
-              <span class="car-btn-name">Valkyrie AMR</span>
-              <span class="car-btn-spec">V12 Track · 362 km/h</span>
-            </button>
-          </div>
+          <div class="car-strip" id="model-picker" role="group" aria-label="Choose vehicle"></div>
         </div>
 
-        <!-- GARAGE SUB 2: 5 GEOMETRIC 3D WHEELS + RIMS + CALIPERS (Auto-Zooms to Wheel Arch!) -->
-        <div id="gsub-wheels" class="garage-panel" hidden>
-          <div class="ledger-grid ledger-3">
-            <div class="ledger-col">
-              <div class="ledger-head">
-                <span class="field-label">3D Wheel Design</span>
-                <span id="wheel-style-meta" class="mono-meta">Center-Lock GT3</span>
-              </div>
-              <div class="segmented segmented-5" id="wheel-picker" role="group" aria-label="Choose 3D wheel design">
-                <button type="button" data-wheel="0" aria-pressed="true">Center-Lock</button>
-                <button type="button" data-wheel="1" aria-pressed="false">Volk 6</button>
-                <button type="button" data-wheel="2" aria-pressed="false">Turbofan</button>
-                <button type="button" data-wheel="3" aria-pressed="false">Twin-5</button>
-                <button type="button" data-wheel="4" aria-pressed="false">Rally 16</button>
-              </div>
-            </div>
-
-            <div class="ledger-col">
-              <div class="ledger-head">
-                <span class="field-label">Rim Finish</span>
-                <span id="rim-meta" class="mono-meta">Forged Silver</span>
-              </div>
-              <div class="mini-swatch-grid" id="rim-picker" role="group" aria-label="Choose rim finish"></div>
-            </div>
-
-            <div class="ledger-col">
-              <div class="ledger-head">
-                <span class="field-label">Brake Calipers</span>
-                <span id="caliper-meta" class="mono-meta">Brembo Red</span>
-              </div>
-              <div class="mini-swatch-grid" id="caliper-picker" role="group" aria-label="Choose caliper color"></div>
-            </div>
-          </div>
-        </div>
-
-        <!-- GARAGE SUB 3: 4 DISTINCT BOOSTERS + AERO WING + TUNE (Auto-Swings to Rear Exhaust!) -->
-        <div id="gsub-boosters" class="garage-panel" hidden>
-          <div class="ledger-grid ledger-3">
-            <div class="ledger-col">
-              <div class="ledger-head">
-                <span class="field-label">Booster System ([X])</span>
-                <span id="booster-meta" class="mono-meta">Twin-N2O</span>
-              </div>
-              <div class="segmented segmented-4" id="booster-picker" role="group" aria-label="Choose booster system">
-                <button type="button" data-booster="0" aria-pressed="true">Twin-N2O</button>
-                <button type="button" data-booster="1" aria-pressed="false">ERS-K</button>
-                <button type="button" data-booster="2" aria-pressed="false">Anti-Lag</button>
-                <button type="button" data-booster="3" aria-pressed="false">Mach</button>
-              </div>
-              <span id="booster-desc" class="micro-copy">Instant cyan nitrous launch burst</span>
-            </div>
-
-            <div class="ledger-col">
-              <div class="ledger-head">
-                <span class="field-label">Rear Aero Wing</span>
-                <span id="wing-meta" class="mono-meta">Factory Aero</span>
-              </div>
-              <div class="segmented segmented-3" id="wing-picker" role="group" aria-label="Choose aero wing">
-                <button type="button" data-wing="0" aria-pressed="true">Factory</button>
-                <button type="button" data-wing="1" aria-pressed="false">Swan-Neck</button>
-                <button type="button" data-wing="2" aria-pressed="false">Ducktail</button>
-              </div>
-            </div>
-
-            <div class="ledger-col">
-              <div class="ledger-head">
-                <span class="field-label">Chassis Tune</span>
-                <span id="tune-meta" class="mono-meta">Balanced</span>
-              </div>
-              <div class="segmented segmented-3" id="tune-picker" role="group" aria-label="Choose performance tune">
-                <button type="button" data-tune="0" aria-pressed="true">Balanced</button>
-                <button type="button" data-tune="1" aria-pressed="false">Grip</button>
-                <button type="button" data-tune="2" aria-pressed="false">Top Speed</button>
-              </div>
-            </div>
-          </div>
-        </div>
-
-        <!-- GARAGE SUB 4: PAINT, FINISH & RIDE STANCE -->
+        <!-- GARAGE SUB 2: PAINT, FINISH & ORIGINAL LIVERIES -->
         <div id="gsub-paint" class="garage-panel" hidden>
           <div class="ledger-grid ledger-3">
             <div class="ledger-col">
               <div class="ledger-head">
-                <span class="field-label">Body Paint</span>
-                <span id="livery-name" class="mono-meta">Weissach Silver</span>
+                <span class="field-label">Body Color</span>
+                <span id="livery-name" class="mono-meta">Porcelain White</span>
               </div>
-              <div class="livery-grid" id="livery-picker" role="group" aria-label="Choose paint color"></div>
+              <div class="livery-grid" id="livery-picker" role="group" aria-label="Body paint"></div>
             </div>
 
             <div class="ledger-col">
               <div class="ledger-head">
-                <span class="field-label">Clearcoat Finish</span>
+                <span class="field-label">Paint Finish</span>
                 <span id="finish-meta" class="mono-meta">Metallic</span>
               </div>
-              <div class="segmented segmented-4" id="finish-picker" role="group" aria-label="Choose paint finish">
+              <div class="segmented segmented-4" id="finish-picker" role="group" aria-label="Paint finish">
                 <button type="button" data-finish="0" aria-pressed="true">Metallic</button>
                 <button type="button" data-finish="1" aria-pressed="false">Satin</button>
                 <button type="button" data-finish="2" aria-pressed="false">Matte</button>
@@ -374,42 +294,260 @@
 
             <div class="ledger-col">
               <div class="ledger-head">
-                <span class="field-label">Suspension Stance</span>
-                <span id="stance-meta" class="mono-meta">Standard</span>
+                <span class="field-label">Motorsport Livery</span>
+                <span id="pattern-meta" class="mono-meta">Factory Clean</span>
               </div>
-              <div class="segmented segmented-3" id="stance-picker" role="group" aria-label="Choose suspension stance">
-                <button type="button" data-stance="0" aria-pressed="false">Track Low</button>
-                <button type="button" data-stance="1" aria-pressed="true">Standard</button>
-                <button type="button" data-stance="2" aria-pressed="false">Rally Lift</button>
+              <div class="segmented segmented-5" id="pattern-picker" role="group" aria-label="Livery pattern">
+                <button type="button" data-pattern="0" aria-pressed="true">Clean</button>
+                <button type="button" data-pattern="1" aria-pressed="false">Stripes</button>
+                <button type="button" data-pattern="2" aria-pressed="false">Slash</button>
+                <button type="button" data-pattern="3" aria-pressed="false">Number</button>
+                <button type="button" data-pattern="4" aria-pressed="false">Carbon</button>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <!-- GARAGE SUB 3: WHEELS, RIMS, CALIPERS & TYRE COMPOUNDS -->
+        <div id="gsub-wheels" class="garage-panel" hidden>
+          <div class="ledger-grid ledger-4">
+            <div class="ledger-col">
+              <div class="ledger-head">
+                <span class="field-label">3D Wheel Design</span>
+                <span id="wheel-style-meta" class="mono-meta">Center-Lock GT3</span>
+              </div>
+              <div class="segmented segmented-5" id="wheel-picker" role="group" aria-label="Wheel design">
+                <button type="button" data-wheel="0" aria-pressed="true">GT3</button>
+                <button type="button" data-wheel="1" aria-pressed="false">6-Ray</button>
+                <button type="button" data-wheel="2" aria-pressed="false">Turbo</button>
+                <button type="button" data-wheel="3" aria-pressed="false">Twin-5</button>
+                <button type="button" data-wheel="4" aria-pressed="false">Rally</button>
+              </div>
+            </div>
+
+            <div class="ledger-col">
+              <div class="ledger-head">
+                <span class="field-label">Tyre Compound</span>
+                <span id="tyre-meta" class="mono-meta">Sport Street</span>
+              </div>
+              <div class="segmented segmented-4" id="tyre-picker" role="group" aria-label="Tyre compound">
+                <button type="button" data-tyre="0" aria-pressed="true">Street</button>
+                <button type="button" data-tyre="1" aria-pressed="false">Slick</button>
+                <button type="button" data-tyre="2" aria-pressed="false">Wet</button>
+                <button type="button" data-tyre="3" aria-pressed="false">Gravel</button>
+              </div>
+            </div>
+
+            <div class="ledger-col">
+              <div class="ledger-head">
+                <span class="field-label">Rim Finish</span>
+                <span id="rim-meta" class="mono-meta">Forged Silver</span>
+              </div>
+              <div class="mini-swatch-grid" id="rim-picker" role="group" aria-label="Rim color"></div>
+            </div>
+
+            <div class="ledger-col">
+              <div class="ledger-head">
+                <span class="field-label">Brake Calipers</span>
+                <span id="caliper-meta" class="mono-meta">Racing Red</span>
+              </div>
+              <div class="mini-swatch-grid" id="caliper-picker" role="group" aria-label="Caliper color"></div>
+            </div>
+          </div>
+        </div>
+
+        <!-- GARAGE SUB 4: PERFORMANCE UPGRADES, AERO, SUSPENSION & BOOSTERS -->
+        <div id="gsub-upgrades" class="garage-panel" hidden>
+          <div class="ledger-grid ledger-4">
+            <div class="ledger-col">
+              <div class="ledger-head">
+                <span class="field-label">Powertrain &amp; Weight</span>
+                <span id="mass-meta" class="mono-meta">1,280 kg</span>
+              </div>
+              <div class="upgrade-stack">
+                <div class="upgrade-row">
+                  <span>Engine</span>
+                  <div class="segmented segmented-3" id="eng-picker">
+                    <button type="button" data-eng="0" aria-pressed="true">Stock</button>
+                    <button type="button" data-eng="1" aria-pressed="false">Stg 1</button>
+                    <button type="button" data-eng="2" aria-pressed="false">Race</button>
+                  </div>
+                </div>
+                <div class="upgrade-row">
+                  <span>Induction</span>
+                  <div class="segmented segmented-3" id="turbo-picker">
+                    <button type="button" data-turbo="0" aria-pressed="true">Stock</button>
+                    <button type="button" data-turbo="1" aria-pressed="false">Twin</button>
+                    <button type="button" data-turbo="2" aria-pressed="false">Pro</button>
+                  </div>
+                </div>
+                <div class="upgrade-row">
+                  <span>Chassis</span>
+                  <div class="segmented segmented-3" id="weight-picker">
+                    <button type="button" data-weight="0" aria-pressed="true">Stock</button>
+                    <button type="button" data-weight="1" aria-pressed="false">Light</button>
+                    <button type="button" data-weight="2" aria-pressed="false">Carbon</button>
+                  </div>
+                </div>
+              </div>
+            </div>
+
+            <div class="ledger-col">
+              <div class="ledger-head">
+                <span class="field-label">Aero Wing &amp; Kit</span>
+                <span id="wing-meta" class="mono-meta">Factory Aero</span>
+              </div>
+              <div class="segmented segmented-4" id="wing-picker" role="group" aria-label="Rear spoiler">
+                <button type="button" data-wing="0" aria-pressed="true">Stock</button>
+                <button type="button" data-wing="1" aria-pressed="false">GT</button>
+                <button type="button" data-wing="2" aria-pressed="false">Duck</button>
+                <button type="button" data-wing="3" aria-pressed="false">Dual</button>
+              </div>
+              <button type="button" id="aero-kit-toggle" class="toggle-chip mt-6" aria-pressed="false">
+                Carbon Splitter &amp; Skirts: Off
+              </button>
+            </div>
+
+            <div class="ledger-col">
+              <div class="ledger-head">
+                <span class="field-label">Suspension &amp; Tune</span>
+                <span id="stance-meta" class="mono-meta">Balanced GT</span>
+              </div>
+              <div class="segmented segmented-3" id="stance-picker" role="group" aria-label="Suspension preset">
+                <button type="button" data-stance="0" aria-pressed="false">Low</button>
+                <button type="button" data-stance="1" aria-pressed="true">GT</button>
+                <button type="button" data-stance="2" aria-pressed="false">Rally</button>
+              </div>
+              <div class="segmented segmented-3 mt-6" id="tune-picker" role="group" aria-label="Chassis tune">
+                <button type="button" data-tune="0" aria-pressed="true">Balanced</button>
+                <button type="button" data-tune="1" aria-pressed="false">Grip</button>
+                <button type="button" data-tune="2" aria-pressed="false">Speed</button>
+              </div>
+            </div>
+
+            <div class="ledger-col">
+              <div class="ledger-head">
+                <span class="field-label">Booster System</span>
+                <span id="booster-meta" class="mono-meta">Twin-N2O</span>
+              </div>
+              <div class="segmented segmented-4" id="booster-picker" role="group" aria-label="Booster type">
+                <button type="button" data-booster="0" aria-pressed="true">N2O</button>
+                <button type="button" data-booster="1" aria-pressed="false">ERS-K</button>
+                <button type="button" data-booster="2" aria-pressed="false">Turbo</button>
+                <button type="button" data-booster="3" aria-pressed="false">Mach</button>
+              </div>
+              <span id="booster-desc" class="micro-copy">Instant cyan nitrous launch burst</span>
+            </div>
+          </div>
+        </div>
+
+        <!-- GARAGE SUB 5: SAVE / RESTORE BUILD PRESETS -->
+        <div id="gsub-presets" class="garage-panel" hidden>
+          <div class="ledger-grid ledger-3" id="preset-slots">
+            <div class="ledger-col">
+              <div class="ledger-head">
+                <span class="field-label">Build Slot A</span>
+                <span id="preset-meta-0" class="mono-meta">Empty</span>
+              </div>
+              <div class="inline-pair">
+                <button type="button" class="btn-secondary btn-compact" data-save-preset="0">Save Current</button>
+                <button type="button" class="btn-utility btn-compact" data-load-preset="0">Restore</button>
+              </div>
+            </div>
+            <div class="ledger-col">
+              <div class="ledger-head">
+                <span class="field-label">Build Slot B</span>
+                <span id="preset-meta-1" class="mono-meta">Empty</span>
+              </div>
+              <div class="inline-pair">
+                <button type="button" class="btn-secondary btn-compact" data-save-preset="1">Save Current</button>
+                <button type="button" class="btn-utility btn-compact" data-load-preset="1">Restore</button>
+              </div>
+            </div>
+            <div class="ledger-col">
+              <div class="ledger-head">
+                <span class="field-label">Build Slot C</span>
+                <span id="preset-meta-2" class="mono-meta">Empty</span>
+              </div>
+              <div class="inline-pair">
+                <button type="button" class="btn-secondary btn-compact" data-save-preset="2">Save Current</button>
+                <button type="button" class="btn-utility btn-compact" data-load-preset="2">Restore</button>
               </div>
             </div>
           </div>
         </div>
       </section>
 
-      <!-- TAB 4: LAG-FREE HUMAN MULTIPLAYER -->
+      <!-- TAB 4: 7 ORIGINAL ENVIRONMENTS -->
+      <section id="view-maps" class="dock-body" role="tabpanel" aria-labelledby="tab-maps" hidden>
+        <div class="circuits-layout">
+          <div class="circuit-diagram-col">
+            <canvas id="map-preview" width="144" height="92" aria-label="Selected map layout"></canvas>
+            <div class="circuit-diagram-meta">
+              <span id="map-season-label" class="map-badge">Motorsport Facility · Banked</span>
+              <span id="map-best-lap" class="mono-meta">Best: --:--.--</span>
+            </div>
+          </div>
+
+          <div class="circuit-strip" id="track-picker" role="group" aria-label="Choose environment">
+            <button type="button" class="circuit-btn" data-track="nurburgring" aria-pressed="true">
+              <span class="circuit-name">Apex Circuit</span>
+              <span class="circuit-sub">Motorsport GP · 2.35 km · Overpass &amp; Forest</span>
+            </button>
+            <button type="button" class="circuit-btn" data-track="hakone" aria-pressed="false">
+              <span class="circuit-name">Sakura Summit</span>
+              <span class="circuit-sub">Mountain Touge · 2.15 km · Red Bridge &amp; Blossoms</span>
+            </button>
+            <button type="button" class="circuit-btn" data-track="tokyo" aria-pressed="false">
+              <span class="circuit-name">Neon District</span>
+              <span class="circuit-sub">Night Urban · 1.85 km · 260m Acoustic Tunnel</span>
+            </button>
+            <button type="button" class="circuit-btn" data-track="bayside" aria-pressed="false">
+              <span class="circuit-name">Pacific Run</span>
+              <span class="circuit-sub">Coastal Cliffs · 2.10 km · Ocean &amp; Golden Sunset</span>
+            </button>
+            <button type="button" class="circuit-btn" data-track="frozen" aria-pressed="false">
+              <span class="circuit-name">Alpine Rush</span>
+              <span class="circuit-sub">Snowy Pass · 2.05 km · Avalanche Rock Gallery</span>
+            </button>
+            <button type="button" class="circuit-btn" data-track="derwent" aria-pressed="false">
+              <span class="circuit-name">Emerald Valley</span>
+              <span class="circuit-sub">Countryside · 2.20 km · Stone Bridge &amp; Forest</span>
+            </button>
+            <button type="button" class="circuit-btn" data-track="desert" aria-pressed="false">
+              <span class="circuit-name">Desert Mirage</span>
+              <span class="circuit-sub">Red Canyons · 2.28 km · Sandstone Mesas &amp; Tunnel</span>
+            </button>
+          </div>
+        </div>
+      </section>
+
+      <!-- TAB 5: HUMAN-ONLY AUTHORITATIVE CLOUDFLARE MULTIPLAYER -->
       <section id="view-multi" class="dock-body online-controls" role="tabpanel" aria-labelledby="tab-multi" hidden>
         <div class="ledger-grid ledger-3">
           <div class="ledger-col">
-            <span class="field-label">Low-Latency Online Grid</span>
+            <span class="field-label">Public Matchmaking</span>
             <p class="micro-copy">
-              Human-only rooms by default via Cloudflare Durable Objects with client-predicted 60 FPS netcode. Your custom name, car, wheels, and booster sync live.
+              Human-only rooms via Cloudflare Durable Objects. Client-predicted netcode with server reconciliation and mid-race reconnection.
             </p>
-          </div>
-
-          <div class="ledger-col">
-            <span class="field-label">Host Private Room</span>
-            <button id="create" type="button" class="btn-secondary">
-              <span>Create 6-Driver Room</span>
-              <svg width="16" height="16" viewBox="0 0 16 16" fill="none" aria-hidden="true">
-                <path d="M8 3v10M3 8h10" stroke="currentColor" stroke-width="1.75" stroke-linecap="square" />
-              </svg>
+            <button id="matchmake" type="button" class="btn-primary btn-compact mt-6">
+              Find Public Race
             </button>
           </div>
 
           <div class="ledger-col">
-            <span class="field-label">Join by Code</span>
-            <form id="join-form" class="join-row" novalidate>
+            <span class="field-label">Host Private Room</span>
+            <p class="micro-copy">
+              Share a 5-character room code or invite link with friends (4–6 human seats, zero AI fillers).
+            </p>
+            <button id="create" type="button" class="btn-secondary btn-compact mt-6">
+              Create Private Room
+            </button>
+          </div>
+
+          <div class="ledger-col">
+            <span class="field-label">Join by Room Code</span>
+            <form id="join-form" class="join-row mt-6" novalidate>
               <label class="sr-only" for="code">5-character room code</label>
               <input
                 id="code"
@@ -429,16 +567,46 @@
           </div>
         </div>
       </section>
+
+      <!-- TAB 6: DRIVER PROFILE, MASTERY & 16 ACHIEVEMENTS -->
+      <section id="view-profile" class="dock-body" role="tabpanel" aria-labelledby="tab-profile" hidden>
+        <div class="ledger-grid ledger-3">
+          <div class="ledger-col">
+            <div class="ledger-head">
+              <span class="field-label">Driver Record</span>
+              <span id="profile-rank-meta" class="mono-meta">Tourist · Lvl 1</span>
+            </div>
+            <div id="profile-stats-summary" class="profile-metrics"></div>
+          </div>
+          <div class="ledger-col">
+            <div class="ledger-head">
+              <span class="field-label">Map &amp; Vista Discovery</span>
+              <span id="profile-discovery-meta" class="mono-meta">1 / 7 Maps</span>
+            </div>
+            <div id="profile-records-list" class="profile-records"></div>
+          </div>
+          <div class="ledger-col">
+            <div class="ledger-head">
+              <span class="field-label">Achievements</span>
+              <span id="profile-ach-meta" class="mono-meta">0 / 16</span>
+            </div>
+            <div id="achievements-grid" class="ach-grid"></div>
+          </div>
+        </div>
+      </section>
     </main>
 
-    <!-- MULTIPLAYER LOBBY & RACE RESULTS PANEL -->
+    <!-- MULTIPLAYER LOBBY & CLASSIFICATION RESULTS PANEL -->
     <section id="panel" aria-labelledby="panel-title" hidden>
       <div class="panel-top">
         <div>
           <h2 id="panel-title">RACE RESULTS</h2>
           <p id="panel-sub" class="panel-sub"></p>
         </div>
-        <button id="copy" type="button" class="btn-utility">Copy Invite Link</button>
+        <div class="panel-top-btns">
+          <button id="ready-btn" type="button" class="btn-utility" hidden>Set Ready</button>
+          <button id="copy" type="button" class="btn-utility">Copy Invite Link</button>
+        </div>
       </div>
 
       <div id="xp-banner" class="xp-banner" hidden></div>
@@ -446,152 +614,213 @@
       <div id="lobby-config" class="lobby-config">
         <div class="selector-block">
           <div class="selector-head">
-            <span class="field-label">Room Circuit</span>
+            <span class="field-label">Room Environment</span>
             <span id="lobby-track-role" class="mono-meta">Host controls</span>
           </div>
-          <div class="segmented segmented-3" id="lobby-track-picker" role="group" aria-label="Room circuit">
-            <button type="button" data-lobby-track="nurburgring" aria-pressed="true">Nürburgring</button>
-            <button type="button" data-lobby-track="hakone" aria-pressed="false">Hakone</button>
-            <button type="button" data-lobby-track="tokyo" aria-pressed="false">Tokyo C1</button>
-            <button type="button" data-lobby-track="frozen" aria-pressed="false">Frozen</button>
-            <button type="button" data-lobby-track="derwent" aria-pressed="false">Derwent</button>
-            <button type="button" data-lobby-track="bayside" aria-pressed="false">Okinawa</button>
+          <div class="segmented segmented-4" id="lobby-track-picker" role="group" aria-label="Room circuit">
+            <button type="button" data-lobby-track="nurburgring" aria-pressed="true">Apex</button>
+            <button type="button" data-lobby-track="hakone" aria-pressed="false">Sakura</button>
+            <button type="button" data-lobby-track="tokyo" aria-pressed="false">Neon</button>
+            <button type="button" data-lobby-track="bayside" aria-pressed="false">Pacific</button>
+            <button type="button" data-lobby-track="frozen" aria-pressed="false">Alpine</button>
+            <button type="button" data-lobby-track="derwent" aria-pressed="false">Emerald</button>
+            <button type="button" data-lobby-track="desert" aria-pressed="false">Desert</button>
           </div>
         </div>
 
         <div class="selector-block">
           <div class="selector-head">
-            <span class="field-label">Weather</span>
-            <span id="lobby-weather-name" class="mono-meta">Dry Sun</span>
+            <span class="field-label">Weather &amp; Seats</span>
+            <span id="lobby-weather-name" class="mono-meta">Clear Day · 4 Seats</span>
           </div>
-          <div class="segmented segmented-3" id="lobby-weather-picker" role="group" aria-label="Room weather">
-            <button type="button" data-lobby-weather="clear" aria-pressed="true">Dry Sun</button>
-            <button type="button" data-lobby-weather="wet" aria-pressed="false">After Rain</button>
-            <button type="button" data-lobby-weather="overcast" aria-pressed="false">Overcast</button>
+          <div class="inline-pair">
+            <div class="segmented segmented-4" id="lobby-weather-picker" role="group" aria-label="Room weather">
+              <button type="button" data-lobby-weather="clear" aria-pressed="true">Clear</button>
+              <button type="button" data-lobby-weather="rain" aria-pressed="false">Rain</button>
+              <button type="button" data-lobby-weather="sunset" aria-pressed="false">Sunset</button>
+              <button type="button" data-lobby-weather="night" aria-pressed="false">Night</button>
+            </div>
+            <div class="segmented segmented-2" id="lobby-seats-picker" role="group" aria-label="Max human seats">
+              <button type="button" data-lobby-seats="4" aria-pressed="true">4P</button>
+              <button type="button" data-lobby-seats="6" aria-pressed="false">6P</button>
+            </div>
           </div>
         </div>
-
-        <label class="toggle-row" id="bots-row">
-          <input id="bots-toggle" type="checkbox" />
-          <span>Add optional AI opponents to empty grid slots</span>
-        </label>
       </div>
 
       <div id="list" class="driver-list" role="list"></div>
 
       <div class="panel-actions">
-        <button id="start" type="button" class="btn-primary">Restart Race</button>
+        <button id="start" type="button" class="btn-primary">Race Again</button>
+        <button id="watch-replay" type="button" class="btn-secondary" hidden>Watch Replay</button>
         <button id="back" type="button" class="btn-secondary">Back to Paddock</button>
       </div>
     </section>
 
-    <!-- OPTIONS MODAL -->
+    <!-- SETTINGS, AUDIO (7 BUSES), GRAPHICS (6 PRESETS) & ACCESSIBILITY MODAL -->
     <div id="options-backdrop" class="modal-backdrop" hidden>
       <section id="options-modal" role="dialog" aria-modal="true" aria-labelledby="options-title">
         <div class="panel-top">
           <div>
-            <h2 id="options-title">OPTIONS</h2>
-            <p class="panel-sub">Audio mix, radio stations, graphics, and controller assists</p>
+            <h2 id="options-title">SETTINGS</h2>
+            <p class="panel-sub">7-bus audio mix, 5 radio stations, 6 graphics presets, controls &amp; accessibility</p>
           </div>
           <button id="close-options" type="button" class="btn-utility">Done</button>
         </div>
 
         <div class="options-grid">
           <div class="option-section">
-            <span class="field-label">RTPC Audio &amp; Radio</span>
+            <span class="field-label">Audio Mix &amp; Radio</span>
 
-            <label class="range-row">
-              <span>Master Volume</span>
-              <input id="opt-master" type="range" min="0" max="100" value="88" />
-              <span id="opt-master-val" class="mono-meta">88%</span>
-            </label>
-
-            <label class="range-row">
-              <span>Engine &amp; SFX</span>
-              <input id="opt-sfx" type="range" min="0" max="100" value="88" />
-              <span id="opt-sfx-val" class="mono-meta">88%</span>
-            </label>
-
-            <label class="range-row">
-              <span>Music Volume</span>
-              <input id="opt-music" type="range" min="0" max="100" value="44" />
-              <span id="opt-music-val" class="mono-meta">44%</span>
-            </label>
+            <label class="range-row"><span>Master</span><input id="opt-master" type="range" min="0" max="100" value="88" /><span id="opt-master-val" class="mono-meta">88%</span></label>
+            <label class="range-row"><span>Engine</span><input id="opt-engine" type="range" min="0" max="100" value="86" /><span id="opt-engine-val" class="mono-meta">86%</span></label>
+            <label class="range-row"><span>Music</span><input id="opt-music" type="range" min="0" max="100" value="44" /><span id="opt-music-val" class="mono-meta">44%</span></label>
+            <label class="range-row"><span>Environment</span><input id="opt-env" type="range" min="0" max="100" value="78" /><span id="opt-env-val" class="mono-meta">78%</span></label>
+            <label class="range-row"><span>Effects</span><input id="opt-effects" type="range" min="0" max="100" value="85" /><span id="opt-effects-val" class="mono-meta">85%</span></label>
+            <label class="range-row"><span>UI Audio</span><input id="opt-ui" type="range" min="0" max="100" value="75" /><span id="opt-ui-val" class="mono-meta">75%</span></label>
+            <label class="range-row"><span>Voice</span><input id="opt-voice-vol" type="range" min="0" max="100" value="92" /><span id="opt-voice-vol-val" class="mono-meta">92%</span></label>
 
             <div class="selector-block">
               <span class="micro-label">Radio Station</span>
-              <div class="segmented segmented-4" id="opt-station" role="group" aria-label="Radio station">
-                <button type="button" data-station="festival" aria-pressed="true">Bass FM</button>
-                <button type="button" data-station="tokyo" aria-pressed="false">Tokyo FM</button>
-                <button type="button" data-station="pulse" aria-pressed="false">Pulse</button>
+              <div class="segmented segmented-3" id="opt-station" role="group" aria-label="Radio station">
+                <button type="button" data-station="electronic" aria-pressed="true">Electronic</button>
+                <button type="button" data-station="synthwave" aria-pressed="false">Synthwave</button>
+                <button type="button" data-station="racing" aria-pressed="false">Racing</button>
+                <button type="button" data-station="cinematic" aria-pressed="false">Cinematic</button>
+                <button type="button" data-station="chill" aria-pressed="false">Chill</button>
                 <button type="button" data-station="off" aria-pressed="false">Off</button>
               </div>
             </div>
 
             <label class="toggle-row">
               <input id="opt-voice" type="checkbox" checked />
-              <span>Race Engineer British Voice Callouts</span>
+              <span>Race Engineer Voice Callouts</span>
             </label>
           </div>
 
           <div class="option-section">
-            <span class="field-label">Graphics, Gamepad &amp; Driving</span>
+            <span class="field-label">Graphics &amp; Driving Assists</span>
 
             <div class="selector-block">
-              <span class="micro-label">Graphics Resolution</span>
-              <div class="segmented segmented-3" id="opt-graphics" role="group" aria-label="Graphics quality">
-                <button type="button" data-gfx="ultra" aria-pressed="true">Ultra MSAA</button>
+              <span class="micro-label">Graphics Preset</span>
+              <div class="segmented segmented-3" id="opt-graphics" role="group" aria-label="Graphics preset">
+                <button type="button" data-gfx="battery" aria-pressed="false">Battery</button>
+                <button type="button" data-gfx="low" aria-pressed="false">Low</button>
+                <button type="button" data-gfx="medium" aria-pressed="false">Medium</button>
                 <button type="button" data-gfx="high" aria-pressed="false">High</button>
-                <button type="button" data-gfx="performance" aria-pressed="false">120 FPS</button>
+                <button type="button" data-gfx="ultra" aria-pressed="true">Ultra</button>
+                <button type="button" data-gfx="auto" aria-pressed="false">Auto</button>
               </div>
             </div>
 
             <div class="selector-block">
-              <span class="micro-label">Traction Control</span>
-              <div class="segmented segmented-3" id="opt-tcs" role="group" aria-label="Traction control">
+              <span class="micro-label">Traction Control, ABS &amp; Drift Assist</span>
+              <div class="segmented segmented-3" id="opt-tcs">
                 <button type="button" data-tcs="on" aria-pressed="true">TCS On</button>
                 <button type="button" data-tcs="sport" aria-pressed="false">Sport</button>
-                <button type="button" data-tcs="off" aria-pressed="false">Sim Off</button>
+                <button type="button" data-tcs="off" aria-pressed="false">TCS Off</button>
+              </div>
+              <div class="inline-pair mt-6">
+                <div class="segmented segmented-2" id="opt-abs">
+                  <button type="button" data-abs="on" aria-pressed="true">ABS On</button>
+                  <button type="button" data-abs="off" aria-pressed="false">ABS Off</button>
+                </div>
+                <div class="segmented segmented-2" id="opt-drift-assist">
+                  <button type="button" data-da="on" aria-pressed="true">Drift Assist</button>
+                  <button type="button" data-da="off" aria-pressed="false">Pro Drift</button>
+                </div>
               </div>
             </div>
 
             <div class="selector-block">
-              <span class="micro-label">Transmission &amp; Units</span>
-              <div class="segmented" id="opt-trans" role="group" aria-label="Transmission mode">
-                <button type="button" data-trans="auto" aria-pressed="true">Auto 7-DCT</button>
-                <button type="button" data-trans="manual" aria-pressed="false">Manual (Q / E)</button>
+              <span class="micro-label">Steering Assist, Gearbox &amp; Units</span>
+              <div class="segmented segmented-3" id="opt-steer-assist">
+                <button type="button" data-sa="off" aria-pressed="false">Steer Off</button>
+                <button type="button" data-sa="normal" aria-pressed="true">Normal</button>
+                <button type="button" data-sa="high" aria-pressed="false">High</button>
               </div>
-              <div class="segmented" id="opt-units" role="group" aria-label="Speed units">
-                <button type="button" data-units="kmh" aria-pressed="true">KM/H</button>
-                <button type="button" data-units="mph" aria-pressed="false">MPH</button>
+              <div class="inline-pair mt-6">
+                <div class="segmented segmented-2" id="opt-trans">
+                  <button type="button" data-trans="auto" aria-pressed="true">Auto</button>
+                  <button type="button" data-trans="manual" aria-pressed="false">Manual</button>
+                </div>
+                <div class="segmented segmented-2" id="opt-units">
+                  <button type="button" data-units="kmh" aria-pressed="true">KM/H</button>
+                  <button type="button" data-units="mph" aria-pressed="false">MPH</button>
+                </div>
               </div>
             </div>
 
-            <label class="toggle-row">
-              <input id="opt-braking-line" type="checkbox" checked />
-              <span>Dynamic Asphalt Braking Line</span>
-            </label>
+            <label class="toggle-row"><input id="opt-braking-line" type="checkbox" checked /><span>Dynamic Braking Line</span></label>
+            <label class="toggle-row"><input id="opt-auto-nitro" type="checkbox" /><span>Auto-Boost on Full Throttle</span></label>
+            <label class="toggle-row"><input id="opt-slowmo" type="checkbox" checked /><span>Solo Takedown &amp; Reflex Slow-Mo [F]</span></label>
+          </div>
 
-            <label class="toggle-row">
-              <input id="opt-auto-nitro" type="checkbox" />
-              <span>Auto-Booster on Full Throttle (W / RT)</span>
-            </label>
+          <div class="option-section">
+            <span class="field-label">Accessibility, Mobile &amp; Controls</span>
 
-            <label class="toggle-row">
-              <input id="opt-slowmo" type="checkbox" checked />
-              <span>Cinematic Takedown Slow-Mo (Hold F for Reflex)</span>
-            </label>
+            <div class="selector-block">
+              <span class="micro-label">Text Size &amp; Touch Steering</span>
+              <div class="segmented segmented-3" id="opt-text-size">
+                <button type="button" data-textsize="92" aria-pressed="false">Compact</button>
+                <button type="button" data-textsize="100" aria-pressed="true">Default</button>
+                <button type="button" data-textsize="114" aria-pressed="false">Large</button>
+              </div>
+              <div class="segmented segmented-4 mt-6" id="opt-touch-mode">
+                <button type="button" data-touchmode="pad" aria-pressed="true">Pad</button>
+                <button type="button" data-touchmode="buttons" aria-pressed="false">Btns</button>
+                <button type="button" data-touchmode="wheel" aria-pressed="false">Wheel</button>
+                <button type="button" data-touchmode="tilt" aria-pressed="false">Tilt</button>
+              </div>
+            </div>
 
-            <label class="toggle-row">
-              <input id="opt-tilt" type="checkbox" />
-              <span>Mobile Gyro Tilt Steering</span>
-            </label>
+            <label class="range-row"><span>Camera Shake</span><input id="opt-shake" type="range" min="0" max="100" value="75" /><span id="opt-shake-val" class="mono-meta">75%</span></label>
+            <label class="range-row"><span>Pad Deadzone</span><input id="opt-deadzone" type="range" min="2" max="25" value="7" /><span id="opt-deadzone-val" class="mono-meta">0.07</span></label>
+            <label class="range-row"><span>Touch Offset</span><input id="opt-touch-offset" type="range" min="0" max="40" value="12" /><span id="opt-touch-offset-val" class="mono-meta">12px</span></label>
+
+            <label class="toggle-row"><input id="opt-reduced-motion" type="checkbox" /><span>Reduced Motion (No Shake / Surge)</span></label>
+            <label class="toggle-row"><input id="opt-streaks" type="checkbox" checked /><span>Speed Streaks &amp; Motion Effects</span></label>
+            <label class="toggle-row"><input id="opt-colorblind" type="checkbox" /><span>Color-Independent Indicators</span></label>
+            <label class="toggle-row"><input id="opt-rumble" type="checkbox" checked /><span>Gamepad Haptic Feedback</span></label>
+            <label class="toggle-row"><input id="opt-hud-minimap" type="checkbox" checked /><span>Show Racing Minimap</span></label>
+
+            <div class="selector-block">
+              <div class="selector-head">
+                <span class="micro-label">Key Bindings (Click to Rebind)</span>
+                <button type="button" id="reset-binds" class="btn-link">Reset Defaults</button>
+              </div>
+              <div id="keybind-list" class="keybind-grid"></div>
+            </div>
           </div>
         </div>
       </section>
     </div>
 
-    <!-- IN-RACE BROADCAST HUD WITH ROTATING PLAYER-UP MINIMAP (ZERO OFF-TRACK WARNINGS!) -->
+    <!-- SOLO PHOTO MODE STUDIO BAR -->
+    <section id="photo-bar" class="photo-bar" aria-label="Photo mode controls" hidden>
+      <div class="photo-controls">
+        <span class="field-label">PHOTO MODE</span>
+        <label class="photo-slider"><span>FOV</span><input id="photo-fov" type="range" min="24" max="84" value="42" /></label>
+        <label class="photo-slider"><span>EXP</span><input id="photo-exp" type="range" min="60" max="160" value="104" /></label>
+        <label class="photo-slider"><span>ROLL</span><input id="photo-roll" type="range" min="-25" max="25" value="0" /></label>
+        <select id="photo-weather" class="select-field select-compact" aria-label="Photo time and weather">
+          <option value="clear">Clear</option>
+          <option value="golden">Golden</option>
+          <option value="sunrise">Sunrise</option>
+          <option value="sunset">Sunset</option>
+          <option value="overcast">Overcast</option>
+          <option value="rain">Rain</option>
+          <option value="fog">Fog</option>
+          <option value="night">Night</option>
+          <option value="snow">Snow</option>
+        </select>
+        <button id="photo-hide-ui" type="button" class="btn-utility btn-compact">Hide UI</button>
+        <button id="photo-save" type="button" class="btn-primary btn-compact">Export PNG</button>
+        <button id="photo-exit" type="button" class="btn-secondary btn-compact">Exit [P]</button>
+      </div>
+    </section>
+
+    <!-- MINIMAL READABLE RACING HUD -->
     <div id="hud" hidden>
       <div id="cine-bars" class="cine-bars" aria-hidden="true">
         <div class="cine-bar cine-bar-top"></div>
@@ -602,10 +831,11 @@
         <div id="hud-driver-tag" class="hud-driver-tag">#04 DRIVER</div>
         <div class="hud-pos-row">
           <span id="position" class="hud-pos">P1</span>
-          <span id="grid-total" class="hud-pos-total">/ 6</span>
+          <span id="grid-total" class="hud-pos-total">/ 4</span>
         </div>
         <div id="lap" class="hud-lap">LAP 1 / 3</div>
-        <div id="hud-track" class="hud-track">Nürburgring Brünnchen</div>
+        <div id="hud-cp" class="hud-cp">CP 0 / 4</div>
+        <div id="hud-track" class="hud-track">Apex Circuit</div>
       </div>
 
       <div class="hud-timing">
@@ -614,38 +844,41 @@
           <span id="lap-timer" class="timing-val">00:00.00</span>
         </div>
         <div class="timing-cell">
-          <span class="timing-lbl">BEST LAP</span>
+          <span class="timing-lbl" id="mid-timing-lbl">BEST LAP</span>
           <span id="best-lap" class="timing-val best">--:--.--</span>
         </div>
         <div class="timing-cell">
-          <span class="timing-lbl">TOTAL</span>
+          <span class="timing-lbl" id="right-timing-lbl">TOTAL</span>
           <span id="timer" class="timing-val">00:00.00</span>
         </div>
       </div>
+
+      <div id="mode-objective" class="hud-objective" hidden></div>
 
       <div id="skill-feed" class="hud-skill-feed" hidden>
         <span id="skill-label" class="skill-label">CLEAN SPEED</span>
         <span id="skill-score" class="skill-score">+450 ×1</span>
       </div>
 
-      <div id="takedown-toast" class="hud-takedown-toast" hidden aria-live="polite">
-        <span id="takedown-title" class="td-title">TAKEDOWN</span>
-        <span id="takedown-sub" class="td-sub">SIDE SLAM · +500 XP</span>
+      <div id="event-toast" class="hud-takedown-toast" hidden aria-live="polite">
+        <span id="takedown-title" class="td-title">PERFECT SHIFT</span>
+        <span id="takedown-sub" class="td-sub">+150 XP</span>
       </div>
 
       <div class="hud-top-right">
         <button id="cam-btn" type="button" class="btn-utility">Cam: Chase</button>
+        <button id="hud-photo" type="button" class="btn-utility">Photo</button>
         <button id="hud-music" type="button" class="btn-utility">Radio</button>
-        <button id="hud-sound" type="button" class="btn-utility">Sound On</button>
-        <button id="hud-options" type="button" class="btn-utility">Options</button>
+        <button id="hud-sound" type="button" class="btn-utility">Sound</button>
+        <button id="hud-options" type="button" class="btn-utility">Settings</button>
         <button id="quit" type="button" class="btn-utility">Paddock</button>
       </div>
 
       <div id="count" class="hud-banner" aria-live="assertive"></div>
 
-      <div class="hud-minimap-wrap" aria-label="Rotating live circuit radar">
-        <canvas id="minimap" width="176" height="176"></canvas>
-        <div id="minimap-label" class="minimap-label">NÜRBURGRING</div>
+      <div id="hud-minimap-wrap" class="hud-minimap-wrap" aria-label="Rotating circuit radar">
+        <canvas id="minimap" width="168" height="168"></canvas>
+        <div id="minimap-label" class="minimap-label">APEX</div>
       </div>
 
       <div class="hud-telemetry">
@@ -661,31 +894,45 @@
           </div>
         </div>
         <div class="telemetry-tags">
+          <span id="surface-tag" class="telemetry-tag surface-tag" hidden>GRAVEL</span>
           <span id="drift-tag" class="telemetry-tag drift-tag" hidden>DRIFT 28°</span>
           <span id="draft-tag" class="telemetry-tag" hidden>SLIPSTREAM</span>
+          <span id="ghost-delta-tag" class="telemetry-tag" hidden>-0.00s</span>
         </div>
         <div id="reflex-row" class="boost-row reflex-row">
           <span id="reflex-lbl" class="boost-lbl">[F] REFLEX</span>
           <div id="reflex" class="telemetry-bar reflex-bar"><div></div></div>
         </div>
-        <div class="boost-row">
+        <div id="boost-row-wrap" class="boost-row">
           <span id="boost-lbl" class="boost-lbl">[X] TWIN-N2O</span>
           <div id="boost" class="telemetry-bar boost-bar"><div></div></div>
         </div>
       </div>
 
-      <!-- UNIVERSAL MOBILE / TABLET ANALOG STEER PAD + PEDALS -->
-      <div class="touch" aria-label="Touch driving controls">
+      <!-- UNIVERSAL MOBILE / TABLET TOUCH CONTROLS (PAD, BUTTONS, VIRTUAL WHEEL) -->
+      <div id="touch-controls" class="touch" aria-label="Touch driving controls">
         <div id="touch-steer-pad" class="touch-steer-pad" aria-label="Slide to steer">
           <span class="steer-arrow">◀</span>
           <span id="touch-steer-knob" class="steer-knob"></span>
           <span class="steer-arrow">▶</span>
         </div>
+        <div id="touch-steer-btns" class="touch-steer-btns" hidden>
+          <button type="button" data-k="4" class="touch-dir" aria-label="Steer Left">◀</button>
+          <button type="button" data-k="8" class="touch-dir" aria-label="Steer Right">▶</button>
+        </div>
+        <div id="touch-steer-wheel" class="touch-wheel" aria-label="Virtual steering wheel" hidden>
+          <div id="touch-wheel-ring" class="touch-wheel-ring">
+            <span class="touch-wheel-top"></span>
+          </div>
+        </div>
+
         <div class="touch-group">
+          <button type="button" id="touch-cam" class="touch-aux" aria-label="Switch Camera">Cam</button>
+          <button type="button" id="touch-pause" class="touch-aux" aria-label="Pause">Menu</button>
           <button type="button" id="touch-slomo" aria-label="Reflex Slow Motion">Slo-Mo</button>
           <button type="button" data-k="32" aria-label="Drift Handbrake">Drift</button>
-          <button type="button" data-k="16" aria-label="Booster">Boost</button>
-          <button type="button" data-k="2" aria-label="Brake">Brake</button>
+          <button type="button" data-k="16" aria-label="Boost">Boost</button>
+          <button type="button" data-k="2" class="touch-brake" aria-label="Brake or Reverse">Brake</button>
           <button type="button" data-k="1" class="touch-gas" aria-label="Accelerate">Gas</button>
         </div>
       </div>

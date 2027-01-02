@@ -1,41 +1,39 @@
-# Top Racing — Design System ("Motorsport Paddock & Pit-Wall Ledger")
+# Top Racing — Design System ("Horizon Motorsport Editorial")
 
-## 1. Visual Direction & Anti-Slop Discipline
+## 1. Visual Direction & Craft Discipline
 
-Top Racing replaces generic card-stack sidebars with an open full-bleed 3D motorsport paddock anchored by a single bottom architectural dock (`#menu`) and a minimal top driver telemetry rail (`#topbar`). Roughly 75% of the desktop viewport remains completely unobstructed so the 3D car, dynamic wheel/booster inspection cameras, and elevated circuits lead the experience.
+Top Racing uses an intentional motorsport-editorial interface built around an unobstructed full-bleed 3D stage. Rather than stacking generic rounded SaaS cards or translucent glass panels over the vehicle, the interface anchors a crisp top telemetry bar (`#topbar`) and a sharp architectural pit-wall dock (`#menu`) at the viewport perimeter so the 3D vehicle, dynamic inspection cameras, and 7 original worlds carry the screen.
 
-- **Automotive References:** Informed by European motorsport configurators (`ferrari/DESIGN.md`, `bmw-m/DESIGN.md`) — crisp `4px` chamfered corners, `1px` structural hairline dividers separating horizontal pit-wall ledger columns, zero nested cards, zero atmospheric glow blobs, zero eyebrow kickers, zero purple/violet hues, and authentic motorsport telemetry copy.
-- **Dynamic 3D Inspection:** Switching Garage categories automatically swings the 3D camera from the full-car overview to a low front-left wheel & caliper close-up (`Wheels & Brakes`), a rear exhaust & wing close-up firing a live Booster flame preview (`Boosters & Aero`), or an elevated panoramic circuit vista (`Circuits`).
+- **No Generic AI Decoration:** Zero purple/violet hues, zero floating blur orbs, zero nested cards, zero gradient text, zero eyebrow kickers above headings, zero decorative icon spam, zero fake user metrics.
+- **Tactile Hierarchy:** Single `1px` architectural hairlines separate pit-wall ledger columns (`#2D323E`). Interactive states use explicit hover lift, `2px` focus-visible outlines in Electric Cyan (`#55DFFF`), and Vermilion (`#FF4938`) active rules.
 
 ## 2. Color Tokens
 
 | Token | Value | Role |
 |---|---|---|
-| `--bg-asphalt` | `#0b0e13` | Canvas base, viewport edge vignette |
-| `--surface-dock` | `#0b0f16ec` | Bottom paddock dock, top utility strip, HUD modules |
-| `--surface-raised` | `#141c28` | Interactive triggers, swatches, inputs |
-| `--surface-active` | `#1f2b3d` | Tactile hover state |
-| `--border-line` | `#273446` | Single 1px architectural divider |
-| `--border-strong` | `#4e637f` | Focused borders, active outlines, touch steer pad |
-| `--ink-primary` | `#f4f1ea` | High-contrast telemetry & titles (>= 14:1) |
-| `--ink-muted` | `#b2bece` | Secondary specification metadata (>= 7.5:1) |
-| `--accent-amber` | `#ff8c1a` | Primary CTA, dock rule, driver number badge, active tab border |
-| `--accent-amber-ink` | `#0b0e13` | Dark ink on amber primary CTA & number badge |
-| `--accent-sky` | `#38bdf8` | Twin-N2O plasma, slipstream indicator |
-| `--accent-teal` | `#14d8b4` | Hybrid ERS-K plasma, best lap delta, connected controller pill |
-| `--accent-crimson` | `#e63329` | Redline RPM band, Anti-Lag accent |
-| `--accent-lime` | `#b8f230` | Start light GO and green RPM band |
+| `--bg-obsidian` | `#101114` | Primary canvas base, viewport edge vignette, dark ink on bright buttons |
+| `--surface-dock` | `#101114ee` | Bottom pit-wall dock, top utility strip, compact HUD readouts |
+| `--surface-raised` | `#17191f` | Interactive triggers, inputs, swatches, modals |
+| `--surface-active` | `#222630` | Tactile hover / pressed control surface |
+| `--border-line` | `#2d323e` | Single `1px` architectural divider |
+| `--border-strong` | `#4a5264` | Input borders, active borders, touch controls |
+| `--ink-porcelain` | `#f4f4f2` | Primary titles, speed/gear telemetry (>= 16:1 on Obsidian) |
+| `--ink-titanium` | `#a7abb3` | Secondary specs & metadata (>= 7.5:1 on Obsidian) |
+| `--accent-vermilion` | `#ff4938` | Primary CTA, dock accent rule, active tab underline, redline & records |
+| `--accent-cyan` | `#55dfff` | Focus-visible ring, EV/boost/ghost telemetry, checkpoint gates, gamepad pill |
+| `--signal-green` | `#2ee59d` | Positive delta splits, Ready badges, green RPM band |
+| `--signal-amber` | `#ffb020` | Mid RPM shift band, drift score & rally warnings |
 
 ## 3. Typography
 
-Self-hosted Latin WOFF2 files in `public/fonts/`:
-- **`Chakra Petch` (600, 700):** Car headlines, dock tabs, button labels, speed and gear readouts.
-- **`JetBrains Mono` (500, 700):** Race number plates, lap timers, room codes, tabular telemetry specs.
-- Minimum UI text size: `12px` across every viewport (`1440×900`, `1280×800`, `768×1024`, `390×844`, `360×800`).
+Self-hosted SIL OFL-1.1 WOFF2 typefaces bundled in `public/fonts/`:
+- **`Barlow Condensed` (600, 700):** Editorial car/circuit headlines, speed and gear readouts, section titles, primary CTAs.
+- **`Space Grotesk` (500, 700):** Navigation tabs, settings labels, mode descriptions, readable UI copy.
+- **`JetBrains Mono` (500, 700):** Tabular lap timers, checkpoint splits, PI ratings, race numbers, room codes.
+- Adjustable UI scale via `--ui-scale` (`0.92`, `1.0`, `1.14`) in Accessibility settings; minimum meaningful text `12px` across all viewports (`1440×900`, `1280×800`, `768×1024`, `390×844`, `360×800`).
 
-## 4. Layout & HUD Architecture
+## 4. Architecture & Accessibility
 
-- **Top Telemetry Rail (`#topbar`):** Brand mark, inline editable **Driver License** (`#04` race number + custom callsign painted live onto the 3D rear plate), Wristband rank, live Xbox/DualSense controller badge, Radio, Sound, and Options.
-- **Open Stage Hero (`#stage-hero`):** Borderless uppercase car headline and live telemetry line floating cleanly over the sunlit 3D scene.
-- **Bottom Paddock Dock (`#menu`):** Equal `24px` margins, horizontal underline tabs (`Drive`, `Circuits`, `Garage`, `Online`), primary `Drive Now` trigger, and horizontal hairline-divided pit-wall columns below.
-- **In-Race HUD:** Zero off-track warnings or penalties; custom `#Num Name` driver tag top-left, live timing + Skill Chain + pit-wall `TAKEDOWN` toast top-center, GPU-composited Cinema Letterbox bars (`26px`) during Countdown and Slow-Mo, **rotating player-up GPS radar** bottom-left, 16-LED RPM + live `DRIFT` angle tag + `[F] REFLEX` Slow-Mo bar + booster-specific gauge bottom-right, and analog touch steer pad on touch screens.
+- **Main Menu & Dock:** Top rail (Brand, validated Driver License `#num` + `name`, Level/Credits/Wristband badge, 1-click Free Roam, Radio, Sound, Photo Mode, Settings) + Bottom Pit-Wall Dock (`Play`, `Career`, `Garage`, `Maps`, `Online`, `Profile`) + Primary Launch CTA.
+- **Interactive 3D Garage:** Live 360° orbit + automatic detail camera focus, preview-before-apply with live stat delta bars (`Speed`, `Accel`, `Grip`, `Off-Road`, `Braking`, `PI`), Apply/Revert controls, and 3 named saved build slots (`A / B / C`).
+- **Minimal Racing HUD:** Corner-anchored telemetry keeping >75% of the central road clear, plus optional reduced motion, camera shake slider, HUD toggles, color-independent shape/text indicators, remappable bindings, mobile multi-mode touch controls with safe-area insets, and W3C Gamepad menu navigation.

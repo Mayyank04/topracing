@@ -757,18 +757,19 @@ plateTex.colorSpace = T.SRGBColorSpace;
 
 export function setDriverPlate(num = "04", name = "DRIVER") {
   const ctx = plateCanvas.getContext("2d");
-  ctx.fillStyle = "#f4f1ea";
+  ctx.fillStyle = "#f4f4f2";
   ctx.fillRect(0, 0, 256, 64);
-  ctx.fillStyle = "#ff8c1a";
+  ctx.fillStyle = "#ff4938";
   ctx.fillRect(0, 0, 62, 64);
-  ctx.strokeStyle = "#11151d";
+  ctx.strokeStyle = "#101114";
   ctx.lineWidth = 4;
   ctx.strokeRect(2, 2, 252, 60);
-  ctx.fillStyle = "#0b0e13";
+  ctx.fillStyle = "#f4f4f2";
   ctx.font = "700 32px monospace";
   ctx.textAlign = "center";
   ctx.textBaseline = "middle";
   ctx.fillText(String(num || "04").slice(0, 2), 31, 34);
+  ctx.fillStyle = "#101114";
   ctx.font = "700 26px sans-serif";
   ctx.fillText(String(name || "DRIVER").toUpperCase().slice(0, 12), 158, 34);
   plateTex.needsUpdate = true;

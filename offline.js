@@ -8,8 +8,10 @@ const toDataUrl = (mime, content) =>
 // Inline self-hosted WOFF2 fonts inside style.css
 let css = readText("public/style.css");
 for (const fontName of [
-  "chakra-petch-600.woff2",
-  "chakra-petch-700.woff2",
+  "barlow-condensed-600.woff2",
+  "barlow-condensed-700.woff2",
+  "space-grotesk-500.woff2",
+  "space-grotesk-700.woff2",
   "jetbrains-mono-500.woff2",
   "jetbrains-mono-700.woff2",
 ]) {
