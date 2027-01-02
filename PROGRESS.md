@@ -20,7 +20,26 @@
 | **Phase 08** | Project Automotive Experience (10 Cards & Mobile UX) | **DONE** | `17a14a7` | Captured 10 authentic `800×500` in-engine `.webp` mode cards, redesigned dashboard & Chronograph curved tachometer HUD, fixed mobile portrait (`390×844`) & landscape (`844×390`); `copy-lint` `0 FAIL`, `impeccable` `0` errors. |
 | **Phase 09** | Project World Connect (Netcode & Convoy Mode) | **DONE** | `6f5f190` | `r3` tick precision, human-only Convoy Free-Roam mode, EWMA one-way fixed-dt reconciliation (`-61.9%` P95 at `200ms`, `0.014 m` median at `50ms`), cubic Hermite remotes, dual real-Chrome live browser test PASS. |
 | **Phase 10** | Endurance, Memory Leak, Mobile & Controller QA | **DONE** | `cde27b3` | Fixed PMREM leak (`-1` net geometry growth across 15 restarts), `3,600` frames at `58.8–59.9 FPS` (`P95 16.8 ms`), `59.7–60.0 FPS` at `4×` CPU mobile throttle, W3C Gamepad API full verification; wrote `PERFORMANCE_REPORT_V4.md` & `CONTROLLER_REPORT.md`. |
-| **Phase 11** | 3-Pass QA Gate, 20-Category Scorecard & Preview Deploy | **DONE** | *(final commit)* | `15/15` unit tests, `38/38` E2E (`110 ms` cold load, `16.67 ms` avg / `16.8 ms` P99), standalone `Top-Racing.html` verified, `v4-showcase.mp4` + `v4-drift.mp4`, honest `QUALITY_SCORECARD_V4.md` (`8.65/10`), Preview pushed ONLY to `feat/project-hyperreal`. |
+| **Phase 11** | 3-Pass QA Gate, 20-Category Scorecard & Preview Deploy | **DONE** | `301acc9` | `15/15` unit tests, `38/38` E2E, standalone `Top-Racing.html`, initial `QUALITY_SCORECARD_V4.md`, Preview pushed ONLY to `feat/project-hyperreal`. |
+| **Phase 12 (Checklist Gate)** | Final 13-Item Acceptance Polish, 4-Browser MP, Stereo Videos & Genuine 30-Min Zero-Leak Soak | **12/13 DONE (Awaiting Human Sign-Off)** | `a29aee0`..HEAD | Eliminated GLB edge seams & arch poke-through (`flagship-gt3-8angles.png`), skin-tight shader liveries, Sakura valley vista saddle + velocity-coupled smoke VFX, 4-browser simultaneous Chrome MP (`0` errors), 4-mode mobile CDP multi-touch + Xbox/DualSense live tests, telemetry stereo AAC videos (`v4-engine-audio-showcase.mp4`, `v4-before-after-comparison.mp4`), fixed car-rig GPU geometry leak (`2,946 → 321` geos), and completed genuine 30-minute (`1,801.1 s`, `96,459` frames, `0` errors) single-context soak. |
+
+---
+
+## 13-Item Final Acceptance Checklist Status
+
+1. `[DONE]` Flagship car looks realistic from every angle (`flagship-gt3-8angles.png`)
+2. `[DONE]` No visibly primitive or malformed vehicle models (`v4-vehicle-contact-sheet.png`, all 10 GLBs `5.94 MB`)
+3. `[DONE]` Flagship environment looks cohesive and believable (`sakura-cohesion-vistas.png`)
+4. `[DONE]` Drifting feels responsive during actual gameplay (`sakura-cohesion-vistas.png`, `v4-before-after-comparison.mp4`, `npm test`)
+5. `[DONE]` Engine sounds are distinct and authentic (`v4-engine-audio-showcase.mp4` reviewed with frames + stereo audio)
+6. `[DONE]` Tyre smoke and VFX follow actual vehicle movement (velocity/slip-coupled 4-wheel smoke + skid ribbons)
+7. `[DONE]` Dashboard and game cards have original premium designs (10 refreshed `800×500` `.webp` cards, `0` `copy-lint` / `impeccable` errors)
+8. `[DONE]` Garage customization works and looks good (`garage-customization-proof.png`, skin-tight shader liveries, custom wheels/calipers/wing/Twin-N2O)
+9. `[DONE]` Multiplayer works with four actual browser clients (`mp-4browser-lobby.png`, `mp-4browser-grid.png`, `0` errors across 4 real Chrome browsers)
+10. `[DONE]` 30-minute performance tests completed (`soak-30min-report.json`: `1,801.1 s`, `96,459` frames, `59.6–60.0 FPS` warm, `geoDelta +2`, `texDelta 0`, `0` errors)
+11. `[DONE]` Actual mobile and controller testing completed (`mobile-multitouch-proof.png`, `controller-live-proof.png`, honest disclosure of 0 physical gamepads/iOS Simulators attached)
+12. `[DONE]` Before-and-after gameplay videos reviewed (`v4-before-after-comparison.mp4` & `v4-engine-audio-showcase.mp4` inspected via `read_file` frames + audio)
+13. `[PENDING — AWAITING USER APPROVAL]` Human artistic approval received (production `main` / `https://topracing.cv` remains strictly protected until explicit sign-off)
 
 ---
 

@@ -2421,22 +2421,36 @@ function buildLighthouseLandmark(basePos) {
   return g;
 }
 
+function disposeNodeResources(obj) {
+  if (obj.userData?.sharedTemplate) return;
+  if (
+    obj.geometry &&
+    !obj.geometry.userData?.sharedCachedGeo &&
+    !sharedStaticGeos.has(obj.geometry) &&
+    obj.geometry !== sharedArrowGeo
+  ) {
+    obj.geometry.dispose?.();
+  }
+  if (obj.material) {
+    const mats = Array.isArray(obj.material) ? obj.material : [obj.material];
+    for (const m of mats) {
+      if (m && !m.userData?.sharedCachedMat) m.dispose?.();
+    }
+  }
+}
+
+function disposeChildren(holder) {
+  if (!holder) return;
+  for (const child of [...holder.children]) {
+    child.traverse(disposeNodeResources);
+  }
+  holder.clear();
+}
+
 function disposeGroup(group) {
   if (!group) return;
   scene.remove(group);
-  group.traverse((obj) => {
-    if (obj.userData?.sharedTemplate) return;
-    if (obj.geometry && !sharedStaticGeos.has(obj.geometry) && obj.geometry !== sharedArrowGeo) {
-      obj.geometry.dispose?.();
-    }
-    if (obj.material) {
-      if (Array.isArray(obj.material)) {
-        for (const m of obj.material) m.dispose?.();
-      } else {
-        obj.material.dispose?.();
-      }
-    }
-  });
+  group.traverse(disposeNodeResources);
 }
 
 export function setTrack(trackId = "nurburgring") {
@@ -3795,6 +3809,7 @@ function getContouredTyreGeometry(outerR = 0.338, width = 0.265) {
   ];
   const geo = new T.LatheGeometry(pts, 28);
   geo.rotateZ(Math.PI / 2);
+  geo.userData.sharedCachedGeo = true;
   tyreGeoCache.set(key, geo);
   return geo;
 }
@@ -3805,11 +3820,13 @@ const sharedTireMat = new T.MeshStandardMaterial({
   roughness: 0.82,
   metalness: 0.04,
 });
+sharedTireMat.userData.sharedCachedMat = true;
 const sharedSuspArmMat = new T.MeshStandardMaterial({
   color: 0x2a303a,
   roughness: 0.45,
   metalness: 0.72,
 });
+sharedSuspArmMat.userData.sharedCachedMat = true;
 
 // 5 REAL DISTINCT GEOMETRIC 3D WHEEL DESIGNS + Rounded Tyres + Rotating Discs + Stationary Calipers + Wishbones
 function buildWheelAssembly(rimHex, caliperHex, wheelStyle, isLeft, sharedDiscMat, outerR = 0.338) {
@@ -4264,7 +4281,7 @@ function buildCarRig(cfgRaw, isPlayerSlot = false) {
   const tailLensMats = [];
 
   function mountBodyMesh() {
-    bodyHolder.clear();
+    disposeChildren(bodyHolder);
     paintMats.length = 0;
     headLensMats.length = 0;
     tailLensMats.length = 0;
@@ -4610,7 +4627,7 @@ function buildTrafficRig() {
   root.add(shadowDecal);
 
   function mountMesh() {
-    bodyHolder.clear();
+    disposeChildren(bodyHolder);
     if (trafficSedanTemplate) {
       bodyHolder.add(trafficSedanTemplate.clone(true));
     } else {
@@ -4646,7 +4663,7 @@ function ensureVehicle(slotId, cfgRaw, isPlayerSlot = false) {
   const key = `${encodeCarConfig(cfg)}:${isPlayerSlot ? 1 : 0}`;
   const entry = slotPool[slotId];
   if (entry.rig && entry.cfgKey === key) return entry.rig;
-  if (entry.rig) scene.remove(entry.rig.root);
+  if (entry.rig) disposeGroup(entry.rig.root);
   const rig = buildCarRig(cfg, isPlayerSlot);
   scene.add(rig.root);
   entry.rig = rig;
@@ -4726,12 +4743,18 @@ function normalizeForgeCarGlb(root, targetLen = 4.46, yLift = 0.04, maxColorDim 
     root.position.set(-ctr.x, -box2.min.y + yLift, -ctr.z);
   }
   root.traverse((n) => {
-    if (!n.isMesh || !n.material) return;
-    const m = n.material;
-    if (m.map) m.map = downsampleTexture(m.map, maxColorDim, true);
-    if (m.normalMap) m.normalMap = downsampleTexture(m.normalMap, maxAuxDim, false);
-    if (m.roughnessMap) m.roughnessMap = downsampleTexture(m.roughnessMap, maxAuxDim, false);
-    if (m.metalnessMap) m.metalnessMap = downsampleTexture(m.metalnessMap, maxAuxDim, false);
+    if (!n.isMesh) return;
+    if (n.geometry) n.geometry.userData.sharedCachedGeo = true;
+    if (!n.material) return;
+    const mats = Array.isArray(n.material) ? n.material : [n.material];
+    for (const m of mats) {
+      if (!m) continue;
+      m.userData = { ...(m.userData || {}), sharedCachedMat: true };
+      if (m.map) m.map = downsampleTexture(m.map, maxColorDim, true);
+      if (m.normalMap) m.normalMap = downsampleTexture(m.normalMap, maxAuxDim, false);
+      if (m.roughnessMap) m.roughnessMap = downsampleTexture(m.roughnessMap, maxAuxDim, false);
+      if (m.metalnessMap) m.metalnessMap = downsampleTexture(m.metalnessMap, maxAuxDim, false);
+    }
   });
   holder.add(root);
   return holder;

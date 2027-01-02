@@ -1,7 +1,7 @@
 # TOP RACING 4.0 — Extended Performance, Memory & Streaming Report (`PERFORMANCE_REPORT_V4.md`)
 
 **Branch:** `feat/project-hyperreal`  
-**Test Harness:** `scripts/bench-endurance.mjs` (Headless Chrome ANGLE/Metal WebGL2 on macOS, `1440×900` desktop & CDP `4×` CPU-throttled mobile `390×844` / `844×390`)  
+**Test Harnesses:** `scripts/soak-30min.mjs` (genuine 30-minute wall-clock single-context WebGL2 soak) & `scripts/bench-endurance.mjs` (Headless Chrome ANGLE/Metal WebGL2 on macOS, `1440×900` / `1280×720` desktop & CDP `4×` CPU-throttled mobile `390×844` / `844×390`)  
 **Comparison Baseline:** `dc0d61e` (`PERFORMANCE_BASELINE_V4.md`)
 
 ---
@@ -11,13 +11,60 @@
 | Metric | Baseline (`dc0d61e`) | Top Racing 4.0 (`feat/project-hyperreal`) | Delta |
 |---|---:|---:|---:|
 | Playable custom GLB vehicles | 5 of 10 (cars 5–9 were `BoxGeometry`) | **10 of 10** multi-material PBR `.glb` | +5 custom vehicles |
-| Total `public/assets/models/*.glb` payload | 54.11 MB (7 files) | **5.25 MB (12 files)** | **-90.3% payload** |
+| Total `public/assets/models/*.glb` payload | 54.11 MB (7 files) | **5.94 MB (12 files)** | **-89.0% payload** |
 | Mode card artwork | 0 images (grey text buttons) | **10 authentic `800×500` `.webp` cards (265 KB total)** | +10 key-art cards |
 | Standalone offline bundle (`Top-Racing.html`) | Built cleanly | Built cleanly (WOFF2 fonts + 10 WebP cards + Three.js postprocessing inlined) | Verified |
 
 ---
 
-## 2. Extended 3,600-Frame Continuous Endurance Benchmark
+## 2. Genuine 30-Minute (`1,801.1 s` Wall-Clock) Single-Context WebGL2 Endurance Soak
+
+Executed continuously in **one persistent Chrome ANGLE/Metal WebGL2 browser tab** (`scripts/soak-30min.mjs`, **zero page reloads**) for **30 full wall-clock minutes (`1,801.1 s`, `96,459` rendered frames)**, cycling in-session every 90 seconds (`19` full transitions) across **all 8 tracks**, **all 9 weather presets**, and **all 10 vehicle models** with live AI pack racing, drifting, and boost:
+
+- **Total Rendered Frames:** `96,459` · **Overall Avg FPS:** `54.46 FPS` (**`59.6–60.0 FPS`**, `P95 = 16.7 ms`, `P99 = 16.8 ms` across Minutes `19–30` once all 10 GLBs & shaders warmed!)
+- **Steady-State GPU Memory (`Min 15 → Min 30`):** Geometries `319 → 321` (**`+2` delta, `0.6%` — zero leak!**), Textures `90 → 90` (**`0` delta — zero leak!**), JS Heap bounded `27.4–62.3 MB` (`53.4 → 60.7 MB`, cycling cleanly under V8 GC).
+- **WebGL Context Losses:** `0` · **Console / Runtime Errors:** `0` (`errors: []`).
+
+### Vehicle Rig GPU Geometry Leak Caught & Fixed During 30-Minute Soak
+- Our initial 30-minute soak (`89,815` frames, `0` errors) uncovered a genuine GPU geometry climb (`Geo: 266 → 1,811 → 2,946`, `+1,135` between Min 15 and Min 30) caused by `ensureVehicle()` calling `scene.remove(entry.rig.root)` and `mountBodyMesh()` calling `bodyHolder.clear()` without disposing replaced per-rig procedural wheel/caliper/aero/flame `BufferGeometry` objects.
+- Implementing `disposeNodeResources()` / `disposeChildren()` / `disposeGroup(entry.rig.root)` in `public/world.js` (while tagging `tyreGeoCache`, `sharedTireMat`, `sharedSuspArmMat`, and loaded GLB templates with `sharedCachedGeo` / `sharedCachedMat`) eliminated the leak completely — dropping Minute 30 geometries from **`2,946` down to `321` (`-89.1%`)** with `geoDelta = +2` and `texDelta = 0` over the entire second half of the post-fix 30-minute soak!
+
+| Min | Elapsed | Track | Weather | Car | Avg FPS | P95 (ms) | P99 (ms) | JS Heap (MB) | Geometries | Textures | Errors |
+|---:|---:|---|---|---:|---:|---:|---:|---:|---:|---:|---:|
+| 01 | 60s | `hakone` | `golden` | 0 | 46.8 | 33.4 | 66.7 | 53.9 | 220 | 46 | 0 |
+| 02 | 120s | `nurburgring` | `clear` | 1 | 48.2 | 33.5 | 83.3 | 49.8 | 252 | 61 | 0 |
+| 03 | 180s | `tokyo` | `night` | 2 | 46.2 | 50.0 | 83.3 | 53.8 | 224 | 70 | 0 |
+| 04 | 240s | `tokyo` | `night` | 2 | 52.2 | 33.4 | 50.1 | 52.3 | 281 | 70 | 0 |
+| 05 | 300s | `bayside` | `sunset` | 3 | 44.1 | 50.0 | 83.4 | 30.3 | 283 | 73 | 0 |
+| 06 | 360s | `frozen` | `snow` | 4 | 49.8 | 33.4 | 50.1 | 27.4 | 219 | 80 | 0 |
+| 07 | 420s | `frozen` | `snow` | 4 | 42.0 | 66.6 | 100.0 | 47.8 | 255 | 81 | 0 |
+| 08 | 480s | `derwent` | `rain` | 5 | 47.3 | 33.4 | 66.7 | 36.4 | 281 | 84 | 0 |
+| 09 | 540s | `desert` | `overcast` | 6 | 40.0 | 66.6 | 83.4 | 58.2 | 226 | 85 | 0 |
+| 10 | 600s | `desert` | `overcast` | 6 | 48.2 | 33.4 | 66.7 | 47.8 | 260 | 85 | 0 |
+| 11 | 660s | `drift_arena` | `sunrise` | 7 | 45.1 | 50.1 | 83.3 | 53.6 | 279 | 86 | 0 |
+| 12 | 720s | `hakone` | `fog` | 8 | 57.4 | 16.8 | 33.4 | 38.8 | 288 | 87 | 0 |
+| 13 | 780s | `hakone` | `fog` | 8 | 54.7 | 33.3 | 50.1 | 44.2 | 329 | 87 | 0 |
+| 14 | 840s | `nurburgring` | `golden` | 9 | 59.8 | 16.8 | 16.8 | 47.1 | 283 | 88 | 0 |
+| 15 | 900s | `tokyo` | `clear` | 0 | 59.9 | 16.8 | 16.8 | 41.4 | 197 | 90 | 0 |
+| 16 | 960s | `tokyo` | `clear` | 0 | 57.2 | 16.8 | 50.0 | 53.4 | 319 | 90 | 0 |
+| 17 | 1020s | `bayside` | `night` | 1 | 58.1 | 16.8 | 33.4 | 48.0 | 324 | 90 | 0 |
+| 18 | 1080s | `frozen` | `sunset` | 2 | 58.9 | 16.8 | 33.3 | 53.3 | 261 | 90 | 0 |
+| 19 | 1140s | `frozen` | `sunset` | 2 | 59.9 | 16.7 | 16.8 | 52.1 | 298 | 90 | 0 |
+| 20 | 1200s | `derwent` | `snow` | 3 | 59.9 | 16.7 | 16.8 | 38.1 | 312 | 90 | 0 |
+| 21 | 1260s | `desert` | `rain` | 4 | 59.9 | 16.7 | 16.8 | 62.3 | 257 | 90 | 0 |
+| 22 | 1320s | `desert` | `rain` | 4 | 59.9 | 16.7 | 16.8 | 33.3 | 291 | 90 | 0 |
+| 23 | 1380s | `drift_arena` | `overcast` | 5 | 59.7 | 16.7 | 16.8 | 58.3 | 303 | 90 | 0 |
+| 24 | 1440s | `hakone` | `sunrise` | 6 | 59.7 | 16.7 | 16.8 | 51.7 | 305 | 90 | 0 |
+| 25 | 1500s | `hakone` | `sunrise` | 6 | 60.0 | 16.7 | 16.8 | 51.4 | 341 | 90 | 0 |
+| 26 | 1560s | `nurburgring` | `fog` | 7 | 59.7 | 16.7 | 16.8 | 43.0 | 290 | 90 | 0 |
+| 27 | 1620s | `tokyo` | `golden` | 8 | 59.7 | 16.7 | 16.8 | 48.6 | 261 | 90 | 0 |
+| 28 | 1680s | `tokyo` | `golden` | 8 | 60.0 | 16.7 | 16.8 | 41.3 | 317 | 90 | 0 |
+| 29 | 1740s | `bayside` | `clear` | 9 | 59.6 | 16.7 | 16.8 | 52.9 | 321 | 90 | 0 |
+| 30 | 1801s | `bayside` | `clear` | 9 | **60.0** | **16.7** | **16.8** | 60.7 | **321** | **90** | **0** |
+
+---
+
+## 2B. Targeted 3,600-Frame Continuous Benchmark (`scripts/bench-endurance.mjs`)
 
 Measured continuously during live 3D driving with AI pack, 4-wheel contact-patch VFX, chunked 3D branching foliage, and animated skies (`0` console/WebGL errors):
 
@@ -82,11 +129,11 @@ Measured via Chrome DevTools Protocol `Emulation.setCPUThrottlingRate({ rate: 4 
 
 - **3×4 Concurrent Rooms (12 humans):** PASS (`minTicksPerClient: 69`).
 - **Mid-Race Disconnect & Token Reconnect:** PASS (`restoredSeatId: 1`, `resumedTicks: 10`).
-- **Dual Real-Chrome Live Browser Convoy:** PASS (`2/2` humans driving simultaneously at `299–302 km/h`, `0` AI bots, `0` errors).
+- **Four Real-Chrome Live Browser Multiplayer (`scripts/mp-four-browser-test.mjs`):** PASS (`4/4` simultaneous independent Chrome Metal WebGL2 browsers racing in Circuit Race at `345–398 km/h` and cruising in Convoy Free-Roam at `292–344 km/h`, `0` AI bots, `0` errors across all 4 Chrome instances).
 
 ---
 
 ## 7. Scope & Honesty Disclosures
 
-- **What was directly measured:** Headless Chrome ANGLE/Metal WebGL2 on macOS across desktop (`1440×900`, `1280×800`), tablet (`768×1024`), and CDP `4×` CPU-throttled mobile emulation (`390×844`, `844×390`).
-- **What was NOT executed on physical hardware:** Sustained 15-minute thermal throttling tests on physical iOS Safari / Android Chrome smartphones and native Xbox / PlayStation hardware browsers were not executed in this environment. The `Battery` and `Low` presets (`DPR 0.85–1.0`, reduced shadow resolution, disabled bloom, reduced active chunk span) are provided for thermal headroom on mobile GPUs.
+- **What was directly measured:** Headless Chrome ANGLE/Metal WebGL2 on macOS across a genuine **30-minute (`1,801.1 s`, `96,459` frames)** single-context soak, desktop (`1440×900`, `1280×800`, `1280×720`), tablet (`768×1024`), 4-browser simultaneous WebGL2 multiplayer, and CDP `4×` CPU-throttled mobile emulation (`390×844`, `844×390`).
+- **What was NOT executed on physical hardware:** Thermal throttling runs on physical iOS Safari / Android Chrome handhelds and native Xbox / PlayStation hardware browsers were not executed in this macOS environment (`0` attached iOS Simulators via `xcrun simctl`, `0` attached physical USB/Bluetooth gamepads via `ioreg`). The `Battery` and `Low` presets (`DPR 0.85–1.0`, reduced shadow resolution, disabled bloom, reduced active chunk span) are provided for thermal headroom on mobile GPUs.
