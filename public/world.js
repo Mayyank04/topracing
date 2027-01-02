@@ -46,9 +46,29 @@ let boosterPreviewUntil = 0;
 let showroomOrbitYaw = 0;
 let showroomOrbitPitch = 0;
 
+function detectAutoGraphicsQuality() {
+  const isMobile = /Mobi|Android|iPhone|iPad/i.test(navigator.userAgent || "") || innerWidth < 768;
+  const cores = navigator.hardwareConcurrency || 4;
+  const mem = navigator.deviceMemory || 8;
+  if (isMobile && (cores <= 4 || mem <= 4)) return "low";
+  if (isMobile) return "medium";
+  if (cores <= 4 || mem <= 4) return "medium";
+  return "high";
+}
+
 function getDprCap() {
-  const base = graphicsQuality === "ultra" ? 1.35 : graphicsQuality === "high" ? 1.15 : 1.0;
-  return Math.max(0.85, base * adaptiveDprScale);
+  const q = graphicsQuality === "auto" ? detectAutoGraphicsQuality() : graphicsQuality;
+  const base =
+    q === "battery"
+      ? 0.75
+      : q === "low" || q === "performance"
+        ? 0.85
+        : q === "medium"
+          ? 1.0
+          : q === "high"
+            ? 1.15
+            : 1.35;
+  return Math.max(0.7, base * adaptiveDprScale);
 }
 
 function resize() {
@@ -1468,9 +1488,21 @@ export function setBrakingLineVisible(visible) {
 }
 
 export function setGraphicsQuality(quality = "ultra") {
-  graphicsQuality =
-    quality === "performance" || quality === "high" ? quality : "ultra";
-  sunLight.castShadow = graphicsQuality !== "performance";
+  const mapOld = { performance: "low" };
+  const norm = mapOld[quality] || quality;
+  graphicsQuality = ["battery", "low", "medium", "high", "ultra", "auto"].includes(norm)
+    ? norm
+    : "ultra";
+  const eff = graphicsQuality === "auto" ? detectAutoGraphicsQuality() : graphicsQuality;
+  sunLight.castShadow = eff !== "battery" && eff !== "low";
+  const shMap = eff === "ultra" ? 1536 : eff === "high" ? 1024 : 512;
+  if (sunLight.shadow.mapSize.x !== shMap) {
+    sunLight.shadow.mapSize.set(shMap, shMap);
+    if (sunLight.shadow.map) {
+      sunLight.shadow.map.dispose();
+      sunLight.shadow.map = null;
+    }
+  }
   resize();
 }
 
@@ -2883,6 +2915,9 @@ export function setTrack(trackId = "nurburgring") {
   });
 
   applyLightingAndRoadSurface(track);
+  try {
+    renderer.compile(scene, cam);
+  } catch {}
 }
 
 // =========================================================================
@@ -3853,6 +3888,208 @@ let camInitialized = false;
 const scratchSunVec = new T.Vector3();
 const dirtDustColor = new T.Color(0x6e5945);
 
+// =========================================================================
+// 3D FIRST-PERSON COCKPIT RIG (540-DEG STEERING WHEEL, DIGITAL DASH, WIPER)
+// =========================================================================
+
+const cockpitGroup = new T.Group();
+cockpitGroup.visible = false;
+scene.add(cockpitGroup);
+
+const dashCanvas = document.createElement("canvas");
+dashCanvas.width = 256;
+dashCanvas.height = 96;
+const dashTex = new T.CanvasTexture(dashCanvas);
+dashTex.colorSpace = T.SRGBColorSpace;
+let lastDashDrawAt = 0;
+
+function updateCockpitDash(car, speedUnits) {
+  const now = performance.now();
+  if (now - lastDashDrawAt < 65) return;
+  lastDashDrawAt = now;
+  const ctx = dashCanvas.getContext("2d");
+  ctx.fillStyle = "#0b0d12";
+  ctx.fillRect(0, 0, 256, 96);
+  ctx.strokeStyle = "#2d323e";
+  ctx.lineWidth = 3;
+  ctx.strokeRect(2, 2, 252, 92);
+  // RPM shift bar across top
+  const rpm = Math.max(0, Math.min(1, car.rpm || 0.16));
+  const bars = Math.round(rpm * 14);
+  for (let i = 0; i < 14; i++) {
+    ctx.fillStyle =
+      i < bars
+        ? i >= 11
+          ? "#ff4938"
+          : i >= 7
+            ? "#ffb020"
+            : "#2ee59d"
+        : "#1e232e";
+    ctx.fillRect(12 + i * 16.6, 10, 13, 12);
+  }
+  const gearTxt = car.reversing || car.gear === -1 ? "R" : String(car.gear || 1);
+  ctx.fillStyle = "#ff4938";
+  ctx.font = "700 44px monospace";
+  ctx.textAlign = "center";
+  ctx.fillText(gearTxt, 56, 74);
+  const spd =
+    speedUnits === "mph"
+      ? Math.round(Math.abs(car.v || 0) * 2.23694)
+      : Math.round(Math.abs(car.v || 0) * 3.6);
+  ctx.fillStyle = "#f4f4f2";
+  ctx.font = "700 40px monospace";
+  ctx.textAlign = "right";
+  ctx.fillText(String(spd), 220, 74);
+  ctx.fillStyle = "#a7abb3";
+  ctx.font = "600 13px monospace";
+  ctx.fillText(speedUnits === "mph" ? "MPH" : "KM/H", 244, 86);
+  dashTex.needsUpdate = true;
+}
+
+const cockpitWheel = new T.Group();
+const cockpitWiper = new T.Group();
+(() => {
+  const carbon = new T.MeshStandardMaterial({ map: carbonWeaveTex, roughness: 0.38, metalness: 0.42 });
+  const alcantara = new T.MeshStandardMaterial({ color: 0x16181e, roughness: 0.92, metalness: 0.05 });
+  const metal = new T.MeshStandardMaterial({ color: 0x9aa3b2, roughness: 0.25, metalness: 0.85 });
+  const redAccent = new T.MeshBasicMaterial({ color: 0xff4938 });
+  const cyanAccent = new T.MeshBasicMaterial({ color: 0x55dfff });
+
+  // Dashboard cowl + digital telemetry screen
+  const cowl = new T.Mesh(new T.BoxGeometry(1.55, 0.24, 0.46), alcantara);
+  cowl.position.set(0, -0.34, -0.68);
+  cockpitGroup.add(cowl);
+  const screen = new T.Mesh(new T.PlaneGeometry(0.32, 0.12), new T.MeshBasicMaterial({ map: dashTex }));
+  screen.position.set(0, -0.19, -0.58);
+  screen.rotation.x = -0.18;
+  cockpitGroup.add(screen);
+
+  // Subtle left & right A-pillars + top rollbar framing the sightline
+  for (const s of [-1, 1]) {
+    const pillar = new T.Mesh(new T.BoxGeometry(0.055, 0.92, 0.08), alcantara);
+    pillar.position.set(s * 0.72, 0.12, -0.58);
+    pillar.rotation.z = s * 0.18;
+    cockpitGroup.add(pillar);
+  }
+  const topBar = new T.Mesh(new T.CylinderGeometry(0.022, 0.022, 1.48, 8), carbon);
+  topBar.rotation.z = Math.PI / 2;
+  topBar.position.set(0, 0.49, -0.52);
+  cockpitGroup.add(topBar);
+
+  // 540-degree GT3 Carbon Butterfly Steering Wheel
+  cockpitWheel.position.set(0, -0.25, -0.44);
+  cockpitWheel.rotation.x = -0.16;
+  const rimRing = new T.Mesh(new T.TorusGeometry(0.155, 0.017, 10, 28), alcantara);
+  cockpitWheel.add(rimRing);
+  const topStripe = new T.Mesh(new T.BoxGeometry(0.022, 0.036, 0.038), redAccent);
+  topStripe.position.set(0, 0.155, 0);
+  cockpitWheel.add(topStripe);
+  const plate = new T.Mesh(new T.BoxGeometry(0.24, 0.11, 0.022), carbon);
+  cockpitWheel.add(plate);
+  for (const bx of [-0.07, 0.07]) {
+    const btn = new T.Mesh(new T.CylinderGeometry(0.012, 0.012, 0.028, 8), bx < 0 ? redAccent : cyanAccent);
+    btn.rotation.x = Math.PI / 2;
+    btn.position.set(bx, 0.02, 0.008);
+    cockpitWheel.add(btn);
+  }
+  const hubBoss = new T.Mesh(new T.CylinderGeometry(0.034, 0.034, 0.04, 14), metal);
+  hubBoss.rotation.x = Math.PI / 2;
+  cockpitWheel.add(hubBoss);
+  cockpitGroup.add(cockpitWheel);
+
+  // Wet-weather windscreen wiper pivot at lower cowl
+  cockpitWiper.position.set(0.08, -0.23, -0.78);
+  const blade = new T.Mesh(new T.BoxGeometry(0.014, 0.56, 0.012), carbon);
+  blade.position.set(0, 0.28, 0);
+  cockpitWiper.add(blade);
+  cockpitWiper.visible = false;
+  cockpitGroup.add(cockpitWiper);
+})();
+
+// =========================================================================
+// TRANSLUCENT ELECTRIC CYAN GHOST CAR (PHASE 07 TIME-TRIAL / GHOST RACE)
+// =========================================================================
+
+const ghostCarGroup = new T.Group();
+ghostCarGroup.rotation.order = "YXZ";
+ghostCarGroup.visible = false;
+(() => {
+  const gMat = new T.MeshBasicMaterial({
+    color: 0x55dfff,
+    transparent: true,
+    opacity: 0.34,
+    depthWrite: false,
+  });
+  const gWire = new T.MeshBasicMaterial({
+    color: 0xa5f3fc,
+    wireframe: true,
+    transparent: true,
+    opacity: 0.55,
+    depthWrite: false,
+  });
+  const gBody = new T.Mesh(new T.BoxGeometry(1.9, 0.58, 4.35), gMat);
+  gBody.position.set(0, 0.56, 0);
+  const gCabin = new T.Mesh(new T.BoxGeometry(1.38, 0.42, 1.8), gMat);
+  gCabin.position.set(0, 0.98, 0.14);
+  const gBodyW = new T.Mesh(new T.BoxGeometry(1.92, 0.6, 4.38), gWire);
+  gBodyW.position.set(0, 0.56, 0);
+  ghostCarGroup.add(gBody, gCabin, gBodyW);
+})();
+scene.add(ghostCarGroup);
+
+// =========================================================================
+// SOLO PHOTO MODE (FREE CAM, FOV, EXPOSURE, ROLL, SYNCHRONOUS PNG EXPORT)
+// =========================================================================
+
+const photoState = {
+  active: false,
+  yaw: 0.72,
+  pitch: 0.18,
+  dist: 5.6,
+  panX: 0,
+  panY: 0.65,
+  fov: 42,
+  roll: 0,
+  exposure: 1.04,
+  baseExposure: 1.04,
+};
+
+export function setPhotoMode(active, patch = {}) {
+  const wasActive = photoState.active;
+  photoState.active = !!active;
+  if (photoState.active && !wasActive) {
+    photoState.baseExposure = renderer.toneMappingExposure;
+  }
+  Object.assign(photoState, patch);
+  if (photoState.active) {
+    renderer.toneMappingExposure = Math.max(0.5, Math.min(1.8, Number(photoState.exposure) || 1.04));
+  } else if (wasActive) {
+    renderer.toneMappingExposure = photoState.baseExposure || 1.04;
+  }
+}
+
+export function getPhotoState() {
+  return { ...photoState };
+}
+
+export function capturePhotoPng(filename = "top-racing-photo.png") {
+  return new Promise((resolve) => {
+    renderer.render(scene, cam);
+    renderer.domElement.toBlob((blob) => {
+      if (!blob) return resolve(false);
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement("a");
+      a.href = url;
+      a.download = filename;
+      document.body.appendChild(a);
+      a.click();
+      a.remove();
+      setTimeout(() => URL.revokeObjectURL(url), 1500);
+      resolve(true);
+    }, "image/png");
+  });
+}
+
 export function draw(
   cars,
   myId,
@@ -3896,7 +4133,25 @@ export function draw(
     const cClock = cine && typeof cine.clock === "number" ? cine.clock : 10;
     for (let i = 0; i < 5; i++) {
       const mat = startLightMeshes[i].material;
-      if (menu) {
+      cockpitGroup.visible = false;
+
+  if (photoState.active) {
+    // Free Solo Photo Mode Camera (Orbit, Elevation, Pan, FOV, Roll, Live Exposure!)
+    const baseYaw = yaw(player.d);
+    const ang = baseYaw + photoState.yaw;
+    const look = pointOnGround(player.d, player.x + photoState.panX, photoState.panY);
+    const horiz = Math.cos(photoState.pitch) * photoState.dist;
+    const vert = Math.sin(photoState.pitch) * photoState.dist;
+    cam.position.set(
+      look.x + Math.sin(ang) * horiz,
+      look.y + Math.max(0.25, vert + 0.55),
+      look.z - Math.cos(ang) * horiz,
+    );
+    cam.lookAt(look);
+    if (photoState.roll) cam.rotateZ((photoState.roll * Math.PI) / 180);
+    cam.fov = Math.max(22, Math.min(88, photoState.fov || 42));
+    renderer.toneMappingExposure = Math.max(0.5, Math.min(1.8, photoState.exposure || 1.04));
+  } else if (menu) {
         mat.color.setHex(0xff3b30);
       } else if (cClock < 0) {
         const lit = cClock > -3.0 + i * 0.55;
@@ -4122,8 +4377,28 @@ export function draw(
       weather: weatherMode,
     };
   }
+  const reducedMotion = !!cine?.reducedMotion;
+  const shakeScale = reducedMotion ? 0 : typeof cine?.cameraShake === "number" ? cine.cameraShake : 0.75;
+  const streaksOn = !reducedMotion && cine?.speedStreaks !== false;
+
+  // Update optional translucent Ghost Car for Time Trial / Ghost Race!
+  const gs = !menu && cine?.ghostSample ? cine.ghostSample : null;
+  ghostCarGroup.visible = !!gs;
+  if (gs) {
+    const gPos = pointOnGround(gs.d, gs.x, 0);
+    const gPitch = Math.atan2(elevAt(gs.d + 1.5) - elevAt(gs.d - 1.5), 3.0);
+    const gYaw = yaw(gs.d) + (gs.yawOffset || 0);
+    ghostCarGroup.position.copy(gPos);
+    ghostCarGroup.rotation.set(gPitch, -gYaw, -bankAt(gs.d), "YXZ");
+  }
+
   stepWeather(vfxDt, playerPos, track.season);
-  stepAeroAndRing(vfxDt, player, menu, time);
+  if (streaksOn) {
+    stepAeroAndRing(vfxDt, player, menu, time);
+  } else {
+    aeroMesh.visible = false;
+    boostRingMesh.visible = false;
+  }
 
   // Quantized 1m shadow target snapping eliminates shadow shimmer at high speed!
   const snapX = Math.round(playerPos.x);
@@ -4139,7 +4414,25 @@ export function draw(
   headSpot.target.position.copy(pointOnGround(player.d + 26, player.x, 0.1));
   headSpot.target.updateMatrixWorld();
 
-  if (menu) {
+  cockpitGroup.visible = false;
+
+  if (photoState.active) {
+    // Free Solo Photo Mode Camera (Orbit, Elevation, Pan, FOV, Roll, Live Exposure!)
+    const baseYaw = yaw(player.d);
+    const ang = baseYaw + photoState.yaw;
+    const look = pointOnGround(player.d, player.x + photoState.panX, photoState.panY);
+    const horiz = Math.cos(photoState.pitch) * photoState.dist;
+    const vert = Math.sin(photoState.pitch) * photoState.dist;
+    cam.position.set(
+      look.x + Math.sin(ang) * horiz,
+      look.y + Math.max(0.25, vert + 0.55),
+      look.z - Math.cos(ang) * horiz,
+    );
+    cam.lookAt(look);
+    if (photoState.roll) cam.rotateZ((photoState.roll * Math.PI) / 180);
+    cam.fov = Math.max(22, Math.min(88, photoState.fov || 42));
+    renderer.toneMappingExposure = Math.max(0.5, Math.min(1.8, photoState.exposure || 1.04));
+  } else if (menu) {
     const narrow = cam.aspect < 1.0;
     const baseYaw = yaw(player.d);
     let desiredPos, desiredLook, desiredFov = 42;
@@ -4191,8 +4484,8 @@ export function draw(
     const roadBank = bankAt(player.d);
     const cClock = cine && typeof cine.clock === "number" ? cine.clock : 10;
 
-    if (cClock < 0) {
-      // Dramatic Forza-style 3-2-1-GO Grid Intro Sweep!
+    if (cClock < 0 && cameraMode !== "replay") {
+      // Dramatic 3-2-1-GO Grid Intro Sweep!
       const tProg = Math.max(0, Math.min(1, (cClock + 3) / 3));
       const ease = tProg * tProg * (3 - 2 * tProg);
       const baseYaw = yaw(player.d);
@@ -4200,34 +4493,77 @@ export function draw(
       const dist = 4.6 + 0.85 * ease;
       const hCam = 1.15 + 0.67 * ease;
       cam.position.copy(
-        point(player.d, player.x, 0).add(V(Math.sin(sweepAng) * dist, hCam, -Math.cos(sweepAng) * dist)),
+        pointOnGround(player.d, player.x, 0).add(V(Math.sin(sweepAng) * dist, hCam, -Math.cos(sweepAng) * dist)),
       );
-      cam.lookAt(point(player.d + 1.5 + 9.5 * ease, player.x * 0.9, 0.72 + 0.24 * ease));
-      cam.fov = 46 + 8 * ease;
-    } else if (player.time > 0) {
+      cam.lookAt(pointOnGround(player.d + 1.5 + 9.5 * ease, player.x * 0.9, 0.72 + 0.24 * ease));
+      cam.fov = 46 + (reducedMotion ? 0 : 8 * ease);
+    } else if (player.time > 0 && cameraMode !== "replay") {
       // Finish-Line Victory Trackside Flyby Camera!
       const baseYaw = yaw(player.d);
       const orbitA = baseYaw + Math.PI * 0.72 + Math.sin(time * 0.5) * 0.22;
       cam.position.copy(
-        point(player.d, player.x, 0).add(V(Math.sin(orbitA) * 6.4, 1.55, -Math.cos(orbitA) * 6.4)),
+        pointOnGround(player.d, player.x, 0).add(V(Math.sin(orbitA) * 6.4, 1.55, -Math.cos(orbitA) * 6.4)),
       );
-      cam.lookAt(point(player.d + 1.0, player.x, 0.72));
+      cam.lookAt(pointOnGround(player.d + 1.0, player.x, 0.72));
       cam.fov = 46;
+    } else if (cameraMode === "cinematic" || cameraMode === "replay") {
+      // Broadcast Trackside & Helicopter Dynamic Cuts!
+      const cutSlot = Math.floor(time / 4.2) % 3;
+      const baseYaw = yaw(player.d);
+      if (cutSlot === 0) {
+        // Low trackside apex broadcast camera ahead of player
+        const camD = Math.floor(player.d / 90) * 90 + 55;
+        const side = track.bend(camD) > 0 ? -1 : 1;
+        cam.position.copy(pointOnGround(camD, side * (track.roadHalf + 4.5), 2.1));
+        cam.lookAt(pointOnGround(player.d + 1.2, player.x, 0.8));
+        cam.fov = 38;
+      } else if (cutSlot === 1) {
+        // Sweeping helicopter chase camera
+        const heliAng = baseYaw + Math.PI * 0.82 + Math.sin(time * 0.6) * 0.25;
+        cam.position.copy(pointOnGround(player.d, player.x, 0).add(V(Math.sin(heliAng) * 14, 7.2, -Math.cos(heliAng) * 14)));
+        cam.lookAt(pointOnGround(player.d + 6, player.x, 0.8));
+        cam.fov = 44;
+      } else {
+        // Low dramatic front-quarter wheel-arch tracking cam
+        const qAng = baseYaw + 0.52;
+        cam.position.copy(pointOnGround(player.d, player.x, 0).add(V(Math.sin(qAng) * 4.6, 1.12, -Math.cos(qAng) * 4.6)));
+        cam.lookAt(pointOnGround(player.d, player.x, 0.65));
+        cam.fov = 48;
+      }
+    } else if (cameraMode === "cockpit") {
+      // First-Person Cockpit View with Live 540-deg Steering Wheel, Digital Dash & Wet Wiper!
+      const shake = (player.onCurb ? 0.014 : Math.max(0, Math.abs(player.v) - 55) * 0.00025) * shakeScale * Math.sin(time * 58);
+      cam.position.copy(pointOnGround(player.d + 0.12, player.x - 0.12 + shake * 0.35, 1.12 + shake));
+      cam.lookAt(pointOnGround(player.d + 36, player.x * 0.96 + (player.driftAngle || 0) * 8, 1.02 - (player.pitch || 0) * 4.2));
+      cam.rotateZ(-roadBank * 0.55 - (player.roll || 0) * 0.45);
+      cam.fov = 60 + (reducedMotion ? 0 : (Math.abs(player.v) / 105) * 8 + (player.boost ? 4.5 : 0));
+
+      // Lock 3D cockpit frame cleanly to camera transform & rotate 540-deg wheel!
+      cockpitGroup.visible = true;
+      cockpitGroup.position.copy(cam.position);
+      cockpitGroup.quaternion.copy(cam.quaternion);
+      cockpitWheel.rotation.z = -(player.steerAngle || 0) * 4.4 + (player.driftAngle || 0) * 1.1;
+      cockpitWiper.visible = isWet && !player.inTunnel;
+      if (cockpitWiper.visible) {
+        cockpitWiper.rotation.z = Math.sin(time * 4.6) * 0.95 - 0.15;
+      }
+      updateCockpitDash(player, cine?.units || "kmh");
     } else if (cameraMode === "bumper") {
-      const shake = 0.008 * Math.sin(time * 58);
-      cam.position.copy(point(player.d + 2.25, player.x, 0.56 + shake));
-      cam.lookAt(point(player.d + 36, player.x * 0.96, 0.54));
+      const shake = 0.008 * shakeScale * Math.sin(time * 58);
+      cam.position.copy(pointOnGround(player.d + 2.25, player.x, 0.56 + shake));
+      cam.lookAt(pointOnGround(player.d + 36, player.x * 0.96, 0.54));
       cam.rotateZ(-roadBank * 0.45);
-      cam.fov = 66 + (player.v / 100) * 12 + (player.boost ? 6.5 : 0);
+      cam.fov = 66 + (reducedMotion ? 0 : (Math.abs(player.v) / 100) * 12 + (player.boost ? 6.5 : 0));
     } else if (cameraMode === "hood") {
-      const shake = (player.onCurb ? 0.015 : Math.max(0, player.v - 60) * 0.0003) * Math.sin(time * 58);
-      cam.position.copy(point(player.d + 0.88, player.x + shake * 0.4, 1.0 + shake));
-      cam.lookAt(point(player.d + 32, player.x * 0.96, 0.84 - (player.pitch || 0) * 5));
+      const shake = (player.onCurb ? 0.015 : Math.max(0, Math.abs(player.v) - 60) * 0.0003) * shakeScale * Math.sin(time * 58);
+      cam.position.copy(pointOnGround(player.d + 0.88, player.x + shake * 0.4, 1.0 + shake));
+      cam.lookAt(pointOnGround(player.d + 32, player.x * 0.96, 0.84 - (player.pitch || 0) * 5));
       cam.rotateZ(-roadBank * 0.45);
-      cam.fov = 62 + (player.v / 100) * 11 + (player.boost ? 5.5 : 0);
+      cam.fov = 62 + (reducedMotion ? 0 : (Math.abs(player.v) / 100) * 11 + (player.boost ? 5.5 : 0));
     } else {
       const isFar = cameraMode === "far";
-      const tdCam = cine?.takedownCam || 0;
+      const isClose = cameraMode === "close";
+      const tdCam = reducedMotion ? 0 : cine?.takedownCam || 0;
       const tdDir = cine?.takedownDir || 1;
       camLatSmooth += ((player.dx || 0) * 0.072 - camLatSmooth) * Math.min(1, dt * 6.5);
       camDriftSmooth += (-(player.driftAngle || 0) * 1.55 - camDriftSmooth) * Math.min(1, dt * 6.0);
@@ -4236,32 +4572,37 @@ export function draw(
           camRollSmooth) *
         Math.min(1, dt * 6.5);
 
-      const speedPull =
-        (player.v / 100) * 0.65 +
-        (player.boost ? 0.55 : 0) -
-        (player.braking ? 0.42 : 0) +
-        tdCam * 1.1;
+      const speedPull = reducedMotion
+        ? 0
+        : (Math.abs(player.v) / 100) * 0.65 +
+          (player.boost ? 0.55 : 0) -
+          (player.braking ? 0.42 : 0) +
+          tdCam * 1.1;
       const impactShake = (player.collided || 0) > 0.2 ? player.collided * 0.09 : 0;
       const shake =
-        (impactShake + (player.onCurb ? 0.02 : player.boost ? 0.012 : Math.max(0, player.v - 72) * 0.0004)) *
+        (impactShake + (player.onCurb ? 0.02 : player.boost ? 0.012 : Math.max(0, Math.abs(player.v) - 72) * 0.0004)) *
+        shakeScale *
         Math.sin(time * 58);
-      const distBack = (isFar ? 7.35 : 5.45) + speedPull;
+      const baseDist = isFar ? 7.35 : isClose ? 4.35 : 5.45;
+      const baseH = isFar ? 2.55 : isClose ? 1.52 : 1.82;
+      const distBack = baseDist + speedPull;
       cam.position.copy(
         pointOnGround(
           player.d - distBack,
           player.x * 0.92 - camLatSmooth + camDriftSmooth - tdDir * 2.5 * tdCam + shake * 0.6,
-          (isFar ? 2.55 : 1.82) - tdCam * 0.38 + shake,
+          baseH - tdCam * 0.38 + shake,
         ),
       );
       cam.lookAt(
         pointOnGround(
-          player.d + (isFar ? 14 : 11) - tdCam * 2.0,
+          player.d + (isFar ? 14 : isClose ? 9.5 : 11) - tdCam * 2.0,
           player.x * 0.85 + tdDir * 2.2 * tdCam,
-          (isFar ? 1.08 : 0.96) - tdCam * 0.06,
+          (isFar ? 1.08 : isClose ? 0.86 : 0.96) - tdCam * 0.06,
         ),
       );
-      cam.rotateZ(camRollSmooth);
-      cam.fov = (isFar ? 58 : 54) + (player.v / 100) * 12 + (player.boost ? 7.2 : 0) - tdCam * 5.0;
+      cam.rotateZ(reducedMotion ? -roadBank * 0.25 : camRollSmooth);
+      const baseFov = isFar ? 58 : isClose ? 52 : 54;
+      cam.fov = baseFov + (reducedMotion ? 0 : (Math.abs(player.v) / 100) * 12 + (player.boost ? 7.2 : 0) - tdCam * 5.0);
     }
   }
 

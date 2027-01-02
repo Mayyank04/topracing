@@ -427,9 +427,11 @@ function syncAudioUi() {
   $("hud-sound").textContent = sfxText;
 
   const radioMap = {
-    festival: "Bass FM",
-    tokyo: "Tokyo FM",
-    pulse: "Pulse FM",
+    electronic: "Electronic",
+    synthwave: "Synthwave",
+    racing: "Racing FM",
+    cinematic: "Cinematic",
+    chill: "Chill FM",
     off: "Radio Off",
   };
   const activeStation = p.musicEnabled ? p.musicStation : "off";
@@ -1379,15 +1381,18 @@ function connectRoom(isCreate) {
 }
 
 function cycleCamera() {
-  const orderCams = ["chase", "far", "hood", "bumper"];
+  const orderCams = ["chase", "close", "far", "hood", "bumper", "cockpit", "cinematic"];
   cameraMode = orderCams[(orderCams.indexOf(cameraMode) + 1) % orderCams.length];
   const labels = {
     chase: "Cam: Chase",
+    close: "Cam: Close",
     far: "Cam: Far",
     hood: "Cam: Hood",
     bumper: "Cam: Bumper",
+    cockpit: "Cam: Cockpit",
+    cinematic: "Cam: Cine",
   };
-  $("cam-btn").textContent = labels[cameraMode];
+  $("cam-btn").textContent = labels[cameraMode] || "Cam: Chase";
   audio.playUiClick();
 }
 
@@ -1791,15 +1796,22 @@ if (location.hostname === "127.0.0.1" || location.hostname === "localhost") {
     $("takedown-sub").textContent = "SIDE SLAM · +500 XP · +25% BOOST";
     $("takedown-toast").hidden = false;
     $("cine-bars").classList.add("active");
-  } else if (["chase", "far", "hood", "bumper", "nitro", "wide", "results"].includes(qa)) {
+  } else if (["chase", "close", "far", "hood", "bumper", "cockpit", "cinematic", "nitro", "wide", "results"].includes(qa)) {
     selectedRivals = qa === "wide" ? "0" : "3";
     startSolo();
     clock = 0;
     qaAutoDrive = qa !== "results";
     qaAutoBoost = qa === "nitro";
-    if (["hood", "far", "bumper"].includes(qa)) {
+    if (["close", "hood", "far", "bumper", "cockpit", "cinematic"].includes(qa)) {
       cameraMode = qa;
-      $("cam-btn").textContent = { far: "Cam: Far", hood: "Cam: Hood", bumper: "Cam: Bumper" }[qa];
+      $("cam-btn").textContent = {
+        close: "Cam: Close",
+        far: "Cam: Far",
+        hood: "Cam: Hood",
+        bumper: "Cam: Bumper",
+        cockpit: "Cam: Cockpit",
+        cinematic: "Cam: Cine",
+      }[qa];
     }
     const steps = qa === "results" ? 60 * 110 : 60 * 6;
     for (let i = 1; i <= steps; i++) {
