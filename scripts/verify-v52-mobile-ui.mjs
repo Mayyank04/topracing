@@ -457,7 +457,6 @@ async function main() {
     const fsRes = await evalJs(`(async () => {
       const ids = ['btn-fullscreen', 'hud-fullscreen', 'pause-fullscreen', 'opt-fullscreen-btn'];
       const present = ids.every((id) => Boolean(document.getElementById(id)));
-      // Simulate unsupported browser (e.g., iOS Safari) to verify graceful fallback toast/status!
       const origDesc = Object.getOwnPropertyDescriptor(Document.prototype, 'fullscreenEnabled');
       Object.defineProperty(document, 'fullscreenEnabled', { configurable: true, get: () => false });
       document.getElementById('hud-fullscreen').click();
@@ -471,6 +470,116 @@ async function main() {
     report.fullscreen = { ...fsRes, pass: fsRes.present && fsRes.toastVisible && fsRes.toastTitle.includes("FULLSCREEN") };
     console.log(`  Fullscreen: ${JSON.stringify(report.fullscreen)}`);
 
+    // 6. Phase 05: Compact Mobile Main Menu, Collapsible Bottom-Sheet Garage & 7-Category Settings
+    console.log("=== 6. PHASE 05: MOBILE MAIN MENU, COLLAPSIBLE GARAGE & 7-CAT SETTINGS ===");
+    await goto(`http://127.0.0.1:${PORT}/?track=hakone&weather=golden&model=0`);
+    await sleep(1400);
+
+    // 6a. Mobile Portrait Main Menu (390x844)
+    await setVp(390, 844, true, 2);
+    const menuPort = await evalJs(`(() => {
+      const tb = document.getElementById('topbar').getBoundingClientRect();
+      const mn = document.getElementById('menu').getBoundingClientRect();
+      return {
+        topbarH: Math.round(tb.height),
+        menuPct: Number(((mn.height / window.innerHeight) * 100).toFixed(1)),
+        overflow: document.documentElement.scrollWidth > window.innerWidth + 1,
+      };
+    })()`);
+    await shot("after-menu-390x844.png");
+
+    // 6b. Mobile Portrait Garage Open (390x844)
+    await evalJs(`document.getElementById('tab-garage').click()`);
+    await sleep(450);
+    const garPort = await evalJs(`(() => {
+      const mn = document.getElementById('menu').getBoundingClientRect();
+      return {
+        menuPct: Number(((mn.height / window.innerHeight) * 100).toFixed(1)),
+        stageVisiblePct: Number((((window.innerHeight - mn.height) / window.innerHeight) * 100).toFixed(1)),
+        overflow: document.documentElement.scrollWidth > window.innerWidth + 1,
+      };
+    })()`);
+    await shot("after-garage-open-390x844.png");
+
+    // 6c. Mobile Landscape Garage Open & Collapsed (844x390)
+    await setVp(844, 390, true, 2);
+    await sleep(300);
+    const garLandOpen = await evalJs(`(() => {
+      const mn = document.getElementById('menu').getBoundingClientRect();
+      return {
+        menuPct: Number(((mn.height / window.innerHeight) * 100).toFixed(1)),
+        stageVisiblePct: Number((((window.innerHeight - mn.height) / window.innerHeight) * 100).toFixed(1)),
+        overflow: document.documentElement.scrollWidth > window.innerWidth + 1,
+      };
+    })()`);
+    await shot("after-garage-open-844x390.png");
+
+    await evalJs(`document.getElementById('dock-collapse-btn').click()`);
+    await sleep(250);
+    const garLandCollapsed = await evalJs(`(() => {
+      const mn = document.getElementById('menu').getBoundingClientRect();
+      return {
+        menuPct: Number(((mn.height / window.innerHeight) * 100).toFixed(1)),
+        stageVisiblePct: Number((((window.innerHeight - mn.height) / window.innerHeight) * 100).toFixed(1)),
+        collapsed: document.body.classList.contains('dock-collapsed'),
+      };
+    })()`);
+    await shot("after-garage-collapsed-844x390.png");
+
+    // 6d. 7-Category Settings Modal on Mobile (844x390) & Desktop (1440x900)
+    await evalJs(`document.getElementById('open-options').click()`);
+    await sleep(260);
+    const settingsAudit = await evalJs(`(() => {
+      const cats = ['graphics', 'controls', 'hud', 'audio', 'gameplay', 'fullscreen', 'accessibility'];
+      const results = {};
+      for (const c of cats) {
+        const tab = document.querySelector('#options-cat-tabs [data-optcat="' + c + '"]');
+        tab?.click();
+        const panel = document.querySelector('#options-modal [data-optpanel="' + c + '"]');
+        results[c] = Boolean(tab && panel && !panel.hidden);
+      }
+      document.querySelector('#options-cat-tabs [data-optcat="controls"]')?.click();
+      const modalR = document.getElementById('options-modal').getBoundingClientRect();
+      return {
+        catsPassed: Object.values(results).every(Boolean),
+        results,
+        modalFitsViewport: modalR.height <= window.innerHeight + 1 && modalR.width <= window.innerWidth + 1,
+      };
+    })()`);
+    await sleep(220);
+    await shot("after-settings-controls-844x390.png");
+
+    // Desktop 1440x900 Settings Graphics Check
+    await setVp(1440, 900, false, 1);
+    await evalJs(`document.querySelector('#options-cat-tabs [data-optcat="graphics"]')?.click()`);
+    await sleep(240);
+    const gfxClip = await evalJs(`(() => {
+      return [...document.querySelectorAll('#opt-graphics button')].filter(b => b.scrollWidth > b.clientWidth + 2).length;
+    })()`);
+    await shot("after-settings-graphics-1440x900.png");
+
+    report.menuAndGarage = {
+      menuPort,
+      garPort,
+      garLandOpen,
+      garLandCollapsed,
+      settingsAudit,
+      gfxClip,
+      pass:
+        !menuPort.overflow &&
+        menuPort.topbarH <= 48 &&
+        !garPort.overflow &&
+        garPort.menuPct <= 36 &&
+        !garLandOpen.overflow &&
+        garLandOpen.menuPct <= 36 &&
+        garLandCollapsed.collapsed &&
+        garLandCollapsed.menuPct <= 16 &&
+        settingsAudit.catsPassed &&
+        settingsAudit.modalFitsViewport &&
+        gfxClip === 0,
+    };
+    console.log("  Menu/Garage/Settings:", JSON.stringify(report.menuAndGarage));
+
     report.jsErrors = jsErrors;
     const vpAllPass = report.viewports.every((v) => v.pass);
     report.allPassed =
@@ -480,6 +589,7 @@ async function main() {
       report.touchCustomization.pass &&
       report.multiTouch.pass &&
       report.fullscreen.pass &&
+      report.menuAndGarage.pass &&
       jsErrors.length === 0;
 
     fs.writeFileSync(path.join(OUT_DIR, "mobile-ui-report.json"), JSON.stringify(report, null, 2));

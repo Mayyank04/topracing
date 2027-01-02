@@ -1314,6 +1314,9 @@ function updateGarageCamera() {
 
 function setHubTab(tabId) {
   activeTab = tabId;
+  if ($("menu")) $("menu").dataset.activeTab = tabId;
+  document.body.classList.remove("dock-collapsed");
+  syncDockCollapseBtn();
   document.querySelectorAll("[data-tab]").forEach((b) => b.setAttribute("aria-selected", String(b.dataset.tab === tabId)));
   ["race", "career", "garage", "maps", "multi", "profile"].forEach((id) => {
     const el = $(`view-${id}`);
@@ -1325,6 +1328,23 @@ function setHubTab(tabId) {
   setStudioStageMode(mode === "menu" && tabId === "garage");
   updateMenuSpecs();
   updateGarageCamera();
+}
+
+function syncDockCollapseBtn() {
+  const btn = $("dock-collapse-btn");
+  if (!btn) return;
+  const collapsed = document.body.classList.contains("dock-collapsed");
+  btn.setAttribute("aria-expanded", String(!collapsed));
+  const lbl = btn.querySelector(".dock-toggle-lbl");
+  if (lbl) lbl.textContent = collapsed ? "Expand" : "View Car";
+}
+
+if ($("dock-collapse-btn")) {
+  $("dock-collapse-btn").onclick = () => {
+    document.body.classList.toggle("dock-collapsed");
+    syncDockCollapseBtn();
+    audio.playUiClick();
+  };
 }
 
 function setGarageSubTab(subId) {
@@ -1700,11 +1720,30 @@ function updateBuildDiagnostics(serverHealth = null) {
   el.textContent = `Build ${ENGINE_BUILD.release} · Physics ${ENGINE_BUILD.physicsVersion} · Assets ${ENGINE_BUILD.assetManifest} · Host ${hostTag} · ${srvTag}`;
 }
 
+let activeOptCategory = "graphics";
+function setOptionsCategory(cat) {
+  activeOptCategory = cat || "graphics";
+  document.querySelectorAll("#options-cat-tabs [data-optcat]").forEach((btn) => {
+    btn.setAttribute("aria-selected", String(btn.dataset.optcat === activeOptCategory));
+  });
+  document.querySelectorAll("#options-modal [data-optpanel]").forEach((panel) => {
+    panel.hidden = panel.dataset.optpanel !== activeOptCategory;
+  });
+}
+
+document.querySelectorAll("#options-cat-tabs [data-optcat]").forEach((btn) => {
+  btn.onclick = () => {
+    audio.playUiClick();
+    setOptionsCategory(btn.dataset.optcat);
+  };
+});
+
 function setOptionsOpen(open) {
   optionsOpen = !!open;
   listeningBindAction = null;
   $("options-backdrop").hidden = !optionsOpen;
   if (optionsOpen) {
+    setOptionsCategory(activeOptCategory);
     syncAudioUi();
     syncOptionsUi();
     updateBuildDiagnostics(null);
