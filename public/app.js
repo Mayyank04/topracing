@@ -556,6 +556,16 @@ function drawStaticCircuitCanvas(canvas, trackId) {
   const toX = (nx) => ox + nx * side;
   const toY = (ny) => oy + ny * side;
 
+  // Draw connected Open Asphalt Drift Plazas on circuit preview
+  for (const pl of map.plazas || []) {
+    ctx.save();
+    ctx.translate(toX(pl.nx), toY(pl.ny));
+    ctx.rotate(pl.yaw);
+    ctx.fillStyle = "rgba(85, 223, 255, 0.35)";
+    ctx.fillRect(-pl.rx * side, -pl.rz * side, pl.rx * 2 * side, pl.rz * 2 * side);
+    ctx.restore();
+  }
+
   ctx.beginPath();
   map.poly.forEach(([nx, ny], i) => {
     if (i === 0) ctx.moveTo(toX(nx), toY(ny));
@@ -591,7 +601,10 @@ function drawRotatingMinimap(canvas, trackId, activeCars, myId, ghostPt = null) 
   const player = activeCars.find((c) => !c.traffic && c.id === myId) || activeCars[0];
   if (!player) return;
 
-  const pProj = map.project(player.d, player.x);
+  const pProj =
+    player._worldInit && Number.isFinite(player.wx)
+      ? map.projectWorld(player.wx, player.wz, player.psi || 0)
+      : map.project(player.d, player.x);
   const scale = w * 1.42;
   const anchorX = w * 0.5;
   const anchorY = h * 0.62;
@@ -604,6 +617,19 @@ function drawRotatingMinimap(canvas, trackId, activeCars, myId, ghostPt = null) 
   ctx.translate(anchorX, anchorY);
   ctx.rotate(-pProj.heading);
   ctx.translate(-pProj.nx * scale, -pProj.ny * scale);
+
+  // Connected Open Asphalt Drift Plazas on rotating radar!
+  for (const pl of map.plazas || []) {
+    ctx.save();
+    ctx.translate(pl.nx * scale, pl.ny * scale);
+    ctx.rotate(pl.yaw);
+    ctx.fillStyle = "#313a4a";
+    ctx.fillRect(-pl.rx * scale, -pl.rz * scale, pl.rx * 2 * scale, pl.rz * 2 * scale);
+    ctx.strokeStyle = "#55dfff";
+    ctx.lineWidth = 1.2;
+    ctx.strokeRect(-pl.rx * scale, -pl.rz * scale, pl.rx * 2 * scale, pl.rz * 2 * scale);
+    ctx.restore();
+  }
 
   ctx.beginPath();
   map.poly.forEach(([nx, ny], i) => {
@@ -647,7 +673,10 @@ function drawRotatingMinimap(canvas, trackId, activeCars, myId, ghostPt = null) 
 
   for (const c of activeCars) {
     if (c.id === myId) continue;
-    const cp = map.project(c.d, c.x);
+    const cp =
+      c._worldInit && Number.isFinite(c.wx)
+        ? map.projectWorld(c.wx, c.wz, c.psi || 0)
+        : map.project(c.d, c.x);
     ctx.beginPath();
     ctx.arc(cp.nx * scale, cp.ny * scale, c.traffic ? 2.8 : 4.4, 0, Math.PI * 2);
     ctx.fillStyle = c.traffic ? "#767d89" : getLivery(c.cfg?.paint ?? c.livery ?? c.id).hex;
@@ -3030,6 +3059,80 @@ if (location.hostname === "127.0.0.1" || location.hostname === "localhost") {
     previewCfg = normalizeCarConfig({ ...previewCfg, model: m, paint: signaturePaintByModel[m] ?? 0 });
     savedGarageCfg = normalizeCarConfig(previewCfg);
   }
+  // Localhost-only QA hook for automated visual inspection & real input-driven test harness
+  window.__TOPRACING_QA__ = {
+    place(d, x = 0, headingOffset = 0, v = 0) {
+      const c = cars.find((v2) => !v2.traffic && v2.id === me) || cars[0];
+      if (!c) return false;
+      c.v = v;
+      placeCarOnTrack(c, online ? roomTrack : selectedTrack, d, x, headingOffset);
+      c.prevWx = c.wx;
+      c.prevWz = c.wz;
+      c.prevPsi = c.psi;
+      return { wx: c.wx, wz: c.wz, d: c.d, x: c.x, inPlaza: c.inPlaza };
+    },
+    placeInPlaza(idx = 0, v = 0) {
+      const tr = getTrack(online ? roomTrack : selectedTrack);
+      const pl = (tr.plazas || [])[idx];
+      const c = cars.find((v2) => !v2.traffic && v2.id === me) || cars[0];
+      if (!pl || !c) return false;
+      c.wx = pl.cx;
+      c.wz = pl.cz;
+      c.wy = pl.elev;
+      c.psi = pl.yaw;
+      c.vx = Math.sin(pl.yaw) * v;
+      c.vz = -Math.cos(pl.yaw) * v;
+      c.v = v;
+      c.vLong = v;
+      c.vLat = 0;
+      c.dx = 0;
+      c.yawRate = 0;
+      c.prevWx = c.wx;
+      c.prevWz = c.wz;
+      c.prevPsi = c.psi;
+      c._worldInit = true;
+      c._worldTrackId = tr.id;
+      return { plaza: pl.id, cx: pl.cx, cz: pl.cz, rx: pl.rx, rz: pl.rz };
+    },
+    getState() {
+      const c = cars.find((v2) => !v2.traffic && v2.id === me) || cars[0];
+      return c
+        ? {
+            mode,
+            track: selectedTrack,
+            wx: c.wx,
+            wz: c.wz,
+            psi: c.psi,
+            v: c.v,
+            d: c.d,
+            x: c.x,
+            beta: c.driftAngle,
+            drifting: c.drifting,
+            driftScore: c.driftScore,
+            surface: c.surface,
+            inPlaza: c.inPlaza,
+            activeDriftZone: c.activeDriftZone,
+            model: c.cfg?.model,
+            handling: gameOpts.handlingProfile,
+          }
+        : null;
+    },
+    swapCar(modelIdx) {
+      const c = cars.find((v2) => !v2.traffic && v2.id === me) || cars[0];
+      if (!c) return false;
+      const m = Number(modelIdx) % VEHICLES.length;
+      c.cfg = normalizeCarConfig({ ...savedGarageCfg, model: m, paint: signaturePaintByModel[m] ?? 0 });
+      c.livery = c.cfg.paint;
+      return true;
+    },
+    setTelemetry(on) {
+      gameOpts.devTelemetry = !!on;
+      syncOptionsUi();
+    },
+    setHandling(prof) {
+      applyHandlingProfile(prof);
+    },
+  };
   updateMenuSpecs();
 
   if (qa === "maps") setHubTab("maps");

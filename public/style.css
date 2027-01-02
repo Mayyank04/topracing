@@ -2447,3 +2447,12 @@ body.reduced-motion *::after {
   z-index: 8;
   font-variant-numeric: tabular-nums;
 }
+
+.hud-practice-bar {
+  position: fixed;
+  top: calc(max(18px, env(safe-area-inset-top)) + 42px);
+  right: max(20px, env(safe-area-inset-right));
+  display: flex;
+  gap: 6px;
+  z-index: 6;
+}
