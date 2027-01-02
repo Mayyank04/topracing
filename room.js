@@ -147,6 +147,12 @@ export class Room {
         r2(v.time),
         r3(v.driftAngle || 0),
         v.nextCp || 0,
+        r2(v.wx),
+        r2(v.wz),
+        r3(v.psi || 0),
+        r2(v.vx || 0),
+        r2(v.vz || 0),
+        r3(v.yawRate || 0),
       ]),
     });
   }

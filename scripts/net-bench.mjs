@@ -142,11 +142,18 @@ function createImpairedClient(url, { rttMs = 50, jitterMs = 0, lossRate = 0, inp
       const row = (data.c || []).find((r) => r[0] === client.id);
       const localCar = client.cars.find((c) => c.id === client.id);
       if (row && localCar && data.t > 0.25) {
-        const [, d, x, v, dx, , gear, rpm, fuel, , , , finTime, driftAngle = 0, nextCp = 0] = row;
+        const [, d, x, v, dx, , gear, rpm, fuel, , , , finTime, driftAngle = 0, nextCp = 0, wx, wz, psi = 0, vx = 0, vz = 0, yawRate = 0] = row;
+        const hasWorld = Number.isFinite(wx) && Number.isFinite(wz);
         let targetD = d;
         let targetX = x;
         let targetV = v;
         let targetDx = dx;
+        let targetWx = wx;
+        let targetWz = wz;
+        let targetPsi = psi;
+        let targetVx = vx;
+        let targetVz = vz;
+        let targetYawRate = yawRate;
         let nextClock = data.t;
         let nextAccum = 0;
         if (!finTime) {
@@ -163,6 +170,9 @@ function createImpairedClient(url, { rttMs = 50, jitterMs = 0, lossRate = 0, inp
             driftAngle,
             slipBeta: driftAngle,
             nextCp,
+            ...(hasWorld
+              ? { _worldInit: true, _worldTrackId: client.trackId, wx, wz, psi, vx, vz, yawRate }
+              : {}),
           };
           const predState = { clock: data.t, accum: 0 };
           const stepOpts = {
@@ -201,16 +211,36 @@ function createImpairedClient(url, { rttMs = 50, jitterMs = 0, lossRate = 0, inp
           targetX = snap.x;
           targetV = snap.v;
           targetDx = snap.dx;
+          if (hasWorld && snap._worldInit) {
+            targetWx = snap.wx;
+            targetWz = snap.wz;
+            targetPsi = snap.psi;
+            targetVx = snap.vx;
+            targetVz = snap.vz;
+            targetYawRate = snap.yawRate;
+          }
           nextClock = predState.clock;
           nextAccum = predState.accum;
         }
-        const err = Math.hypot(targetD - localCar.d, targetX - localCar.x);
+        const err =
+          hasWorld && Number.isFinite(localCar.wx) && Number.isFinite(targetWx)
+            ? Math.hypot(targetWx - localCar.wx, targetWz - localCar.wz)
+            : Math.hypot(targetD - localCar.d, targetX - localCar.x);
         client.reconErrorsM.push(err);
-        // Authoritative physics snap (visual offset decays smoothly in world.js)
         localCar.d = targetD;
         localCar.x = targetX;
         localCar.v = targetV;
         localCar.dx = targetDx;
+        if (hasWorld && Number.isFinite(targetWx)) {
+          localCar.wx = targetWx;
+          localCar.wz = targetWz;
+          localCar.psi = targetPsi;
+          localCar.vx = targetVx;
+          localCar.vz = targetVz;
+          localCar.yawRate = targetYawRate;
+          localCar._worldInit = true;
+          localCar._worldTrackId = client.trackId;
+        }
         client.clock = nextClock;
         client.physState.clock = nextClock;
         client.physState.accum = nextAccum;

@@ -15,7 +15,7 @@ import WebSocket from "ws";
 
 const ROOT = process.cwd();
 const OUT_DIR =
-  "/Users/mayankgautam/.gemini/antigravity/brain/1037514c-0be7-424f-b620-b76244135a48/media/v4";
+  "/Users/mayankgautam/.gemini/antigravity/brain/1037514c-0be7-424f-b620-b76244135a48/media/v5";
 fs.mkdirSync(OUT_DIR, { recursive: true });
 const TMP_DIR = fs.mkdtempSync(path.join(os.tmpdir(), "tr-mp4-"));
 
@@ -229,7 +229,7 @@ try {
   stitch2x2(
     lobbyFiles,
     DRIVERS.map((d, i) => `CLIENT ${i + 1}: ${d.name} (ROOM ${raceRoomCode} · ${lobbyRows[i].rows}/4 HUMANS)`),
-    `TOP RACING 4.0  |  4-BROWSER MULTIPLAYER LOBBY SYNC (ROOM ${raceRoomCode}, 0 AI BOTS)`,
+    `TOP RACING 5.0  |  4-BROWSER MULTIPLAYER LOBBY SYNC (ROOM ${raceRoomCode}, 0 AI BOTS, NET PROTOCOL v5)`,
     path.join(OUT_DIR, "mp-4browser-lobby.png"),
   );
 
@@ -321,7 +321,7 @@ try {
       (d, i) =>
         `CLIENT ${i + 1}: ${d.name} | ${raceHuds[i].pos} ${raceHuds[i].total} | ${raceHuds[i].speed} KM/H | CHUNKS: ${raceHuds[i].stats?.loadedChunks ?? 8}/${raceHuds[i].stats?.totalChunks ?? 8}`,
     ),
-    `TOP RACING 4.0  |  4-BROWSER REAL CHROME MULTIPLAYER RACE (4/4 HUMANS, 0 AI BOTS, 0 ERRORS)`,
+    `TOP RACING 5.0  |  4-BROWSER REAL CHROME WORLD-SPACE MULTIPLAYER RACE (4/4 HUMANS, 0 AI BOTS, 0 ERRORS)`,
     path.join(OUT_DIR, "mp-4browser-grid.png"),
   );
 

@@ -2015,6 +2015,12 @@ export function step(cars, inputs, dt, time, trackId = "nurburgring", opts = {})
       continue;
     }
 
+    if (!c.wheelLoad) c.wheelLoad = [3200, 3200, 3200, 3200];
+    if (!c.wheelSlip) c.wheelSlip = [0, 0, 0, 0];
+    if (!c.wheelSpin) c.wheelSpin = [0, 0, 0, 0];
+    if (!c.susp) c.susp = [0, 0, 0, 0];
+    if (!c.suspVel) c.suspVel = [0, 0, 0, 0];
+
     const stats = computeCarStats(c.cfg ?? c.livery);
     const veh = stats.veh;
     const tyre = stats.tyre;

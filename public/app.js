@@ -39,6 +39,7 @@ import {
   spawnTrafficCars,
   step,
   stepFixed,
+  wrapAngle,
 } from "./race.js";
 import { RADIO_STATIONS, createAudioEngine } from "./audio.js";
 
@@ -2168,7 +2169,14 @@ function applyCompactTick(data) {
       finTime,
       driftAngle = 0,
       nextCp = 0,
+      wx,
+      wz,
+      psi = 0,
+      vx = 0,
+      vz = 0,
+      yawRate = 0,
     ] = row;
+    const hasWorld = Number.isFinite(wx) && Number.isFinite(wz);
     const boost = !!(flags & 1);
     const braking = !!(flags & 2);
     const drafting = !!(flags & 4);
@@ -2185,9 +2193,9 @@ function applyCompactTick(data) {
     }
 
     if (id === me && clock > 0) {
-      // Phase 09 Sub-Meter Server Reconciliation:
-      // Replay unacked inputs from authoritative server state using exact 120 Hz stepFixed substeps,
-      // snap physics cleanly so errors never compound, and decay visual delta smoothly via _netOffD/_netOffX!
+      // Phase 10 World-Space Sub-Meter Server Reconciliation:
+      // Replay unacked inputs from authoritative server world-space state (wx, wz, psi, vx, vz, yawRate)
+      // using exact 120 Hz stepFixed substeps, snap physics cleanly, and decay visual delta smoothly!
       const ackSeq = Number(acks[id] || 0);
       if (ackSeq > 0) {
         const acked = inputHistory.find((item) => item.seq === ackSeq);
@@ -2196,11 +2204,20 @@ function applyCompactTick(data) {
       }
       const oldVisualD = car.d + (car._netOffD || 0);
       const oldVisualX = car.x + (car._netOffX || 0);
+      const oldVisualWx = (Number.isFinite(car.wx) ? car.wx : wx || 0) + (car._netOffWx || 0);
+      const oldVisualWz = (Number.isFinite(car.wz) ? car.wz : wz || 0) + (car._netOffWz || 0);
+      const oldVisualPsi = (Number.isFinite(car.psi) ? car.psi : psi || 0) + (car._netOffPsi || 0);
 
       let targetD = d;
       let targetX = x;
       let targetV = v;
       let targetDx = dx;
+      let targetWx = wx;
+      let targetWz = wz;
+      let targetPsi = psi;
+      let targetVx = vx;
+      let targetVz = vz;
+      let targetYawRate = yawRate;
       let targetGear = gear;
       let targetRpm = rpm;
       let targetSlipBeta = driftAngle;
@@ -2219,11 +2236,29 @@ function applyCompactTick(data) {
           driftAngle,
           slipBeta: driftAngle,
           nextCp,
+          wheelLoad: car.wheelLoad ? [...car.wheelLoad] : [3200, 3200, 3200, 3200],
+          wheelSlip: car.wheelSlip ? [...car.wheelSlip] : [0, 0, 0, 0],
+          wheelSpin: car.wheelSpin ? [...car.wheelSpin] : [0, 0, 0, 0],
+          susp: car.susp ? [...car.susp] : [0, 0, 0, 0],
+          suspVel: car.suspVel ? [...car.suspVel] : [0, 0, 0, 0],
+          ...(hasWorld
+            ? {
+                _worldInit: true,
+                _worldTrackId: roomTrack,
+                wx,
+                wz,
+                psi,
+                vx,
+                vz,
+                yawRate,
+              }
+            : {}),
         };
         const predState = { clock: srvTime, accum: 0 };
         const stepOpts = {
           level: roomLevel,
           laps: getTrack(roomTrack).laps,
+          handlingProfile: gameOpts.handlingProfile || "simcade",
           tcs: gameOpts.tcs,
           abs: gameOpts.abs,
           driftAssist: gameOpts.driftAssist,
@@ -2233,7 +2268,6 @@ function applyCompactTick(data) {
           freeRoam: roomMode === "freeroam",
           weather: roomWeather,
         };
-        // Smooth EWMA one-way latency estimate (eliminates ±30 ms jitter spikes during reconciliation!)
         if (lastAckSentAt > 0) {
           const sampleOneWay = Math.max(8, Math.min(200, (nowMs - lastAckSentAt) * 0.5));
           ewmaOneWayMs = ewmaOneWayMs * 0.85 + sampleOneWay * 0.15;
@@ -2261,6 +2295,14 @@ function applyCompactTick(data) {
         targetX = predSnap.x;
         targetV = predSnap.v;
         targetDx = predSnap.dx;
+        if (hasWorld && predSnap._worldInit) {
+          targetWx = predSnap.wx;
+          targetWz = predSnap.wz;
+          targetPsi = predSnap.psi;
+          targetVx = predSnap.vx;
+          targetVz = predSnap.vz;
+          targetYawRate = predSnap.yawRate;
+        }
         targetGear = predSnap.gear;
         targetRpm = predSnap.rpm;
         targetSlipBeta = predSnap.slipBeta ?? predSnap.driftAngle ?? driftAngle;
@@ -2283,6 +2325,29 @@ function applyCompactTick(data) {
       car.nextCp = nextCp;
       car.bestLap = bestLap;
       car.time = finTime;
+
+      if (hasWorld && Number.isFinite(targetWx) && Number.isFinite(targetWz)) {
+        const deltaWx = oldVisualWx - targetWx;
+        const deltaWz = oldVisualWz - targetWz;
+        const deltaPsi = wrapAngle(oldVisualPsi - targetPsi);
+        car.wx = targetWx;
+        car.wz = targetWz;
+        car.psi = targetPsi;
+        car.vx = targetVx;
+        car.vz = targetVz;
+        car.yawRate = targetYawRate;
+        car._worldInit = true;
+        car._worldTrackId = roomTrack;
+        if (Math.hypot(deltaWx, deltaWz) > 12) {
+          car._netOffWx = 0;
+          car._netOffWz = 0;
+          car._netOffPsi = 0;
+        } else {
+          car._netOffWx = Math.max(-5.5, Math.min(5.5, deltaWx));
+          car._netOffWz = Math.max(-5.5, Math.min(5.5, deltaWz));
+          car._netOffPsi = Math.max(-0.35, Math.min(0.35, deltaPsi));
+        }
+      }
 
       // Absorb minor reconciliation differences into exponential visual smoothing (zero physics rubber-banding!)
       if (Math.abs(deltaD) > 12 || Math.abs(deltaX) > 4.5) {
@@ -2312,6 +2377,13 @@ function applyCompactTick(data) {
         x,
         v,
         dx,
+        hasWorld,
+        wx,
+        wz,
+        psi,
+        vx,
+        vz,
+        yawRate,
         steerAngle,
         driftAngle,
         drifting,
@@ -2342,9 +2414,12 @@ function interpolateRemotes(nowMs, frameDt) {
   if (myCar) {
     if (myCar._netOffD) myCar._netOffD = Math.abs(myCar._netOffD) < 0.002 ? 0 : myCar._netOffD * decay;
     if (myCar._netOffX) myCar._netOffX = Math.abs(myCar._netOffX) < 0.002 ? 0 : myCar._netOffX * decay;
+    if (myCar._netOffWx) myCar._netOffWx = Math.abs(myCar._netOffWx) < 0.002 ? 0 : myCar._netOffWx * decay;
+    if (myCar._netOffWz) myCar._netOffWz = Math.abs(myCar._netOffWz) < 0.002 ? 0 : myCar._netOffWz * decay;
+    if (myCar._netOffPsi) myCar._netOffPsi = Math.abs(myCar._netOffPsi) < 0.0005 ? 0 : myCar._netOffPsi * decay;
   }
 
-  // Adaptive EWMA jitter-buffered (55..110 ms) cubic Hermite spline remote playback!
+  // Adaptive EWMA jitter-buffered (55..110 ms) world-space cubic Hermite spline remote playback!
   const renderTime = nowMs - remoteJitterMs;
   for (const c of cars) {
     if (c.id === me) continue;
@@ -2364,11 +2439,17 @@ function interpolateRemotes(nowMs, frameDt) {
     }
     const spanMs = Math.max(10, b.at - a.at);
     const dtSec = Math.min(0.25, spanMs / 1000);
-    let tgtD, tgtX;
+    let tgtD, tgtX, tgtWx, tgtWz, tgtPsi;
+    const useWorld = !!(a.hasWorld && b.hasWorld);
     if (a === b || renderTime > b.at) {
       const extrapSec = renderTime > b.at ? Math.min(0.095, (renderTime - b.at) / 1000) : 0;
       tgtD = b.d + (b.time ? 0 : b.v * extrapSec);
       tgtX = b.x + (b.time ? 0 : b.dx * extrapSec);
+      if (useWorld) {
+        tgtWx = b.wx + (b.time ? 0 : b.vx * extrapSec);
+        tgtWz = b.wz + (b.time ? 0 : b.vz * extrapSec);
+        tgtPsi = wrapAngle(b.psi + (b.time ? 0 : b.yawRate * extrapSec));
+      }
     } else {
       const u = Math.max(0, Math.min(1, (renderTime - a.at) / spanMs));
       const u2 = u * u;
@@ -2379,6 +2460,11 @@ function interpolateRemotes(nowMs, frameDt) {
       const h11 = u3 - u2;
       tgtD = h00 * a.d + h10 * dtSec * a.v + h01 * b.d + h11 * dtSec * b.v;
       tgtX = h00 * a.x + h10 * dtSec * a.dx + h01 * b.x + h11 * dtSec * b.dx;
+      if (useWorld) {
+        tgtWx = h00 * a.wx + h10 * dtSec * a.vx + h01 * b.wx + h11 * dtSec * b.vx;
+        tgtWz = h00 * a.wz + h10 * dtSec * a.vz + h01 * b.wz + h11 * dtSec * b.vz;
+        tgtPsi = wrapAngle(a.psi + wrapAngle(b.psi - a.psi) * u);
+      }
     }
     const k = 1 - Math.exp(-frameDt * 22);
 
@@ -2388,6 +2474,25 @@ function interpolateRemotes(nowMs, frameDt) {
     c.renderAlpha = 1;
     c.d += (tgtD - c.d) * k;
     c.x += (tgtX - c.x) * k;
+    if (useWorld) {
+      c.prevWx = Number.isFinite(c.wx) ? c.wx : tgtWx;
+      c.prevWz = Number.isFinite(c.wz) ? c.wz : tgtWz;
+      c.prevPsi = Number.isFinite(c.psi) ? c.psi : tgtPsi;
+      if (!c._worldInit || Math.hypot(tgtWx - c.prevWx, tgtWz - c.prevWz) > 20) {
+        c.wx = tgtWx;
+        c.wz = tgtWz;
+        c.psi = tgtPsi;
+      } else {
+        c.wx = c.prevWx + (tgtWx - c.prevWx) * k;
+        c.wz = c.prevWz + (tgtWz - c.prevWz) * k;
+        c.psi = wrapAngle(c.prevPsi + wrapAngle(tgtPsi - c.prevPsi) * k);
+      }
+      c.vx = b.vx;
+      c.vz = b.vz;
+      c.yawRate = b.yawRate;
+      c._worldInit = true;
+      c._worldTrackId = roomTrack;
+    }
     c.v += (b.v - c.v) * k;
     c.dx = b.dx;
     c.steerAngle += (b.steerAngle - (c.steerAngle || 0)) * k;

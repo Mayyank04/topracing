@@ -406,12 +406,13 @@ test("multiplayer room enforces 0 AI bots, seats 4/6, Ready, seq dedup, 48 msg/s
     r.receive(s0, "i:9,950,0.10,1.00,0.90,0");
     assert.equal(r.inputs[0].throttle, 0.85, "Duplicate/out-of-order sequence packet must be ignored");
 
-    // Compact 15-element tick includes ack map and nextCp
+    // Compact 21-element V5 tick includes ack map, nextCp, and world-space (wx, wz, psi, vx, vz, yawRate)
     r.tickState();
     assert.equal(s0.last.p, "t");
     assert.equal(s0.last.ack[0], 10);
     assert.equal(s0.last.c.length, 2);
-    assert.equal(s0.last.c[0].length, 15);
+    assert.equal(s0.last.c[0].length, 21);
+    assert.ok(Number.isFinite(s0.last.c[0][15]) && Number.isFinite(s0.last.c[0][16]) && Number.isFinite(s0.last.c[0][17]));
 
     // Per-socket rate limiting (48 msg/s) drops flood cleanly
     for (let k = 11; k <= 75; k++) {
