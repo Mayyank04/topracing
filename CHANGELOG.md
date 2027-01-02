@@ -1,5 +1,37 @@
 # Top Racing — Changelog (`CHANGELOG.md`)
 
+## v5.2.0 — TOP RACING 5.2: Project Precision (`feat/project-precision`, Preview Build)
+
+### Phase 00 — Audit, Rollback Baseline & Bug Reproduction (`59d56a1`)
+- Tagged rollback baseline `v5.1.0-precision-baseline` (`ea6914c`) while preserving untouched production `main` (`94cc215`), `https://topracing.cv`, and Cloudflare Worker `kumori-racing`.
+- Reproduced all 6 owner-reported release blockers (`scripts/reproduce-v52-baseline.mjs`): `0` obstacle colliders (gantry/Torii/forest pass-through), `4` AI tiers with `2.0 s` forward teleport, `0` fullscreen buttons, `51.4%` (`568×320`) / `41.5%` (`640×360`) / `34.8%` + overlap (`844×390`) / `35.5%` (`390×844`) HUD obstruction, and `44%` mobile Garage dock height.
+- Authored `PRECISION_AUDIT.md`, `COLLISION_ROOT_CAUSE.md`, `BOT_AI_AUDIT.md`, `MOBILE_UX_AUDIT.md`, and `PRECISION_ROADMAP.md`.
+
+### Phase 01 — Project Solid World: Shared Deterministic Collision Engine & CCD (`a60cb39`)
+- Updated `ENGINE_BUILD` to `{ release: "5.2.0-project-precision", physicsVersion: "v5.2-pacejka-solid-world", netProtocol: 5 }` (preserving `0` backticks & `0` `${` in Worker modules).
+- Built `compileTrackSceneryAndColliders` inside `compileTrackNetwork(track)` generating `7,349` solid static colliders (`SOLID_STATIC`), `1,257` breakaway lightweight props (`LIGHTWEIGHT_PROP`), `40` non-solid triggers (`NON_SOLID_TRIGGER`), deterministic `sceneryPlan` (1:1 visual-to-physics parity in `public/world.js`), and a `20 m` spatial hash grid (`queryColliderGrid`).
+- Implemented adaptive `<= 0.30 m` CCD micro-sweeps (`subSteps <= 6`), two-sided continuous spline guardrails preserving off-road freedom (`!walled`), 2D SAT OBB/circle rigid-body impulse + Coulomb tangential friction solver (`0.18 s` `contactTimer` TTL), symmetric car-to-car SAT OBB collisions, dust/snow/spark contact VFX, and optional Developer Collision Debug Overlay (`Alt+C`, `#opt-collision-debug`, disabled by default).
+- Verified `0` road/plaza intrusions across all 8 maps, `64/64` representative obstacle impacts, `10/10` vehicles across `30/60/120 Hz` `115 m/s` CCD, `0.0123 ms` avg collision step, and authored `COLLISION_ACCEPTANCE_MATRIX.md`.
+
+### Phase 02 — Project Intelligent Rivals: 10-Layer Physics-Honest AI (`dd93304`)
+- Expanded `LEVELS` to **5 physics-honest difficulty tiers** (`Beginner`, `Amateur`, `Professional`, `Expert`, `Legend`) and added **6 named driver personalities** (`Kenji Sato`, `Elena Vance`, `Marcus Thorne`, `Sora Takahashi`, `Liam O'Connor`, `Aria Lindqvist`) with zero artificial speed/grip cheats.
+- Built 10-layer AI with staggered `20 Hz` planning + `120 Hz` control on identical Pacejka + Phase 01 collision physics: multi-horizon curvature scan, outside-inside-outside apex line, 3-lane obstacle & rival spatial probes, weather/surface-aware braking & speed-scaled boost lookahead (`>= 84 m` / `1.45 s`), TTC-safe non-ramming overtaking, single-move defense, and **physical Reverse-and-Steer Recovery FSM** (`gear = -1`, eliminating the old `2.0 s` forward teleport).
+- Verified strictly monotonic 5-tier lap times (`134.15 s` -> `97.55 s`), clear/rain/snow weather adaptation (`100%` finish), clean non-ramming overtakes, physical reverse recovery (`-6.11 m/s`, `0` teleports), `0.0232 ms` avg CPU (`5` bots), and authored `BOT_AI_ACCEPTANCE_MATRIX.md`.
+
+### Phases 03–05 — Android Fullscreen, Pause Menu, Compact 3-Tier Mobile HUD, Collapsible Garage & 7-Category Settings (`f8711a6`, `da83e8e`, `0b2dfc6`)
+- Added browser Fullscreen API (`requestFullscreen({ navigationUI: "hide" })`, optional landscape lock, honest unsupported fallback) across 4 triggers (`#btn-fullscreen`, `#hud-fullscreen`, `#pause-fullscreen`, `#opt-fullscreen-btn`), dynamic `100dvh`/`--vvh` + `env(safe-area-inset-*)`, network-first versioned Service Worker (`public/sw.js`, `topracing-v5.2.0`), `display: "fullscreen"` manifest, and `192×192` / `512×512` PNG icons.
+- Built In-Race Pause Menu (`#pause-modal`) freezing solo physics cleanly without returning to Paddock.
+- Implemented 3-tier HUD (`Minimal` / `Compact` / `Standard`, defaulting to `Compact` on phones/tablets) cutting mobile UI obstruction by **54–68%** (`568×320`: `51.4% -> 20.1%`, `844×390`: `34.8% -> 13.8%`, `390×844`: `35.5% -> 11.5%`, `Minimal`: `5.4%`) with **0 overlaps, 0 clipped buttons, and 0 center-sightline hits** across all **19 viewports**.
+- Added customizable multi-touch controls (`Buttons`, `Slide Pad`, `Virtual Wheel`, `Tilt`, `Right/Left-Handed` swap, size/opacity/HUD-scale/sensitivity/offset sliders, live `#touch-preview-stage`, `Reset Controls`, and `Map<pointerId>` stuck-input prevention).
+- Built single-row `32 px` mobile topbar, `#dock-collapse-btn` bottom-sheet Garage (`67–70%` 3D Showroom visible open, **`90%`** collapsed), and 7-category Settings modal (`Graphics`, `Controls`, `HUD`, `Audio`, `Gameplay`, `Fullscreen`, `Accessibility`), authoring `MOBILE_COMPATIBILITY_REPORT.md`.
+
+### Phases 06–11 — V5.1 Parity, 4-Browser MP Sync, 30-Minute Endurance Soak, Expanded Regressions & `1.0×` Videos (`dd42968`)
+- Verified `0` regressions across all 10 vehicles, 8 maps, 16 curved drift zones, Garage fitments, `npm run test:net` (`0.423 m` median recon at `80 ms` RTT), and 4-browser live Chrome multiplayer (`4/4` humans, `0` AI bots, `0` errors).
+- Completed genuine **`1,800.7 s` (30-minute)** single-context Metal WebGL2 endurance soak (`107,740` frames, **`59.9 FPS`** avg / `59.7` min, `16.8 ms` max P95/P99, `0` texture leak, `0` errors) across all 8 maps, 9 weathers, 10 cars, and 5 AI levels.
+- Expanded `test.js` to **23/23 passing tests**, passed `npm run build`, `npm run offline`, and `npm run test:e2e` (`108 ms` cold load), recorded & verified `1.0×` live-audio gameplay (`v52-collision-ai-gameplay.mp4`, `-17.3 dB` mean) and side-by-side Before/After comparison (`v52-before-after-comparison.mp4`), and authored `PERFORMANCE_REPORT_V5_2.md` & `REGRESSION_REPORT_V5_2.md`.
+
+---
+
 ## v5.0.0 — TOP RACING 5.0: Project Apex Dynamics (`feat/apex-dynamics`, Preview Build)
 
 ### Phase 00 — Reopened Baseline Audit & Build Diagnostics (`bfc27b4`)

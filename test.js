@@ -1,10 +1,13 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { readFileSync } from "node:fs";
+import { existsSync, readFileSync } from "node:fs";
 import { Room } from "./room.js";
 import {
+  AI_PERSONALITIES,
   BOOSTERS,
   CHECKPOINTS_PER_LAP,
+  COLLIDER_CAT,
+  ENGINE_BUILD,
   FIXED_DT,
   GRID_SIZE,
   HANDLING_PROFILES,
@@ -19,6 +22,7 @@ import {
   decodeCarConfig,
   encodeCarConfig,
   finishDistance,
+  getAiPersonality,
   getWristband,
   grid,
   hasGuardrail,
@@ -27,7 +31,10 @@ import {
   onBridge,
   order,
   placeCarOnTrack,
+  projectWorldToTrack,
+  queryColliderGrid,
   roadHalfAt,
+  sampleTrackWorld,
   sanitizeDriverName,
   sanitizeDriverNumber,
   spawnTrafficCars,
@@ -701,4 +708,292 @@ test("all 8 worlds expose >= 2 non-overlapping curved drift zones (16 total) + f
   assert.ok(betaLeft < -0.22 && betaLeft > -0.95, `Linked S-bend transition must swing cleanly into negative slip, got ${betaLeft.toFixed(2)}`);
   assert.ok(Math.abs(car.driftAngle) < 0.08, `Post-transition straight exit must settle cleanly, got ${car.driftAngle.toFixed(2)}`);
   assert.ok(car.driftScore > 120, `Linked drift must accumulate score, got ${car.driftScore.toFixed(1)}`);
+});
+
+// =========================================================================
+// TOP RACING 5.2 (PROJECT PRECISION) — PHASE 10 EXPANDED REGRESSION SUITES
+// =========================================================================
+
+test("V5.2 Phase 01: deterministic world colliders, spatial grid & zero road/plaza intrusion across all 8 maps", () => {
+  assert.equal(ENGINE_BUILD.release, "5.2.0-project-precision");
+  assert.equal(ENGINE_BUILD.physicsVersion, "v5.2-pacejka-solid-world");
+  let totalSolid = 0;
+  let totalLight = 0;
+  let totalTriggers = 0;
+
+  for (const [id, t] of Object.entries(TRACKS)) {
+    const net = compileTrackNetwork(t);
+    assert.ok(net.sceneryPlan && typeof net.sceneryPlan === "object" && Object.keys(net.sceneryPlan).length >= 5, `${id} must compile deterministic sceneryPlan`);
+    assert.ok(net.colliders && net.colliders.length > 100, `${id} must compile solid & light colliders`);
+    assert.ok(net.colliderGrid && net.colliderGrid.size > 0, `${id} must build 20m broad-phase spatial grid`);
+
+    const solid = net.colliders.filter((c) => c.cat === COLLIDER_CAT.SOLID_STATIC);
+    const light = net.colliders.filter((c) => c.cat === COLLIDER_CAT.LIGHTWEIGHT_PROP);
+    totalSolid += solid.length;
+    totalLight += light.length;
+    totalTriggers += (net.triggerZones || []).length;
+
+    // Verify 0 solid static obstacles intrude onto the drivable asphalt road or open drift plazas!
+    let intrusions = 0;
+    for (const col of solid) {
+      const rExt = col.shape === "circle" ? col.r : Math.min(col.hx, col.hz);
+      const proj = projectWorldToTrack(net, col.wx, col.wz);
+      if (Math.abs(proj.x) - rExt < proj.roadHalf - 0.15) intrusions++;
+      if (isInPlaza(t, col.wx, col.wz)) intrusions++;
+    }
+    assert.equal(intrusions, 0, `${id} must have 0 solid colliders intruding onto road or plaza, found ${intrusions}`);
+
+    // Spatial hash query returns candidate IDs cleanly around first solid collider
+    const sample = solid[0];
+    const hits = [];
+    queryColliderGrid(net, sample.wx - 4, sample.wz - 4, sample.wx + 4, sample.wz + 4, hits);
+    assert.ok(hits.includes(sample.id), `${id} spatial grid must return collider id ${sample.id}`);
+  }
+  assert.ok(totalSolid >= 5000, `Expected >= 5,000 solid static colliders across 8 maps, got ${totalSolid}`);
+  assert.ok(totalLight >= 500, `Expected >= 500 lightweight breakaway props, got ${totalLight}`);
+  assert.ok(totalTriggers >= 24, `Expected >= 24 non-solid trigger zones, got ${totalTriggers}`);
+});
+
+test("V5.2 Phase 01: solid obstacle impacts (pillar/building, tree trunk, mesa/rock) stop vehicles while lightweight props do not wall-stop", () => {
+  const driveIntoCollider = (trackId, col) => {
+    const car = grid(0, false, { model: 0 }, trackId);
+    const net = compileTrackNetwork(trackId);
+    const projCol = projectWorldToTrack(net, col.wx, col.wz);
+    const sCenter = sampleTrackWorld(net, projCol.d);
+    let ax = sCenter.wx - col.wx;
+    let az = sCenter.wz - col.wz;
+    const alen = Math.hypot(ax, az) || 1;
+    ax /= alen;
+    az /= alen;
+    const rCol = col.shape === "circle" ? col.r : Math.hypot(col.hx, col.hz);
+    car.wx = col.wx + ax * (rCol + 5.8);
+    car.wz = col.wz + az * (rCol + 5.8);
+    const dirX = -ax;
+    const dirZ = -az;
+    car.psi = Math.atan2(dirX, -dirZ);
+    car.vx = dirX * 34;
+    car.vz = dirZ * 34;
+    car.v = 34;
+    car._worldInit = true;
+    car._worldTrackId = trackId;
+    const state = { clock: 1, accum: 0 };
+    let sawSolid = false;
+    let minCenterDist = Infinity;
+    for (let i = 0; i < 65; i++) {
+      stepFixed([car], { 0: { throttle: 1, brake: 0, steer: 0 } }, 1 / 60, state, trackId, { freeRoam: true });
+      if (car.lastContact && car.lastContact.cat === COLLIDER_CAT.SOLID_STATIC) sawSolid = true;
+      const dist = Math.hypot(car.wx - col.wx, car.wz - col.wz);
+      if (dist < minCenterDist) minCenterDist = dist;
+    }
+    return { sawSolid, minCenterDist, rCol, finalV: car.v, kind: col.kind };
+  };
+
+  // 1. Solid Torii / Gantry pillar on Sakura Summit
+  const netH = compileTrackNetwork("hakone");
+  const pillar = netH.colliders.find((c) => c.cat === COLLIDER_CAT.SOLID_STATIC && /pillar|gantry|torii|grandstand|garage|building/.test(c.kind));
+  assert.ok(pillar, "Sakura Summit must have solid structural pillar/building collider");
+  const rPillar = driveIntoCollider("hakone", pillar);
+  assert.equal(rPillar.sawSolid, true, `Car must register SOLID_STATIC impact with ${rPillar.kind}`);
+  assert.ok(rPillar.minCenterDist > 0.6, `Car must never pass through center of ${rPillar.kind} (minDist=${rPillar.minCenterDist.toFixed(2)})`);
+
+  // 2. Solid forest tree trunk on Apex Circuit
+  const netN = compileTrackNetwork("nurburgring");
+  const tree = netN.colliders.find((c) => c.cat === COLLIDER_CAT.SOLID_STATIC && /tree|pine|trunk/.test(c.kind));
+  assert.ok(tree, "Apex Circuit must have solid tree trunk colliders");
+  const rTree = driveIntoCollider("nurburgring", tree);
+  assert.equal(rTree.sawSolid, true, `Car must register SOLID_STATIC impact with ${rTree.kind}`);
+  assert.ok(rTree.minCenterDist > 0.5, `Car must not tunnel through tree trunk (${rTree.minCenterDist.toFixed(2)})`);
+
+  // 3. Solid rock / mesa boulder on Desert Mirage
+  const netD = compileTrackNetwork("desert");
+  const rock = netD.colliders.find((c) => c.cat === COLLIDER_CAT.SOLID_STATIC && /rock|mesa|boulder/.test(c.kind));
+  assert.ok(rock, "Desert Mirage must have solid rock/mesa colliders");
+  const rRock = driveIntoCollider("desert", rock);
+  assert.equal(rRock.sawSolid, true, `Car must register SOLID_STATIC impact with ${rRock.kind}`);
+  assert.ok(rRock.minCenterDist > 0.7, `Car must not pass through desert rock/mesa (${rRock.minCenterDist.toFixed(2)})`);
+
+  // 4. Lightweight prop (chevron / streetlamp pole / flag) must NOT act like an immovable brick wall
+  const light = netN.colliders.find((c) => c.cat === COLLIDER_CAT.LIGHTWEIGHT_PROP);
+  assert.ok(light, "Apex Circuit must have lightweight breakaway props");
+  const cLight = grid(0, false, { model: 0 }, "nurburgring");
+  cLight.wx = light.wx;
+  cLight.wz = light.wz + 6;
+  cLight.psi = 0;
+  cLight.vx = 0;
+  cLight.vz = -34;
+  cLight.v = 34;
+  cLight._worldInit = true;
+  cLight._worldTrackId = "nurburgring";
+  const stL = { clock: 1, accum: 0 };
+  for (let i = 0; i < 20; i++) {
+    stepFixed([cLight], { 0: { throttle: 1 } }, 1 / 60, stL, "nurburgring", { freeRoam: true });
+  }
+  assert.ok(cLight.v > 18, `Lightweight breakaway prop must not brick-wall stop car (v=${cLight.v.toFixed(1)})`);
+});
+
+test("V5.2 Phase 01: 115 m/s thin-barrier CCD anti-tunnelling across 30/60/120 Hz + resting stability + car-to-car SAT OBB", () => {
+  const net = compileTrackNetwork("tokyo");
+  const barrier = net.colliders.find((c) => c.cat === COLLIDER_CAT.SOLID_STATIC && c.shape === "obb" && Math.min(c.hx, c.hz) < 1.2);
+  assert.ok(barrier, "Neon District must have thin OBB barrier collider for CCD verification");
+
+  for (const fps of [30, 60, 120]) {
+    const c = grid(0, false, { model: 4 }, "tokyo");
+    const thinIsX = barrier.hx <= barrier.hz;
+    const nx = thinIsX ? Math.cos(barrier.yaw) : -Math.sin(barrier.yaw);
+    const nz = thinIsX ? Math.sin(barrier.yaw) : Math.cos(barrier.yaw);
+    c.wx = barrier.wx + nx * 10;
+    c.wz = barrier.wz + nz * 10;
+    c.psi = Math.atan2(-nx, nz);
+    c.vx = -nx * 115;
+    c.vz = -nz * 115;
+    c.v = 115;
+    c._worldInit = true;
+    c._worldTrackId = "tokyo";
+    const st = { clock: 1, accum: 0 };
+    const frames = Math.round(fps * 0.35);
+    let crossedSide = false;
+    for (let i = 0; i < frames; i++) {
+      stepFixed([c], { 0: { throttle: 1 } }, 1 / fps, st, "tokyo", { freeRoam: true });
+      const signed = (c.wx - barrier.wx) * nx + (c.wz - barrier.wz) * nz;
+      if (signed < -0.6) crossedSide = true;
+    }
+    assert.equal(crossedSide, false, `CCD must prevent 115 m/s tunnelling through thin barrier at ${fps} Hz`);
+  }
+
+  // Symmetric car-to-car 2D SAT OBB collision separates cars cleanly without NaN or infinite spin
+  const a = grid(0, false, { model: 0 }, "nurburgring");
+  const b = grid(1, false, { model: 1 }, "nurburgring");
+  placeCarOnTrack(a, "nurburgring", 120, -1.3, 0);
+  placeCarOnTrack(b, "nurburgring", 120, 1.3, 0);
+  a.v = 55;
+  b.v = 55;
+  a.vx = Math.sin(a.psi) * 55 + Math.cos(a.psi) * 4.5;
+  a.vz = -Math.cos(a.psi) * 55 + Math.sin(a.psi) * 4.5;
+  b.vx = Math.sin(b.psi) * 55 - Math.cos(b.psi) * 4.5;
+  b.vz = -Math.cos(b.psi) * 55 - Math.sin(b.psi) * 4.5;
+  const stC = { clock: 2, accum: 0 };
+  for (let i = 0; i < 45; i++) {
+    stepFixed([a, b], { 0: { throttle: 0.7 }, 1: { throttle: 0.7 } }, 1 / 60, stC, "nurburgring", { freeRoam: true });
+  }
+  const sep = Math.hypot(a.wx - b.wx, a.wz - b.wz);
+  assert.ok(Number.isFinite(sep) && sep >= 1.5, `Car-to-car OBB contact must maintain physical separation (>=1.5m), got ${sep}`);
+  assert.ok(Math.abs(a.yawRate) < 6 && Math.abs(b.yawRate) < 6, "Car-to-car contact must not explode angular velocity");
+});
+
+test("V5.2 Phase 02: 5 physics-honest AI difficulties, 6 named driver personalities, reverse recovery (0 teleport) & weather adaptation", () => {
+  assert.equal(LEVELS.length, 5);
+  assert.equal(AI_PERSONALITIES.length, 6);
+  const names = new Set(AI_PERSONALITIES.map((p) => p.name));
+  assert.equal(names.size, 6, "All 6 AI driver personalities must have distinct names");
+  assert.equal(getAiPersonality(1).name, AI_PERSONALITIES[0].name);
+
+  // Physical reverse-and-steer recovery when bot is wedged nose-first against the right guardrail at v=0 (ZERO teleport!)
+  const bot = grid(2, true, { model: 1 }, "nurburgring");
+  placeCarOnTrack(bot, "nurburgring", 35, TRACKS.nurburgring.wallHalf - 1.3, Math.PI * 0.48);
+  bot.vx = 0;
+  bot.vz = 0;
+  bot.v = 0;
+
+  let engagedReverse = false;
+  let minRevV = 0;
+  let recoveredForward = false;
+  let maxFrameJump = 0;
+  const st = { clock: 3.0, accum: 0 };
+  for (let i = 0; i < 60 * 8; i++) {
+    const px = bot.wx;
+    const pz = bot.wz;
+    stepFixed([bot], {}, 1 / 60, st, "nurburgring", { level: 3, freeRoam: true });
+    const jump = Math.hypot(bot.wx - px, bot.wz - pz);
+    if (jump > maxFrameJump) maxFrameJump = jump;
+    if (bot.gear === -1 || bot.reversing) engagedReverse = true;
+    if (bot.vLong < minRevV) minRevV = bot.vLong;
+    if (engagedReverse && bot.vLong > 18 && bot.d > 65) {
+      recoveredForward = true;
+      break;
+    }
+  }
+  assert.equal(engagedReverse, true, "Stuck bot must physically engage Reverse gear (-1) to extract itself");
+  assert.ok(minRevV < -1.5, `Stuck bot must reach real reverse speed (<-1.5 m/s), got ${minRevV.toFixed(2)}`);
+  assert.equal(recoveredForward, true, "Bot must rejoin track and accelerate cleanly after reverse extraction");
+  assert.ok(maxFrameJump < 2.2, `Bot recovery must NEVER teleport (max single-frame jump=${maxFrameJump.toFixed(2)}m)`);
+
+  // Weather adaptation: bot completes 1 lap slower in rain/snow than dry clear asphalt using same physics
+  const runWeatherLap = (weather) => {
+    const c = grid(1, true, { model: 0 }, "hakone");
+    const stW = { clock: 0, accum: 0 };
+    for (let i = 0; i < 60 * 110; i++) {
+      stepFixed([c], {}, 1 / 60, stW, "hakone", { level: 3, laps: 1, weather });
+      if (c.time > 0) return c.time;
+    }
+    return 999;
+  };
+  const tClear = runWeatherLap("clear");
+  const tRain = runWeatherLap("rain");
+  assert.ok(tClear < 90 && tRain < 105, `Bot must finish lap cleanly in clear (${tClear.toFixed(1)}s) & rain (${tRain.toFixed(1)}s)`);
+  assert.ok(tRain > tClear + 1.5, `Rain lap (${tRain.toFixed(1)}s) must be realistically slower than clear (${tClear.toFixed(1)}s)`);
+});
+
+test("V5.2 Phases 03-05: Android fullscreen PWA manifest, versioned service worker, pause menu & 7-category settings markup", () => {
+  const manifest = JSON.parse(readFileSync("public/manifest.webmanifest", "utf8"));
+  assert.equal(manifest.display, "fullscreen");
+  assert.ok(Array.isArray(manifest.display_override) && manifest.display_override.includes("fullscreen"));
+  assert.ok(existsSync("public/assets/icons/icon-192.png"), "192x192 PWA icon must exist");
+  assert.ok(existsSync("public/assets/icons/icon-512.png"), "512x512 PWA icon must exist");
+
+  const swSrc = readFileSync("public/sw.js", "utf8");
+  assert.ok(swSrc.includes("topracing-v5.2.0"), "Service worker must declare versioned v5.2.0 cache");
+  assert.ok(swSrc.includes("caches.delete"), "Service worker must prune stale caches on activate");
+
+  const html = readFileSync("public/index.html", "utf8");
+  for (const id of [
+    "btn-fullscreen",
+    "hud-fullscreen",
+    "pause-fullscreen",
+    "opt-fullscreen-btn",
+    "pause-modal",
+    "pause-hud-mode",
+    "dock-collapse-btn",
+    "options-cat-tabs",
+    "opt-hud-mode",
+    "opt-handedness",
+    "touch-preview-stage",
+    "reset-touch-controls",
+    "opt-collision-debug",
+  ]) {
+    assert.ok(html.includes(`id="${id}"`), `public/index.html must include #${id}`);
+  }
+  for (const cat of ["graphics", "controls", "hud", "audio", "gameplay", "fullscreen", "accessibility"]) {
+    assert.ok(html.includes(`data-optcat="${cat}"`), `Settings modal must include category tab '${cat}'`);
+    assert.ok(html.includes(`data-optpanel="${cat}"`), `Settings modal must include category panel '${cat}'`);
+  }
+});
+
+test("V5.2 Phase 06: multiplayer Room authoritative collision parity (solid bounds + 0 AI bots + finite 21-field ticks)", () => {
+  const r = new Room({ code: "COL01" });
+  const s0 = mockSocket();
+  const s1 = mockSocket();
+  r.join(s0, true);
+  r.join(s1, false);
+  r.receive(s0, "track:tokyo");
+  r.receive(s0, "start");
+  try {
+    assert.equal(r.cars.length, 2);
+    assert.equal(r.cars.every((c) => !c.bot), true);
+    r.time = 1.0;
+    r.physState.clock = 1.0;
+    // Steer player 0 hard right into Neon District continuous guardrail barrier while player 1 drives cleanly
+    r.receive(s0, "i:1,1000,1.00,0.00,1.00,0");
+    r.receive(s1, "i:1,1000,1.00,0.00,0.00,0");
+    for (let k = 0; k < 40; k++) {
+      r.last = Date.now() - 50;
+      r.tick();
+    }
+    assert.equal(s0.last.p, "t");
+    assert.equal(s0.last.c.length, 2);
+    assert.equal(s0.last.c[0].length, 21);
+    assert.ok(Number.isFinite(r.cars[0].wx) && Number.isFinite(r.cars[0].wz));
+    assert.ok(Math.abs(r.cars[0].x) <= 22, `Authoritative server must contain car inside walled Tokyo circuit (x=${r.cars[0].x.toFixed(2)})`);
+  } finally {
+    r.destroy();
+  }
 });
