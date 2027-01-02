@@ -698,7 +698,7 @@ document.querySelectorAll("[data-laps]").forEach((btn) => {
 });
 
 // Default signature paint per vehicle model when switching cars in garage
-const signaturePaintByModel = [0, 1, 2, 3, 7];
+const signaturePaintByModel = [0, 1, 2, 3, 10, 5, 8, 9, 4, 7];
 document.querySelectorAll("[data-model]").forEach((btn) => {
   btn.onclick = () => {
     const model = Number(btn.dataset.model);
@@ -1726,15 +1726,15 @@ if (location.hostname === "127.0.0.1" || location.hostname === "localhost") {
   if (qaTrack && ["nurburgring", "hakone", "tokyo", "frozen", "derwent", "bayside", "desert"].includes(qaTrack)) {
     selectedTrack = qaTrack;
   }
-  if (qaWeather && ["clear", "wet", "overcast"].includes(qaWeather)) {
-    selectedWeather = qaWeather;
+  if (qaWeather && ["clear", "golden", "overcast", "rain", "wet", "fog", "night", "sunrise", "sunset", "snow"].includes(qaWeather)) {
+    selectedWeather = qaWeather === "wet" ? "rain" : qaWeather;
   }
-  if (qaModel && ["0", "1", "2", "3", "4"].includes(qaModel)) {
+  if (qaModel && /^[0-9]$/.test(qaModel)) {
     const m = Number(qaModel);
     garageCfg = normalizeCarConfig({
       ...garageCfg,
       model: m,
-      paint: signaturePaintByModel[m],
+      paint: signaturePaintByModel[m] ?? 0,
     });
   }
   if (qaWheel && ["0", "1", "2", "3", "4"].includes(qaWheel)) {
