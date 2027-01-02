@@ -4304,188 +4304,6 @@ function buildWheelAssembly(rimHex, caliperHex, wheelStyle, isLeft, sharedDiscMa
   return { knuckle, spinGroup, detailGroup, lodDisc };
 }
 
-function buildArchetypeBody(cfg, isPlayerSlot = false) {
-  const g = new T.Group();
-  const mIdx = cfg.model || 0;
-  const liv = getLivery(cfg.paint);
-  const fin = FINISHES[cfg.finish] || FINISHES[0];
-  const paintMat =
-    isPlayerSlot && graphicsQuality !== "battery" && graphicsQuality !== "low"
-      ? new T.MeshPhysicalMaterial({
-          color: liv.hex,
-          metalness: fin.metalness,
-          roughness: fin.roughness,
-          clearcoat: fin.clearcoat,
-          clearcoatRoughness: Math.max(0.12, fin.clearcoatRoughness),
-          envMapIntensity: fin.env * 0.82,
-        })
-      : new T.MeshStandardMaterial({
-          color: liv.hex,
-          metalness: fin.metalness * 0.9,
-          roughness: Math.max(0.22, fin.roughness),
-          envMapIntensity: fin.env * 0.7,
-        });
-  const carbonMat = new T.MeshStandardMaterial({
-    map: carbonWeaveTex,
-    roughness: 0.34,
-    metalness: 0.45,
-  });
-  const alumMat = new T.MeshStandardMaterial({
-    color: 0xc8d0da,
-    roughness: 0.24,
-    metalness: 0.88,
-  });
-  const interiorMat = new T.MeshStandardMaterial({
-    color: 0x16181e,
-    roughness: 0.88,
-    metalness: 0.08,
-  });
-  const harnessMat = new T.MeshStandardMaterial({ color: 0xff4938, roughness: 0.55 });
-  const glassMat = new T.MeshPhysicalMaterial({
-    color: 0x121c28,
-    metalness: 0.15,
-    roughness: 0.06,
-    clearcoat: 1.0,
-    transparent: true,
-    opacity: 0.52,
-    envMapIntensity: 1.45,
-  });
-
-  const isSuv = mIdx === 7;
-  const isRally = mIdx === 6;
-  const isMuscle = mIdx === 5;
-  const isClassic = mIdx === 8;
-  const isConcept = mIdx === 9;
-
-  const bodyW = isSuv ? 2.02 : isMuscle ? 1.96 : isConcept ? 1.98 : 1.88;
-  const bodyH = isSuv ? 0.82 : isRally ? 0.66 : isConcept ? 0.5 : 0.6;
-  const bodyL = isSuv ? 4.55 : isRally ? 4.18 : isMuscle ? 4.56 : isClassic ? 4.34 : 4.46;
-  const bodyY = isSuv ? 0.82 : isRally ? 0.64 : isConcept ? 0.48 : 0.56;
-
-  // Main sculpted fuselage + tapered hood + rear deck
-  const core = new T.Mesh(new T.BoxGeometry(bodyW, bodyH, bodyL * 0.72), paintMat);
-  core.position.set(0, bodyY, 0.08);
-  core.castShadow = true;
-  core.receiveShadow = true;
-  g.add(core);
-
-  const hoodMat = cfg.pattern === 4 ? carbonMat : paintMat;
-  const hood = new T.Mesh(new T.BoxGeometry(bodyW * 0.94, bodyH * 0.72, bodyL * 0.34), hoodMat);
-  hood.position.set(0, bodyY - (isSuv ? 0.05 : 0.08), -bodyL * 0.33);
-  hood.rotation.x = isConcept ? 0.16 : isSuv ? 0.04 : 0.08;
-  hood.castShadow = true;
-  g.add(hood);
-
-  const rearDeck = new T.Mesh(new T.BoxGeometry(bodyW * 0.96, bodyH * 0.82, bodyL * 0.24), paintMat);
-  rearDeck.position.set(0, bodyY + 0.02, bodyL * 0.38);
-  rearDeck.castShadow = true;
-  g.add(rearDeck);
-
-  // Sculpted widebody wheel-arch flares & black inner wheel-well liners
-  for (const sx of [-1, 1]) {
-    for (const sz of [-1.26, 1.24]) {
-      const flare = new T.Mesh(new T.BoxGeometry(0.18, 0.28, 0.92), isSuv || isRally ? carbonMat : paintMat);
-      flare.position.set(sx * (bodyW * 0.5 - 0.02), bodyY - 0.06, sz);
-      g.add(flare);
-      const liner = new T.Mesh(new T.BoxGeometry(0.32, 0.42, 0.82), interiorMat);
-      liner.position.set(sx * (bodyW * 0.42), bodyY - 0.16, sz);
-      g.add(liner);
-    }
-  }
-
-  // Visible Interior Cockpit (Bucket Seat, Red Harness, Roll Cage, Dash & Steering Wheel)
-  const floor = new T.Mesh(new T.BoxGeometry(bodyW * 0.78, 0.08, 1.7), interiorMat);
-  floor.position.set(0, bodyY + bodyH * 0.35, 0.08);
-  g.add(floor);
-  const seatBack = new T.Mesh(new T.BoxGeometry(0.46, 0.54, 0.1), interiorMat);
-  seatBack.position.set(-0.32, bodyY + bodyH * 0.68, 0.34);
-  seatBack.rotation.x = -0.18;
-  g.add(seatBack);
-  for (const hs of [-0.11, 0.11]) {
-    const strap = new T.Mesh(new T.BoxGeometry(0.05, 0.36, 0.115), harnessMat);
-    strap.position.set(-0.32 + hs, bodyY + bodyH * 0.72, 0.33);
-    strap.rotation.x = -0.18;
-    g.add(strap);
-  }
-  const dash = new T.Mesh(new T.BoxGeometry(bodyW * 0.72, 0.18, 0.34), interiorMat);
-  dash.position.set(0, bodyY + bodyH * 0.58, -0.52);
-  g.add(dash);
-  const hoop = new T.Mesh(new T.TorusGeometry(0.56, 0.024, 6, 14, Math.PI), alumMat);
-  hoop.position.set(0, bodyY + bodyH * 0.56, 0.46);
-  g.add(hoop);
-
-  // Transparent Cabin Greenhouse & Roof
-  const cabH = isSuv ? 0.64 : isRally ? 0.52 : isConcept ? 0.36 : 0.44;
-  const cabL = isSuv ? 2.45 : isRally ? 2.15 : 1.78;
-  const cabY = bodyY + bodyH * 0.5 + cabH * 0.46;
-  const cabin = new T.Mesh(new T.BoxGeometry(bodyW * 0.76, cabH, cabL), glassMat);
-  cabin.position.set(0, cabY, isSuv || isRally ? 0.28 : 0.12);
-  g.add(cabin);
-  const roof = new T.Mesh(new T.BoxGeometry(bodyW * 0.72, 0.06, cabL * 0.78), cfg.pattern === 4 ? carbonMat : paintMat);
-  roof.position.set(0, cabY + cabH * 0.5, isSuv || isRally ? 0.3 : 0.18);
-  roof.castShadow = true;
-  g.add(roof);
-
-  // Front Splitter, Rear Diffuser & Archetype-Specific Signature Hardware!
-  const splitter = new T.Mesh(new T.BoxGeometry(bodyW + 0.06, 0.07, 0.48), isSuv || isClassic ? alumMat : carbonMat);
-  splitter.position.set(0, isSuv ? 0.36 : 0.2, -bodyL * 0.48);
-  g.add(splitter);
-  const diffuser = new T.Mesh(new T.BoxGeometry(bodyW * 0.88, 0.18, 0.36), carbonMat);
-  diffuser.position.set(0, isSuv ? 0.38 : 0.24, bodyL * 0.47);
-  g.add(diffuser);
-
-  if (isMuscle) {
-    // Supercharger hood blower intake scoop + twin exhaust tips
-    const blower = new T.Mesh(new T.BoxGeometry(0.56, 0.22, 0.72), alumMat);
-    blower.position.set(0, bodyY + bodyH * 0.46, -1.28);
-    g.add(blower);
-    const intake = new T.Mesh(new T.BoxGeometry(0.48, 0.12, 0.06), harnessMat);
-    intake.position.set(0, bodyY + bodyH * 0.48, -1.65);
-    g.add(intake);
-  } else if (isRally) {
-    // Roof air scoop + 4-lamp front rally pod + mudflaps
-    const scoop = new T.Mesh(new T.BoxGeometry(0.36, 0.14, 0.42), carbonMat);
-    scoop.position.set(0, cabY + cabH * 0.56, -0.18);
-    g.add(scoop);
-    const lampMat = new T.MeshBasicMaterial({ color: new T.Color(2.2, 2.1, 1.85) });
-    for (const lx of [-0.42, -0.16, 0.16, 0.42]) {
-      const pod = new T.Mesh(new T.CylinderGeometry(0.085, 0.085, 0.08, 12), lampMat);
-      pod.rotation.x = Math.PI / 2;
-      pod.position.set(lx, bodyY + 0.12, -bodyL * 0.49);
-      g.add(pod);
-    }
-  } else if (isSuv) {
-    // Raid roof expedition rack + auxiliary LED bar + rear spare wheel carrier
-    const rack = new T.Mesh(new T.BoxGeometry(bodyW * 0.68, 0.08, 1.85), carbonMat);
-    rack.position.set(0, cabY + cabH * 0.58, 0.35);
-    g.add(rack);
-    const ledBar = new T.Mesh(new T.BoxGeometry(1.15, 0.07, 0.08), new T.MeshBasicMaterial({ color: new T.Color(2.2, 2.3, 2.5) }));
-    ledBar.position.set(0, cabY + cabH * 0.6, -0.56);
-    g.add(ledBar);
-    const spare = new T.Mesh(new T.CylinderGeometry(0.32, 0.32, 0.2, 16), interiorMat);
-    spare.rotation.x = Math.PI / 2;
-    spare.position.set(0, bodyY + 0.24, bodyL * 0.52);
-    g.add(spare);
-  } else if (isClassic) {
-    // Brushed chrome front/rear vintage bumpers + side exhaust louvers
-    for (const bz of [-bodyL * 0.5, bodyL * 0.5]) {
-      const bump = new T.Mesh(new T.BoxGeometry(bodyW * 0.94, 0.09, 0.12), alumMat);
-      bump.position.set(0, 0.44, bz);
-      g.add(bump);
-    }
-  } else if (isConcept) {
-    // LMP shark-fin dorsal stabilizer + Electric Cyan edge light signature
-    const finMesh = new T.Mesh(new T.BoxGeometry(0.05, 0.42, 1.45), carbonMat);
-    finMesh.position.set(0, cabY + 0.18, 1.25);
-    g.add(finMesh);
-    const cyanBar = new T.Mesh(new T.BoxGeometry(1.48, 0.032, 0.05), new T.MeshBasicMaterial({ color: new T.Color(0.55, 2.1, 2.5) }));
-    cyanBar.position.set(0, bodyY + 0.06, -bodyL * 0.5);
-    g.add(cyanBar);
-  }
-
-  return g;
-}
-
 function applyLiveryShader(mat, pat, accentHex) {
   if (!pat || pat === 0) return;
   const col = new T.Color(accentHex);
@@ -4697,7 +4515,7 @@ function buildCarRig(cfgRaw, isPlayerSlot = false) {
           const hm = new T.MeshStandardMaterial({
             color: 0xf4f8ff,
             emissive: new T.Color(0xfff6e5),
-            emissiveIntensity: 1.4,
+            emissiveIntensity: 0.90,
             roughness: 0.08,
             metalness: 0.12,
           });
@@ -4749,34 +4567,25 @@ function buildCarRig(cfgRaw, isPlayerSlot = false) {
         }
       });
       bodyHolder.add(clone);
+    } else if (modelLoadErrors.has(modelIdx)) {
+      updateAssetStatus(`Vehicle asset failed to load (${PLAYABLE_CAR_SPECS[modelIdx]?.url || modelIdx}) — reload required`, true);
     } else {
-      const arch = buildArchetypeBody(cfg, isPlayerSlot);
-      arch.traverse((node) => {
-        if (node.isMesh && node.material && node.material.clearcoat > 0.01 && !node.material.transparent) {
-          const liveryAccent = cfg.paint === 1 || cfg.paint === 5 ? 0xf4f4f2 : 0xff4938;
-          applyLiveryShader(node.material, cfg.pattern || 0, liveryAccent);
-          paintMats.push({
-            mat: node.material,
-            baseRough: node.material.roughness,
-            baseCoat: node.material.clearcoat || 0,
-            baseColor: node.material.color.clone(),
-          });
-        }
-      });
-      bodyHolder.add(arch);
+      updateAssetStatus(`Streaming 3D vehicle chassis...`, false);
     }
     bodyHolder.add(buildLiveryOverlay(cfg));
     bodyHolder.add(buildAeroWing(cfg.wing, modelIdx, cfg.aeroKit));
   }
   mountBodyMesh();
 
-  // Dynamic 3D Driver Number & Name Plate mounted cleanly at rear bumper recess!
+  // Dynamic 3D Driver Number & Name Plate mounted cleanly flush on rear bumper recess (zero clipping on all 10 cars!)
   if (isPlayerSlot) {
+    const plateZ = [2.17, 2.17, 2.18, 2.13, 2.17, 2.295, 2.10, 2.28, 2.18, 2.265][modelIdx] ?? 2.17;
+    const plateY = [0.44, 0.44, 0.56, 0.44, 0.56, 0.46, 0.50, 0.62, 0.44, 0.42][modelIdx] ?? 0.44;
     const plateMesh = new T.Mesh(
       new T.PlaneGeometry(0.46, 0.115),
       new T.MeshBasicMaterial({ map: plateTex }),
     );
-    plateMesh.position.set(0, modelIdx === 4 ? 0.56 : 0.44, modelIdx === 3 ? 2.13 : 2.17);
+    plateMesh.position.set(0, plateY, plateZ);
     chassis.add(plateMesh);
   }
 
@@ -4844,23 +4653,13 @@ function buildCarRig(cfgRaw, isPlayerSlot = false) {
 
   const flameMeshes = [];
   for (const s of [-1, 1]) {
-    // Models 5-9 have molded 3D HeadlampLens & TaillampLens inside their GLBs; add flush LED headlamp signatures on 0-4
+    // All 10 GLBs carry molded 3D headlamp housings (HeadlampLens / UV lenses); keep zero protruding whisker boxes!
     if (modelIdx === 0) {
       // Flagship GT3 RS quad-point LED DRL ring tucked cleanly inside front headlamp housing
-      const gt3Head = new T.Mesh(new T.TorusGeometry(0.042, 0.0085, 8, 18), drlMat);
+      const gt3Head = new T.Mesh(new T.TorusGeometry(0.040, 0.008, 8, 18), drlMat);
       gt3Head.position.set(s * 0.635, 0.565, -1.86);
       gt3Head.rotation.set(-0.38, s * -0.22, 0);
       chassis.add(gt3Head);
-    } else if (modelIdx >= 1 && modelIdx <= 3) {
-      const headBlade = new T.Mesh(new T.BoxGeometry(0.28, 0.032, 0.08), drlMat);
-      headBlade.position.set(s * 0.66, modelIdx === 2 ? 0.58 : 0.5, -2.06);
-      headBlade.rotation.y = s * -0.24;
-      chassis.add(headBlade);
-    } else if (modelIdx === 4) {
-      const evHead = new T.Mesh(new T.BoxGeometry(0.24, 0.022, 0.06), drlMat);
-      evHead.position.set(s * 0.68, 0.48, -1.98);
-      evHead.rotation.y = s * -0.28;
-      chassis.add(evHead);
     }
 
     if (modelIdx === 2) {
@@ -5009,6 +4808,50 @@ function ensureTrafficRig(idx) {
 let safetyTruckTemplate = null;
 let trafficSedanTemplate = null;
 const modelLoading = new Set();
+const modelLoadErrors = new Set();
+const vehicleAuditMap = {};
+window.__TOPRACING_VEHICLE_AUDIT__ = vehicleAuditMap;
+
+function updateAssetStatus(msg, isError = false) {
+  const el = document.getElementById("asset-status");
+  if (!el) return;
+  if (!msg) {
+    el.hidden = true;
+    el.classList.remove("error");
+    return;
+  }
+  el.textContent = msg;
+  el.classList.toggle("error", !!isError);
+  el.hidden = false;
+}
+
+function recordVehicleAudit(modelIdx, url, root) {
+  let tris = 0;
+  let meshes = 0;
+  const mats = new Set();
+  root.updateMatrixWorld(true);
+  const box = new T.Box3().setFromObject(root);
+  const sz = box.getSize(new T.Vector3());
+  root.traverse((n) => {
+    if (!n.isMesh) return;
+    meshes++;
+    const g = n.geometry;
+    if (g) {
+      tris += g.index ? Math.round(g.index.count / 3) : Math.round((g.attributes.position?.count || 0) / 3);
+    }
+    const ms = Array.isArray(n.material) ? n.material : [n.material];
+    for (const m of ms) if (m?.name) mats.add(m.name);
+  });
+  vehicleAuditMap[modelIdx] = {
+    url,
+    meshes,
+    triangles: tris,
+    materials: [...mats],
+    bbox: { width: Number(sz.x.toFixed(3)), height: Number(sz.y.toFixed(3)), length: Number(sz.z.toFixed(3)) },
+    fallbackUsed: false,
+  };
+}
+
 let safetyTruckLoading = false;
 let trafficSedanLoading = false;
 const loader = new GLTFLoader();
@@ -5087,17 +4930,25 @@ function ensureModelLoaded(modelIdx) {
   const spec = PLAYABLE_CAR_SPECS[modelIdx];
   if (!spec) return;
   modelLoading.add(modelIdx);
+  modelLoadErrors.delete(modelIdx);
   loader.load(
     spec.url,
     (gltf) => {
-      modelTemplates[modelIdx] = normalizeForgeCarGlb(gltf.scene, spec.len, 0.04, 1024, 512, !!spec.preAligned);
+      modelLoading.delete(modelIdx);
+      const normalized = normalizeForgeCarGlb(gltf.scene, spec.len, 0.04, 1024, 512, !!spec.preAligned);
+      modelTemplates[modelIdx] = normalized;
+      recordVehicleAudit(modelIdx, spec.url, normalized);
+      if (modelLoading.size === 0 && modelLoadErrors.size === 0) updateAssetStatus("");
       for (const entry of slotPool) {
         if (entry.rig) entry.rig.mountBodyMesh();
       }
     },
     undefined,
-    () => {
+    (err) => {
       modelLoading.delete(modelIdx);
+      modelLoadErrors.add(modelIdx);
+      vehicleAuditMap[modelIdx] = { url: spec.url, error: String(err || "load_failed"), fallbackUsed: false };
+      updateAssetStatus(`Vehicle 3D model failed to load (${spec.url}) — check connection & reload`, true);
     },
   );
 }
@@ -5580,7 +5431,7 @@ export function draw(
       for (let ti = 0; ti < rig.tailLensMats.length; ti++) rig.tailLensMats[ti].emissiveIntensity = tInt;
     }
     if (rig.headLensMats && rig.headLensMats.length) {
-      const hInt = weatherMode === "night" || weatherMode === "fog" || weatherMode === "rain" || c.inTunnel ? 2.6 : 1.15;
+      const hInt = weatherMode === "night" || weatherMode === "fog" || weatherMode === "rain" || c.inTunnel ? 2.2 : 0.85;
       for (let hi = 0; hi < rig.headLensMats.length; hi++) rig.headLensMats[hi].emissiveIntensity = hInt;
     }
     if (rig.revMat) {
