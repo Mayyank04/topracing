@@ -9,6 +9,7 @@ const HEALTH_TRACKS = [
   "frozen",
   "derwent",
   "desert",
+  "drift_arena",
 ];
 
 function genRoomCode() {

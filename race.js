@@ -629,6 +629,39 @@ export const TRACKS = {
       return clamp(this.bend(d) * 0.038, -0.12, 0.12);
     },
   },
+  drift_arena: {
+    id: "drift_arena",
+    name: "Apex Drift Arena",
+    season: "eifel-forest",
+    seasonLabel: "Virtual Drift Skidpad · Wide Hairpins",
+    lighting: "eifel",
+    subtitle: "4.8 km · Ultra-wide 29m drift stadium, clipping hairpins & skidpad testing circuit",
+    elevLabel: "+6m camber · 4° bank",
+    offroadSurface: "gravel",
+    urbanWalls: false,
+    length: 1600,
+    laps: 3,
+    roadHalf: 14.5,
+    wallHalf: 24.0,
+    grip: 0.98,
+    bridges: [],
+    tunnels: [],
+    vistas: [
+      { d: 400, x: 0, name: "North Clipping Sweeper" },
+      { d: 1200, x: 0, name: "South Skidpad Hairpin" },
+    ],
+    bend(d) {
+      const a = (2 * Math.PI * d) / 1600;
+      return 1 + 0.86 * Math.sin(2 * a) + 0.42 * Math.cos(4 * a);
+    },
+    elev(d) {
+      const a = (2 * Math.PI * d) / 1600;
+      return 3.0 * Math.sin(2 * a);
+    },
+    bank(d) {
+      return clamp(this.bend(d) * 0.025, -0.07, 0.07);
+    },
+  },
 };
 
 export const TRACK_LIST = Object.values(TRACKS);
@@ -1106,6 +1139,8 @@ export function stepFixed(cars, inputs, elapsedDt, clockState, trackId = "nurbur
       c.prevD = c.d;
       c.prevX = c.x;
       c.prevYaw = c.yawOffset || 0;
+      c.prevPitch = c.pitch || 0;
+      c.prevRoll = c.roll || 0;
     }
     clockState.clock += FIXED_DT;
     clockState.accum -= FIXED_DT;
@@ -1299,6 +1334,7 @@ export function step(cars, inputs, dt, time, trackId = "nurburgring", opts = {})
     if (ctrl.reset) {
       c.x = 0;
       c.dx = 0;
+      c.slipBeta = 0;
       c.yawOffset = 0;
       c.yawRate = 0;
       c.driftAngle = 0;
@@ -1311,6 +1347,7 @@ export function step(cars, inputs, dt, time, trackId = "nurburgring", opts = {})
     } else if (c.bot && c.stuckTimer >= 2.0) {
       c.x *= 0.25;
       c.dx = 0;
+      c.slipBeta = 0;
       c.yawOffset = 0;
       c.yawRate = 0;
       c.v = Math.max(c.v, 14);
@@ -1343,10 +1380,11 @@ export function step(cars, inputs, dt, time, trackId = "nurburgring", opts = {})
     // Surface grip combines vehicle offroad capability, tyre compound, and stance!
     let surfGrip = surf.grip;
     let surfDrag = surf.rollDrag;
+    let offBonus = 1.0;
     if (surfName === "wet") {
       surfGrip = clamp(surf.grip * tyre.wetGrip, 0.65, 1.02);
     } else if (onVerge) {
-      const offBonus = clamp(veh.offroadCap * tyre.offroadGrip * stance.offroadBonus, 0.62, 1.38);
+      offBonus = clamp(veh.offroadCap * tyre.offroadGrip * stance.offroadBonus, 0.62, 1.42);
       surfGrip = clamp(surf.grip * (0.75 + 0.35 * offBonus), 0.52, 0.98);
       surfDrag = Math.max(1.12, surf.rollDrag / (0.65 + 0.45 * offBonus));
     }
@@ -1416,7 +1454,13 @@ export function step(cars, inputs, dt, time, trackId = "nurburgring", opts = {})
     const torqueCurve = evaluateTorqueCurve(c.rpm || 0.2, !!veh.isElectric);
     const draftFactor = drafting ? 0.74 : 1.0;
     const aeroDrag = c.v * Math.abs(c.v) * veh.cdAero * draftFactor;
-    const rollingDrag = Math.sign(c.v || 0) * veh.rollRes * surfDrag;
+    const deepOffroad = absX > track.wallHalf;
+    const offViscous = deepOffroad
+      ? Math.abs(c.v) * Math.max(0.25, surfDrag - 1.0) * (0.165 / Math.max(0.65, offBonus)) * Math.sign(c.v || 0)
+      : onVerge
+        ? Math.abs(c.v) * Math.max(0, surfDrag - 1.0) * (0.025 / Math.max(0.65, offBonus)) * Math.sign(c.v || 0)
+        : 0;
+    const rollingDrag = Math.sign(c.v || 0) * veh.rollRes * surfDrag + offViscous;
     const slipScrub = c.drifting ? 0 : Math.max(0, (c.slip || 0) - 0.65) * 6.5 * Math.sign(c.v || 1);
     const driftScrub = Math.abs(c.driftAngle || 0) * 2.2 * Math.sign(c.v || 1);
     const handbrakeDrag = ctrl.handbrake && Math.abs(c.v) > 3 ? 3.8 * Math.sign(c.v) : 0;
@@ -1481,90 +1525,114 @@ export function step(cars, inputs, dt, time, trackId = "nurburgring", opts = {})
     const aLong = (c.v - prevV) / Math.max(0.001, dt);
 
     // =========================================================================
-    // VELOCITY-COUPLED SIMCADE DRIFT & LATERAL TYRE PHYSICS (Pacejka-lite)
+    // TRUE SLIP-ANGLE (slipBeta) VELOCITY-COUPLED SIMCADE DRIFT PHYSICS (V4.0)
+    // chassis yaw = velAngle + slipBeta -> zero false drift on normal gripped turns!
     // =========================================================================
     const baseTrackGrip = (track.grip || 1.08) * surfGrip * downforceGrip;
     const surfaceGrip = baseTrackGrip * stats.gripMult;
     const frontLoadBonus = c.braking ? clamp(1 + Math.max(0, -aLong) * 0.0055, 1, 1.2) : 1;
     const revSteerSign = c.v < -0.2 ? -1 : 1;
-    const targetSteerAngle =
-      steerInput * revSteerSign * (0.50 * speedSteerScale);
+    const targetSteerAngle = steerInput * revSteerSign * (0.50 * speedSteerScale);
     c.steerAngle += (targetSteerAngle - c.steerAngle) * Math.min(1, dt * 15);
 
     const speedAbs = Math.abs(c.v);
-    const velAngle = speedAbs > 2.5 ? Math.atan2(c.dx || 0, Math.max(3.5, speedAbs)) : 0;
+    const velAngle = speedAbs > 2.0 ? Math.atan2(c.dx || 0, Math.max(3.5, speedAbs)) : 0;
 
     if (!c.bot && c.v > 6) {
-      c.brakeTapTimer = ctrl.brake > 0.25 && c.v > 24 ? 0.40 : Math.max(0, (c.brakeTapTimer || 0) - dt);
+      c.brakeTapTimer = ctrl.brake > 0.25 && c.v > 22 ? 0.42 : Math.max(0, (c.brakeTapTimer || 0) - dt);
       const isRwd = veh.drivetrainType === "RWD";
       const isAwd = veh.drivetrainType === "AWD";
       const isFwd = veh.drivetrainType === "FWD";
+      const betaNow = c.slipBeta || 0;
 
-      // Rear grip reduction via handbrake, brake-tap weight transfer, or RWD power-oversteer
-      const ebrakeSlip = ctrl.handbrake && speedAbs > 12;
-      const brakeTapKick = c.brakeTapTimer > 0 && activeThrottle > 0.5 && Math.abs(steerInput) > 0.5 && c.v > 24;
+      // Genuine rear traction loss conditions (never triggered by normal gripped lane changes!)
+      const ebrakeSlip = ctrl.handbrake && speedAbs > 11;
+      const brakeTapKick =
+        c.brakeTapTimer > 0 && activeThrottle > 0.45 && Math.abs(steerInput) > 0.45 && c.v > 22;
       const rwdPowerOversteer =
         isRwd &&
-        activeThrottle > 0.72 &&
-        Math.abs(steerInput) > 0.52 &&
-        c.v > 18 &&
-        (tcsMode !== "on" || Math.abs(c.yawOffset || 0) > 0.14);
+        activeThrottle > 0.75 &&
+        Math.abs(steerInput) > 0.58 &&
+        c.v > 20 &&
+        (tcsMode === "off" || (tcsMode === "sport" && Math.abs(betaNow) > 0.10) || Math.abs(betaNow) > 0.14);
+      const awdHoldSlide = isAwd && Math.abs(betaNow) > 0.14 && activeThrottle > 0.42;
+      const looseOverload =
+        surfGrip < 0.84 && Math.abs(steerInput) > 0.68 && speedAbs > 26 && activeThrottle > 0.65;
 
       let rearGripScale = 1.0;
       if (ebrakeSlip) {
-        rearGripScale = isFwd ? 0.52 : 0.22;
+        rearGripScale = isFwd ? 0.54 : 0.20;
       } else if (brakeTapKick) {
-        rearGripScale = isFwd ? 0.76 : 0.38;
+        rearGripScale = isFwd ? 0.76 : 0.34;
       } else if (rwdPowerOversteer) {
-        rearGripScale = tcsMode === "off" ? 0.38 : 0.50;
-      } else if (isAwd && Math.abs(c.yawOffset || 0) > 0.16 && activeThrottle > 0.4) {
-        rearGripScale = 0.56; // AWD holds neutral controllable power slides!
-      } else if (isRwd && Math.abs(c.yawOffset || 0) > 0.16 && activeThrottle > 0.35) {
-        rearGripScale = 0.46;
+        rearGripScale = tcsMode === "off" ? 0.36 : 0.46;
+      } else if (awdHoldSlide) {
+        rearGripScale = 0.54;
+      } else if (looseOverload) {
+        rearGripScale = 0.48;
       } else if (isFwd && activeThrottle > 0.5) {
-        rearGripScale = 0.94; // FWD pulls nose straight on throttle!
+        rearGripScale = 0.96;
       }
 
-      const yawNow = c.yawOffset || 0;
-      const slipBeta = yawNow - velAngle;
-      // Front steer generates yaw impulse; rear tyres oppose slipBeta smoothly (Pacejka-lite tanh)
-      const frontSteerTorque =
-        steerInput *
-        (ebrakeSlip ? 9.2 : brakeTapKick ? 7.6 : isFwd ? 2.6 : 5.4) *
-        (1.0 - rearGripScale * 0.62);
-      const rearRestoringTorque = -Math.tanh(slipBeta * 2.2) * (3.6 * rearGripScale * Math.max(0.65, surfGrip));
+      const breakingRear = rearGripScale < 0.85;
+      const counterSteering =
+        Math.abs(betaNow) > 0.08 &&
+        Math.sign(steerInput) === -Math.sign(betaNow) &&
+        Math.abs(steerInput) > 0.10;
 
-      // Countersteering naturally balances and holds a controllable drift angle without spinning out!
-      const counterSteering = Math.sign(steerInput) === -Math.sign(yawNow) && Math.abs(steerInput) > 0.12;
+      // Under normal grip (rearGripScale >= 0.85), zero oversteer excitation -> |slipBeta| stays < 0.03 rad!
+      let oversteerTorque = 0;
+      if (breakingRear && !counterSteering) {
+        const kickGain = ebrakeSlip ? (isFwd ? 4.4 : 11.5) : brakeTapKick ? 8.6 : isRwd ? 7.2 : 5.4;
+        oversteerTorque = steerInput * kickGain * (1.0 - rearGripScale * 0.55);
+        if (Math.abs(betaNow) > 0.12 && activeThrottle > 0.4 && !isFwd) {
+          oversteerTorque += Math.sign(betaNow) * activeThrottle * (isRwd ? 2.1 : 1.35);
+        }
+      }
+
+      // Pacejka-lite rear tyre restoring torque (strong when gripping; progressive when sliding!)
+      const restoreGain = breakingRear
+        ? 3.8 * rearGripScale * Math.max(0.65, surfGrip)
+        : 14.5 * Math.max(0.65, surfGrip);
+      const rearRestoringTorque = -Math.tanh(betaNow * 2.4) * restoreGain;
+
+      // Countersteering balances and holds a controllable 18-35 deg drift smoothly!
       const counterTorque = counterSteering
-        ? steerInput * (isRwd ? 3.8 : 3.2) - yawNow * 1.4
+        ? steerInput * (isRwd ? 4.4 : 3.6) - betaNow * 0.85
         : 0;
-      // Drift assist prevents spinout past ~25 deg without choking normal drift initiation
-      const excessYaw = Math.max(0, Math.abs(yawNow) - 0.44) * Math.sign(yawNow);
-      const assistDamp = driftAssist ? clamp(-excessYaw * 4.5, -3.5, 3.5) : 0;
-      const yawDamp = -(c.yawRate || 0) * (driftAssist ? 4.4 : 3.4);
 
-      const yawAccel = frontSteerTorque + rearRestoringTorque + counterTorque + assistDamp + yawDamp;
-      c.yawRate = clamp((c.yawRate || 0) + yawAccel * dt, -3.8, 3.8);
-      const maxYaw = isFwd ? 0.44 : driftAssist ? 0.82 : 0.96;
-      c.yawOffset = clamp(yawNow + c.yawRate * dt, -maxYaw, maxYaw);
+      // Spinout guard caps excessive angle smoothly without snapping
+      const limitRad = isFwd ? 0.36 : driftAssist ? 0.58 : 0.82;
+      const excessBeta = Math.max(0, Math.abs(betaNow) - limitRad) * Math.sign(betaNow);
+      const assistDamp = clamp(-excessBeta * (driftAssist ? 9.5 : 5.5), -6.5, 6.5);
+      const yawDamp = -(c.yawRate || 0) * (breakingRear ? (driftAssist ? 4.6 : 3.6) : 7.6);
 
-      // Clean drift recovery when steering is centered and no handbrake is held
-      if (!ebrakeSlip && Math.abs(steerInput) < 0.1 && Math.abs(c.yawOffset) < 0.65) {
-        c.yawOffset *= Math.max(0, 1 - dt * 5.8);
-        c.yawRate *= Math.max(0, 1 - dt * 8.0);
+      const betaAccel = oversteerTorque + rearRestoringTorque + counterTorque + assistDamp + yawDamp;
+      c.yawRate = clamp((c.yawRate || 0) + betaAccel * dt, -4.2, 4.2);
+      const maxBeta = isFwd ? 0.42 : driftAssist ? 0.72 : 0.94;
+      c.slipBeta = clamp(betaNow + c.yawRate * dt, -maxBeta, maxBeta);
+
+      // Clean rapid alignment back to velAngle when no drift excitation & wheel centered
+      if (!breakingRear && Math.abs(steerInput) < 0.12) {
+        c.slipBeta *= Math.max(0, 1 - dt * 7.5);
+        c.yawRate *= Math.max(0, 1 - dt * 9.0);
+      }
+      if (Math.abs(c.slipBeta) < 0.002 && Math.abs(c.yawRate) < 0.02) {
+        c.slipBeta = 0;
+        c.yawRate = 0;
       }
 
-      // True velocity-coupled slip angle = chassis heading relative to velocity vector!
-      const trueBeta = c.yawOffset - velAngle;
-      c.driftAngle = trueBeta;
+      // Chassis heading = velocity angle + true rear slip angle (zero sideways crabbing!)
+      c.driftAngle = c.slipBeta;
+      c.yawOffset = velAngle + c.slipBeta;
+
       const wasDrifting = !!c.drifting;
       const prevDur = c.driftDuration || 0;
-      c.drifting = Math.abs(c.driftAngle) > 0.16 && c.v > 14;
+      c.drifting = Math.abs(c.slipBeta) > 0.175 && c.v > 13;
       c.driftDuration = c.drifting ? prevDur + dt : 0;
       if (c.drifting) {
-        const deg = Math.abs(c.driftAngle) * 57.3;
-        c.driftScore = (c.driftScore || 0) + (120 + deg * 6.5 + c.v * 1.8) * dt * (c.driftChain || 1);
+        const deg = Math.abs(c.slipBeta) * 57.3;
+        c.driftScore = (c.driftScore || 0) + (125 + deg * 6.8 + c.v * 1.8) * dt * (c.driftChain || 1);
         c.driftChain = Math.min(5, 1 + Math.floor((c.driftDuration || 0) / 1.4));
       } else if (wasDrifting && prevDur > 0.65 && activeThrottle > 0.5 && !veh.isElectric) {
         c.overrun = 0.32;
@@ -1572,9 +1640,10 @@ export function step(cars, inputs, dt, time, trackId = "nurburgring", opts = {})
       }
       c._rearGripScale = rearGripScale;
     } else {
-      c.yawOffset = (c.yawOffset || 0) * Math.max(0, 1 - dt * 8);
+      c.slipBeta = (c.slipBeta || 0) * Math.max(0, 1 - dt * 9);
       c.yawRate = 0;
-      c.driftAngle = (c.driftAngle || 0) * Math.max(0, 1 - dt * 8);
+      c.driftAngle = c.slipBeta;
+      c.yawOffset = velAngle * 0.85 + c.slipBeta;
       c.drifting = false;
       c.driftDuration = 0;
       c._rearGripScale = 1.0;
@@ -1595,7 +1664,7 @@ export function step(cars, inputs, dt, time, trackId = "nurburgring", opts = {})
     // Velocity vector lags chassis yaw when rear tyres break traction, producing genuine slip angle beta!
     const rearTraction = c._rearGripScale ?? 1.0;
     const noseThrustLat =
-      c.v > 8 ? Math.sin(c.yawOffset || 0) * (activeThrottle * (veh.drivetrainType === "AWD" ? 10.5 : 7.2)) : 0;
+      c.v > 8 ? Math.sin(c.slipBeta || 0) * (activeThrottle * (veh.drivetrainType === "AWD" ? 11.0 : 7.8)) : 0;
     const fwdUndersteer = veh.drivetrainType === "FWD" && activeThrottle > 0.8 && c.v > 35 ? 0.91 : 1.0;
     const maxLatAuthority =
       Math.min(18.5, speedAbs * 0.94) *

@@ -4849,28 +4849,51 @@ export function draw(
     // Hide player's exterior shell in first-person cockpit camera so the dedicated 3D cockpit rig never clips
     rig.root.visible = !(!menu && c.id === myId && cameraMode === "cockpit");
 
-    const pos = pointOnGround(c.d, c.x, wipeHop);
-    const driftYaw = c.yawOffset || c.driftAngle || 0;
-    const heading =
-      baseYaw +
-      driftYaw +
-      wipeSpin +
-      Math.atan2(c.dx || 0, Math.max(18, Math.abs(c.v) || 18)) * 0.14;
+    const alpha = typeof c.renderAlpha === "number" ? c.renderAlpha : 1;
+    const renderD =
+      c.prevD !== undefined && Math.abs(c.d - c.prevD) < 35
+        ? c.prevD + (c.d - c.prevD) * alpha
+        : c.d;
+    const renderX =
+      c.prevX !== undefined && Math.abs(c.x - c.prevX) < 12
+        ? c.prevX + (c.x - c.prevX) * alpha
+        : c.x;
+    const renderYaw =
+      c.prevYaw !== undefined
+        ? c.prevYaw + ((c.yawOffset || 0) - c.prevYaw) * alpha
+        : c.yawOffset || c.driftAngle || 0;
+    const renderPitch =
+      c.prevPitch !== undefined ? c.prevPitch + ((c.pitch || 0) - c.prevPitch) * alpha : c.pitch || 0;
+    const renderRoll =
+      c.prevRoll !== undefined ? c.prevRoll + ((c.roll || 0) - c.prevRoll) * alpha : c.roll || 0;
+
+    // Optional visual net reconciliation smoothing offset for multiplayer local player
+    const netOffD = c.id === myId ? c._netOffD || 0 : 0;
+    const netOffX = c.id === myId ? c._netOffX || 0 : 0;
+    const finalD = renderD + netOffD;
+    const finalX = renderX + netOffX;
+
+    const rSlopePitch = Math.atan2(elevAt(finalD + 1.5) - elevAt(finalD - 1.5), 3.0);
+    const rRoadBank = bankAt(finalD);
+    const rBaseYaw = yaw(finalD);
+    const pos = pointOnGround(finalD, finalX, wipeHop);
+    const driftYaw = c.driftAngle || 0;
+    const heading = rBaseYaw + renderYaw + wipeSpin;
     rig.root.position.copy(pos);
-    rig.root.rotation.set(slopePitch, -heading, -roadBank, "YXZ");
+    rig.root.rotation.set(rSlopePitch, -heading, -rRoadBank, "YXZ");
 
     // Subtle kerb compression, countdown rev-torque rock & wipeout impact tilt
-    const kerbRoll = c.onCurb ? Math.sign(c.x) * -0.022 : 0;
+    const kerbRoll = c.onCurb ? Math.sign(finalX) * -0.022 : 0;
     const revRock =
       !menu && cine && cine.clock < 0 && c.id === myId && cine.revving
         ? Math.sin(time * 42) * 0.018
         : 0;
     const bump = c.onCurb && c.v > 8
       ? Math.sin(time * 68 + c.id) * 0.015
-      : Math.sin(time * 18 + c.d * 0.5) * (c.v / 100) * 0.004;
+      : Math.sin(time * 18 + finalD * 0.5) * (c.v / 100) * 0.004;
     rig.chassis.position.y = rig.stanceOffset + bump;
-    rig.chassis.rotation.x = -(c.pitch || 0);
-    rig.chassis.rotation.z = (c.roll || 0) + kerbRoll + wipeRoll + revRock;
+    rig.chassis.rotation.x = -renderPitch;
+    rig.chassis.rotation.z = renderRoll + kerbRoll + wipeRoll + revRock;
 
     const wheelSpinSpeed = menu && garageFocus === "wheels" ? 4.5 : (c.v || 0) / 0.345;
     rig.wheelAngle -= wheelSpinSpeed * vfxDt;

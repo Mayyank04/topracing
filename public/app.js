@@ -2463,14 +2463,18 @@ onkeyup = (e) => {
   if (heldCodes.delete(e.code)) rebuildKeys();
 };
 
-onblur = () => {
+function clearAllInputs() {
   heldCodes.clear();
   reflexKeyHeld = false;
   touchSloMoHeld = false;
   touchBits = 0;
   touchAnalogSteer = 0;
   rebuildKeys();
-};
+}
+onblur = clearAllInputs;
+document.addEventListener("visibilitychange", () => {
+  if (document.hidden) clearAllInputs();
+});
 
 // Mobile Analog Pad & Virtual Steering Wheel
 const steerPad = $("touch-steer-pad");
